@@ -2,9 +2,10 @@ import { supabase } from "@/lib/supabase";
 import { normalizeTask } from "./taskNormalization";
 import type { BackupSnapshot, TaskStore } from "./taskTypes";
 
-function taskFromSupabaseRow(t: Record<string, unknown>) {
+export function taskFromSupabaseRow(t: Record<string, unknown>) {
   return normalizeTask({
     id: t.id,
+    loggerOnly: t.logger_only === true,
     title: t.title,
     checklist: t.checklist,
     courseId: t.course_id,
@@ -64,7 +65,7 @@ export const supabaseTaskStore: TaskStore = {
       return { ok: false, tasks: [] };
     }
 
-    const tasks = (data || []).map((t: Record<string, unknown>) => taskFromSupabaseRow(t));
+    const tasks = (data || []).map((t: Record<string, unknown>) => taskFromSupabaseRow(t)).filter((task) => !task.loggerOnly);
 
     if (tasks.length === 0) {
       console.warn("Supabase load returned 0 tasks. Automatic destructive sync is disabled for this session.");
@@ -74,6 +75,7 @@ export const supabaseTaskStore: TaskStore = {
   },
 
   async saveTasks(tasks, options) {
+    if (tasks.some((task) => task.loggerOnly)) return false;
     if (!supabase) {
       console.warn("Skipped task save: Supabase env vars are missing");
       return false;
@@ -97,6 +99,8 @@ export const supabaseTaskStore: TaskStore = {
     const deletedTaskIds = Array.from(new Set(options.deletedTaskIds ?? [])).filter(Boolean);
     const requiresBackupBeforeWrite = deletedTaskIds.length > 0 || tasks.length === 0;
     const remoteTasks = (existingData || []).map((row: Record<string, unknown>) => taskFromSupabaseRow(row));
+    const loggerOnlyIds = new Set(remoteTasks.filter((task) => task.loggerOnly).map((task) => task.id));
+    if (tasks.some((task) => loggerOnlyIds.has(task.id)) || deletedTaskIds.some((id) => loggerOnlyIds.has(id))) return false;
     const backupTasks = remoteTasks.length ? remoteTasks : tasks;
     options.onLocalBackup?.(backupTasks, options.timeLogs);
 

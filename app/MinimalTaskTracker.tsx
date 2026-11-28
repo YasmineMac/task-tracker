@@ -1,7 +1,11 @@
 "use client";
 
+// @refresh reset
+// Remount on development edits so previous hook signatures cannot survive Fast Refresh.
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { taskChecklistAvailable } from "./taskStore/supabaseTaskStore";
+import { createLoggerOnlyTask, loadLoggerOnlyTasks } from "./taskStore/loggerOnlyTaskStore";
 import {
   Activity,
   ArrowDown,
@@ -2359,6 +2363,11 @@ function exactTimeLogDuration(log: TimeLog) {
   return calculateTimeLogDurationHours(log.date, log.startTime, log.endDate || log.date, log.endTime);
 }
 
+function isUnchangedLegacyLog(log: TimeLog | null, date: string, start: string, endDate: string, end: string) {
+  return Boolean(log && isClosedTimeLog(log) && exactTimeLogDuration(log) === null && date === log.date &&
+    start === (log.startTime ?? "") && end === (log.endTime ?? "") && endDate === (log.endDate ?? log.date));
+}
+
 function isExactTimedTimeLog(log: TimeLog) {
   return exactTimeLogDuration(log) !== null;
 }
@@ -2604,7 +2613,7 @@ function loadLocalTaskCache() {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((task) => normalizeTask(task));
+    return parsed.map((task) => normalizeTask(task)).filter((task) => !task.loggerOnly);
   } catch (error) {
     console.warn("Failed to load local task cache:", error);
     return [];
@@ -2613,7 +2622,7 @@ function loadLocalTaskCache() {
 
 function saveLocalTaskCache(tasks: Task[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(TASKS_LOCAL_CACHE_KEY, JSON.stringify(tasks));
+  localStorage.setItem(TASKS_LOCAL_CACHE_KEY, JSON.stringify(tasks.filter(task => !task.loggerOnly)));
 }
 
 function getLatestLocalBackupLabel() {
@@ -4672,17 +4681,32 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
   </fieldset>;
 }
 
-function LoggerTaskSelector({ tasks, categories, taskId, onChange, disabled }: { tasks: Task[]; categories: Category[]; taskId: string; onChange: (id: string) => void; disabled: boolean }) {
+function LoggerTaskSelector({ tasks, categories, taskId, onChange, disabled, customReady, onCreate }: { tasks: Task[]; categories: Category[]; taskId: string; onChange: (id: string) => void; disabled: boolean; customReady: boolean; onCreate: (title: string, categoryId: string) => Promise<Task | null> }) {
   const selected = tasks.find(task => task.id === taskId);
   const [categoryId, setCategoryId] = useState(selected?.courseId ?? "");
-  useEffect(() => { if (selected) setCategoryId(selected.courseId); }, [taskId, selected?.courseId]);
+  const [expanded, setExpanded] = useState(!selected);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  useEffect(() => { if (selected) { setCategoryId(selected.courseId); setExpanded(false); } }, [taskId, selected?.courseId]);
   const visibleTasks = tasks.filter(task => task.courseId === categoryId);
   return <fieldset disabled={disabled} className="grid min-w-0 gap-3">
-    <Field label="Category"><div className="flex flex-wrap gap-2">{categories.filter(category => !category.archived || category.id === categoryId || category.id === selected?.courseId).map(category => <button key={category.id} type="button" aria-pressed={categoryId === category.id} onClick={() => { setCategoryId(category.id); if (selected?.courseId !== category.id) onChange(""); }} className={`max-w-full rounded-xl border px-3 py-2 text-xs ${categoryId === category.id ? "border-slate-900 bg-slate-100" : "border-slate-100 bg-slate-50"}`}><CategoryIdentity category={category} compact wrap /></button>)}</div></Field>
-    <Field label="Task / project"><div className="grid max-h-52 min-w-0 gap-1.5 overflow-y-auto">
+    <Field label="Category"><div className="flex flex-wrap gap-2">{categories.filter(category => (expanded || !categoryId || category.id === categoryId) && (!category.archived || category.id === categoryId || category.id === selected?.courseId)).map(category => <button key={category.id} type="button" aria-expanded={categoryId === category.id ? expanded : undefined} aria-pressed={categoryId === category.id} onClick={() => {
+      if (categoryId === category.id && !expanded) { setExpanded(true); return; }
+      setCategoryId(category.id); setExpanded(false); setCustomOpen(false); setTitle("");
+      if (selected?.courseId !== category.id) onChange("");
+    }} className={`flex max-w-full items-center gap-1.5 rounded-full border px-3 py-2 text-xs ${categoryId === category.id ? "border-slate-300 bg-slate-100" : "border-slate-100 bg-slate-50"}`}><CategoryIdentity category={category} compact wrap />{categoryId === category.id ? <ChevronRight className={`h-3 w-3 ${expanded ? "rotate-90" : ""}`} aria-hidden /> : null}</button>)}</div></Field>
+    {categoryId ? <Field label="Task / project"><div className="grid max-h-52 min-w-0 gap-1.5 overflow-y-auto">
       {visibleTasks.map(task => <button type="button" key={task.id} aria-pressed={taskId === task.id} onClick={() => onChange(task.id)} className={`min-w-0 rounded-lg border px-3 py-2 text-left text-sm whitespace-normal break-words ${taskId === task.id ? "border-slate-900 bg-slate-100 text-slate-900" : "border-slate-100 bg-white text-slate-600"}`}>{task.title}</button>)}
       {!visibleTasks.length ? <p className="py-2 text-xs text-slate-400">{categoryId ? "No tasks available in this category." : "Select a category to choose a task."}</p> : null}
-    </div></Field>
+    </div></Field> : null}
+    {categoryId ? <div className="grid gap-2">
+      <button type="button" disabled={!customReady} onClick={() => setCustomOpen(value => !value)} className="flex min-h-10 w-fit items-center gap-1 text-xs font-medium text-slate-600 disabled:opacity-40"><Plus className="h-3.5 w-3.5" aria-hidden />Add custom task</button>
+      {!customReady ? <p className="text-[11px] text-slate-400">Custom tasks unavailable. Check your connection and reopen this form to retry.</p> : null}
+      {customOpen ? <div className="flex min-w-0 gap-2"><input aria-label="Custom task name" value={title} onChange={event => setTitle(event.target.value)} maxLength={200} className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm" /><button type="button" disabled={!title.trim()} onClick={async () => {
+        const task = await onCreate(title.trim(), categoryId);
+        if (task) { onChange(task.id); setCustomOpen(false); setTitle(""); }
+      }} className="rounded-full bg-slate-900 px-4 text-xs font-medium text-white disabled:opacity-40">Add</button></div> : null}
+    </div> : null}
   </fieldset>;
 }
 
@@ -4713,24 +4737,97 @@ function loggerHourlySegments(logs: TimeLog[], day: string, lanePaddingMinutes =
 }
 
 function LoggerHourlyCalendar({ days, logs, tasks, categories, today, onEdit }: { days: string[]; logs: TimeLog[]; tasks: Record<string,Task>; categories: Record<string,Category>; today: string; onEdit: (log: TimeLog)=>void }) {
-  const layouts=days.map(day=>loggerHourlySegments(logs,day));
-  const segments=layouts.flat();
-  const first=segments.length ? Math.max(0,Math.floor(Math.min(...segments.map(s=>s.from))/60)-1) : 8;
-  const last=segments.length ? Math.min(24,Math.ceil(Math.max(...segments.map(s=>s.visualEnd))/60)+1) : 18;
-  const height=(last-first)*40 + 32;
-  return <section className="order-2 mt-3 min-w-0 border-t border-slate-100 bg-white pt-3">
-    <div className="max-w-full overflow-x-auto overscroll-x-contain"><div style={{minWidth:days.length>1?800:280}}>
-      <div className="grid" style={{gridTemplateColumns:`56px repeat(${days.length},minmax(0,1fr))`}}><div />{days.map(day=><div key={day} className={`border-b border-slate-100 py-2 text-center text-xs ${day===today?"font-semibold text-slate-950":"text-slate-500"}`}><span className={day===today?"inline-block rounded-full bg-slate-900 px-2 py-1 text-white":""}>{formatLoggerWeekday(day)} {Number(day.slice(8))}</span></div>)}</div>
-      <div className="grid" style={{gridTemplateColumns:`56px repeat(${days.length},minmax(0,1fr))`}}>
-        <div className="relative" style={{height}}>{Array.from({length:last-first},(_,i)=><span key={i} className="absolute left-1 pr-2 text-[10px] tabular-nums text-slate-400" style={{top:i*40}}>{String(first+i).padStart(2,"0")}:00</span>)}</div>
-        {days.map((day,index)=><div key={day} className="relative border-l border-slate-100 bg-white" style={{height,backgroundImage:"repeating-linear-gradient(to bottom, transparent 0, transparent 39px, #f3f4f6 39px, #f3f4f6 40px)"}}>{layouts[index].map(segment=>{
-          const task=tasks[segment.log.taskId],category=task?categories[task.courseId]:null,tone=loggerCategoryTone(category?.colour);
-          const label=`${task?.title ?? "Unlinked / archived task"} · ${segment.log.startTime}–${segment.log.endTime} · ${formatLoggedTime(segment.log.hours ?? 0)}`;
-          const blockHeight=(segment.visualEnd-segment.from)/60*40;
-          return <button type="button" key={segment.log.id} title={label} aria-label={label} onClick={()=>onEdit(segment.log)} className={`absolute overflow-hidden rounded-xl border px-2 text-left ${tone.border} bg-white text-slate-900`} style={{containerType:"inline-size",top:(segment.from/60-first)*40,height:blockHeight,left:`calc(${segment.lane/segment.lanes*100}% + 1px)`,width:`calc(${100/segment.lanes}% - 2px)`}}><span aria-hidden="true" className={`pointer-events-none absolute inset-0 opacity-25 ${tone.accent}`} /><span className="relative flex min-w-0 items-center gap-1.5">{category ? <span className="hidden shrink-0 @[96px]:inline-flex"><CategoryIdentity category={category} compact iconOnly /></span> : null}<span className={`min-w-0 truncate text-xs font-semibold ${blockHeight<44?"leading-4":""}`}>{task?.title ?? "Unlinked / archived task"}</span></span>{blockHeight>=44?<span className="relative block truncate text-[10px] tabular-nums text-slate-500">{segment.log.startTime}–{segment.log.endTime} · {formatLoggedTime(segment.log.hours ?? 0)}</span>:null}</button>;
-        })}</div>)}
+  const [detail, setDetail] = useState<TimeLog | null>(null);
+  const [hint, setHint] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const timer = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(timer); }, []);
+  const day = days[0];
+  const data = useMemo(() => {
+    const segments = loggerHourlySegments(Array.from(new Map(logs.map(log => [log.id, log])).values()), day, 0);
+    const histogram = Array.from({length:24}, () => new Map<string, number>());
+    const grouped = new Map<string, { hours:number; logs:TimeLog[] }>();
+    let total = 0;
+    for (const segment of segments) {
+      const log = segment.log;
+      const working = calculateTimeLogWorkingDuration(log, log.endDate || log.date, log.endTime!);
+      const gross = calculateTimeLogDurationHours(log.date, log.startTime!, log.endDate || log.date, log.endTime!);
+      const hours = working?.hours ?? log.hours ?? 0;
+      const ratio = gross && gross > 0 ? Math.min(1, hours / gross) : 0;
+      const dailyHours = (segment.to - segment.from) / 60 * ratio;
+      total += dailyHours;
+      const group = grouped.get(log.taskId) ?? {hours:0, logs:[]};
+      group.hours += dailyHours; group.logs.push(log); grouped.set(log.taskId, group);
+      for (let hour=0; hour<24; hour++) histogram[hour].set(log.taskId, (histogram[hour].get(log.taskId) ?? 0) + Math.max(0, Math.min(segment.to,(hour+1)*60)-Math.max(segment.from,hour*60))/60*ratio);
+    }
+    const legacy = Array.from(new Map(logs.map(log => [log.id, log])).values()).filter(log => log.date === day && isClosedTimeLog(log) && (!log.startTime || !log.endTime));
+    for (const log of legacy) {
+      const hours = log.hours ?? 0; total += hours;
+      const group = grouped.get(log.taskId) ?? {hours:0, logs:[]};
+      group.hours += hours; group.logs.push(log); grouped.set(log.taskId,group);
+    }
+    return {segments, histogram, total, grouped:Array.from(grouped.entries()).sort((a,b)=>b[1].hours-a[1].hours)};
+  }, [logs, day]);
+  const colourClass = (id: string) => categoryHeaderColourClass(categories[tasks[id]?.courseId]?.colour);
+  const taskTitle = (id: string) => tasks[id]?.title ?? "Archived task";
+  const describe = (log: TimeLog) => `${taskTitle(log.taskId)} · ${categories[tasks[log.taskId]?.courseId]?.label ?? "Archived category"} · ${log.startTime ?? ""}–${log.endTime ?? ""} · ${formatLoggedTime(calculateTimeLogWorkingDuration(log,log.endDate||log.date,log.endTime||"")?.hours ?? log.hours ?? 0)}`;
+  const first = Math.min(7, ...data.segments.map(s=>Math.floor(s.from/60)));
+  const last = Math.max(23, ...data.segments.map(s=>Math.ceil(s.to/60)));
+  const scale = 56, height = (last-first)*scale;
+  const minute = now.getHours()*60+now.getMinutes();
+  return <section className="order-2 mt-3 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
+    <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-3 sm:p-5">
+      <div className="relative grid grid-cols-[44px_minmax(0,1fr)]" style={{height:height+16}}>
+        <div className="relative">{Array.from({length:last-first+1},(_,i)=><span key={i} className="absolute right-2 text-[11px] tabular-nums text-slate-400" style={{top:i*scale}}>{String(first+i).padStart(2,"0")}:00</span>)}</div>
+        <div className="relative">
+          {Array.from({length:last-first+1},(_,i)=><div key={i} className="absolute inset-x-0 border-t border-slate-100" style={{top:i*scale+8}} />)}
+          {data.segments.map(segment=>{
+            const task=tasks[segment.log.taskId], category=task?categories[task.courseId]:null, tone=loggerCategoryTone(category?.colour);
+            const working=calculateTimeLogWorkingDuration(segment.log,segment.log.endDate||segment.log.date,segment.log.endTime!);
+            const duration=working?.hours ?? segment.log.hours ?? 0;
+            return <button key={segment.log.id} type="button" onClick={()=>setDetail(segment.log)} onMouseEnter={()=>setHint(describe(segment.log))} onMouseLeave={()=>setHint("")} onFocus={()=>setHint(describe(segment.log))} onBlur={()=>setHint("")} title={`${task?.title ?? "Archived task"} · ${segment.log.startTime}–${segment.log.endTime} · ${formatLoggedTime(duration)}`} className={`absolute z-10 overflow-hidden rounded-xl border p-2 text-left ${tone.bg} ${tone.border}`} style={{top:(segment.from/60-first)*scale+8,height:Math.max(20,(segment.to-segment.from)/60*scale),left:`calc(${segment.lane/segment.lanes*100}% + 2px)`,width:`calc(${100/segment.lanes}% - 4px)`}}>
+              <span className="block truncate text-xs font-semibold text-slate-900">{task?.title ?? "Archived task"}</span>
+            </button>;
+          })}
+          {day===today && localDateISO(now)===day && minute>=first*60 && minute<=last*60 ? <div className="pointer-events-none absolute inset-x-0 z-20 border-t border-red-400" style={{top:(minute/60-first)*scale+8}}><span className="absolute -left-11 -top-2 rounded-full bg-red-400 px-1 text-[10px] text-white">{localTimeInput(now)}</span><span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-400" /></div>:null}
+          {!data.grouped.length ? <div className="absolute inset-x-2 top-12 text-center text-xs text-slate-400">No sessions logged for this day.</div>:null}
+        </div>
       </div>
-    </div></div>
+    </div>
+    <aside className="min-w-0 space-y-5">
+      <div className="rounded-2xl border border-slate-100 bg-white p-5">
+        <div className="relative mx-auto h-36 w-36">
+          <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-label="Working time by task">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#f1f5f9" strokeWidth="12" />
+            {data.grouped.map(([id,group],index)=>{
+              const fraction=data.total ? group.hours/data.total : 0;
+              const offset=data.grouped.slice(0,index).reduce((sum,[,g])=>sum+g.hours,0)/Math.max(data.total,0.001);
+              const label=`${taskTitle(id)} · ${formatLoggedTime(group.hours)} · ${Math.round(fraction*100)}%`;
+              return <circle key={id} cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="12" pathLength="100" strokeDasharray={`${fraction*100} ${100-fraction*100}`} strokeDashoffset={-offset*100} className={colourClass(id).replace("bg-","text-")} tabIndex={0} role="button" aria-label={label} onMouseEnter={()=>setHint(label)} onMouseLeave={()=>setHint("")} onFocus={()=>setHint(label)} onClick={()=>setHint(label)}><title>{label}</title></circle>;
+            })}
+          </svg>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-lg font-semibold tabular-nums text-slate-900">{formatLoggedTime(data.total)}</div>
+        </div>
+        <div className="mt-6 flex h-20 items-end gap-1" aria-label="Hourly working time; pauses allocated proportionally">
+          {data.histogram.map((values,hour)=><div key={hour} className="flex h-full min-w-0 flex-1 flex-col justify-end">
+            {Array.from(values).filter(([,hours])=>hours>0).map(([id,hours])=>{
+              const label=`${String(hour).padStart(2,"0")}:00 · ${taskTitle(id)} · ${formatLoggedTime(hours)}`;
+              return <button key={id} type="button" aria-label={label} title={label} onMouseEnter={()=>setHint(label)} onMouseLeave={()=>setHint("")} onFocus={()=>setHint(label)} onClick={()=>setHint(label)} className={`w-full shrink-0 ${colourClass(id)}`} style={{height:`${hours/Math.max(1,...data.histogram.map(v=>Array.from(v.values()).reduce((a,b)=>a+b,0)))*100}%`}} />;
+            })}
+          </div>)}
+        </div>
+        <div className="mt-2 flex justify-between text-[10px] text-slate-400"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
+        {hint ? <div role="status" className="mt-3 rounded-lg border border-slate-100 bg-white p-2 text-xs text-slate-600">{hint}</div>:null}
+      </div>
+      <div className="rounded-2xl border border-slate-100 bg-white p-5"><h3 className="mb-3 text-sm font-semibold text-slate-900">Tasks ({data.grouped.length})</h3>
+        <div className="divide-y divide-slate-100">{data.grouped.map(([id,group])=>{
+          const task=tasks[id],category=task?categories[task.courseId]:null;
+          return <div key={id}><button type="button" aria-expanded={expanded===id} onClick={()=>setExpanded(expanded===id?null:id)} className="flex w-full min-w-0 items-center gap-2 py-3 text-left"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colourClass(id)}`} /><span className="min-w-0 flex-1 truncate text-xs font-medium">{task?.title??"Archived task"}</span><span className="shrink-0 text-xs tabular-nums text-slate-500">{formatLoggedTime(group.hours)}</span></button>{expanded===id?<div className="space-y-1 pb-3">{group.logs.map(log=><button key={log.id} type="button" onClick={()=>onEdit(log)} className="block w-full rounded-lg bg-slate-50 px-2 py-2 text-left text-xs text-slate-500">{log.startTime && log.endTime ? `${log.startTime}–${log.endTime}`:"Duration-only session"} · {formatLoggedTime(log.hours??0)}</button>)}</div>:null}</div>;
+        })}</div>
+        {!data.grouped.length?<p className="text-xs text-slate-400">No tasks logged.</p>:null}
+      </div>
+    </aside>
+    {detail ? <div className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-4" role="dialog" aria-label="Session details"><p className="text-sm text-slate-700">{describe(detail)}</p><div className="mt-3 flex gap-2"><button type="button" onClick={()=>{onEdit(detail);setDetail(null);}} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">Edit session</button><button type="button" onClick={()=>setDetail(null)} className="px-3 py-2 text-xs text-slate-500">Close</button></div></div>:null}
   </section>;
 }
 
@@ -5535,6 +5632,13 @@ async function unsubscribeFromPushNotifications() {
 
   // Time log modal state
   const [logOpen, setLogOpen] = useState(false);
+  const [loggerOnlyTasks, setLoggerOnlyTasks] = useState<Task[]>([]);
+  const [loggerOnlyReady, setLoggerOnlyReady] = useState(false);
+  const [loggerTaskSaving, setLoggerTaskSaving] = useState(false);
+  const loggerTaskSaveLock = useRef(false);
+  const pendingLoggerTask = useRef<Task | null>(null);
+  const pendingLogNow = useRef<{ date: string; time: string } | null>(null);
+  const [logEntryMethod, setLogEntryMethod] = useState<"choose" | "open" | "completed">("choose");
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editingLogSnapshot, setEditingLogSnapshot] = useState<TimeLog | null>(null);
   const [logTaskId, setLogTaskId] = useState<string>("");
@@ -5852,6 +5956,16 @@ function refreshBackupStatus() {
 }
 
 useEffect(() => {
+  let cancelled = false;
+  if (!isDemoMode) void loadLoggerOnlyTasks(SYNC_CODE).then(result => {
+    if (cancelled) return;
+    setLoggerOnlyReady(result.supported);
+    if (result.ok) setLoggerOnlyTasks(result.tasks);
+  });
+  return () => { cancelled = true; };
+}, [logOpen]);
+
+useEffect(() => {
   if (!tasksLoaded) return;
   if (skipNextTaskSaveRef.current) {
     skipNextTaskSaveRef.current = false;
@@ -5973,7 +6087,7 @@ useEffect(() => {
 
   const firstCategoryId = activeCategories[0]?.id ?? fallbackCategories[0]?.id ?? "";
 
-  const activeTasks = useMemo(() => tasks.filter((task) => !task.deletedAt), [tasks]);
+  const activeTasks = useMemo(() => tasks.filter((task) => !task.deletedAt && !task.loggerOnly), [tasks]);
 
   const attentionIncludedCategoryIds = useMemo(() => {
     return activeCategories
@@ -7514,10 +7628,14 @@ reasons: attentionReasons(task),
     }
   }, [calculatedLogHours]);
 
+  const loggerAllTasks = useMemo(() => [...tasks, ...loggerOnlyTasks], [tasks, loggerOnlyTasks]);
+  const loggerTaskById = useMemo(() => Object.fromEntries(loggerAllTasks.map(task => [task.id, task])), [loggerAllTasks]);
+  const loggerTaskNameById = useMemo(() => Object.fromEntries(loggerAllTasks.map(task => [task.id, task.title])), [loggerAllTasks]);
+  const loggerVisibleTasks = useMemo(() => [...filtered, ...loggerOnlyTasks.filter(task => !task.deletedAt)], [filtered, loggerOnlyTasks]);
   const loggerTasks = useMemo(() => {
     const taskIdsWithLogs = new Set(closedTimeLogs.map((log) => log.taskId));
 
-    return filtered
+    return loggerVisibleTasks
       .filter((task) => loggerTaskFilter === "all" || task.id === loggerTaskFilter)
       .filter((task) => taskIdsWithLogs.has(task.id))
       .slice()
@@ -7532,7 +7650,7 @@ reasons: attentionReasons(task),
         if (bHours !== aHours) return bHours - aHours;
         return a.title.localeCompare(b.title);
       });
-  }, [closedTimeLogs, filtered, loggerTaskFilter]);
+  }, [closedTimeLogs, loggerVisibleTasks, loggerTaskFilter]);
 
   const taskNameById = useMemo(() => {
     return Object.fromEntries(tasks.map((task) => [task.id, task.title]));
@@ -7552,24 +7670,24 @@ reasons: attentionReasons(task),
   }
 
   const logTaskOptions = useMemo(() => {
-    const options = activeTasks
+    const options = loggerAllTasks.filter(task => !task.deletedAt)
       .filter((task) => task.status !== "completed")
       .slice()
       .sort((a, b) => a.title.localeCompare(b.title));
-    const selectedTask = logTaskId ? tasks.find((task) => task.id === logTaskId) : null;
+    const selectedTask = logTaskId ? loggerAllTasks.find((task) => task.id === logTaskId) : null;
 
     if (selectedTask && !options.some((task) => task.id === selectedTask.id)) {
       return [selectedTask, ...options];
     }
 
     return options;
-  }, [activeTasks, tasks, logTaskId]);
+  }, [loggerAllTasks, logTaskId]);
 
   const temporalLogRows = useMemo(() => {
     return logsInRange
       .filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter)
       .map((log) => {
-        const task = taskById[log.taskId] ?? null;
+        const task = loggerTaskById[log.taskId] ?? null;
         const category = task ? categoryById[task.courseId] ?? null : null;
         const exactDuration = exactTimeLogDuration(log);
         const startMinutes = timeLogTimeToMinutes(log.startTime);
@@ -7592,7 +7710,7 @@ reasons: attentionReasons(task),
         if (a.startMinutes !== b.startMinutes) return a.startMinutes - b.startMinutes;
         return a.taskTitle.localeCompare(b.taskTitle);
       });
-  }, [categoryById, courseLabel, loggerTaskFilter, logsInRange, taskById]);
+  }, [categoryById, courseLabel, loggerTaskFilter, logsInRange, loggerTaskById]);
 
   const dayTemporalRows = useMemo(() => {
     const dayRows = temporalLogRows.filter((row) => row.log.date === loggerDateRange.start);
@@ -7675,7 +7793,7 @@ reasons: attentionReasons(task),
       const taskKey = log.taskId || "archived";
       taskTotals.set(taskKey, (taskTotals.get(taskKey) ?? 0) + (log.hours ?? 0));
 
-      const task = log.taskId ? taskById[log.taskId] : null;
+      const task = log.taskId ? loggerTaskById[log.taskId] : null;
       const categoryKey = task?.courseId ?? "archived";
       categoryTotals.set(categoryKey, (categoryTotals.get(categoryKey) ?? 0) + (log.hours ?? 0));
     }
@@ -7685,7 +7803,7 @@ reasons: attentionReasons(task),
     const mostWorkedTask = mostWorkedTaskEntry
       ? {
           id: mostWorkedTaskEntry[0],
-          title: taskById[mostWorkedTaskEntry[0]]?.title ?? "Archived task",
+          title: loggerTaskById[mostWorkedTaskEntry[0]]?.title ?? "Archived task",
           hours: mostWorkedTaskEntry[1],
         }
       : null;
@@ -7709,7 +7827,7 @@ reasons: attentionReasons(task),
       mostWorkedTask,
       mostWorkedCategory,
     };
-  }, [categoryById, courseLabel, logsInRange, taskById]);
+  }, [categoryById, courseLabel, logsInRange, loggerTaskById]);
 
   const activityMap = useMemo(() => {
     const end = loggerRangeMode === "month" && isValidISODate(clientToday) ? clientToday : loggerDateRange.end;
@@ -7726,7 +7844,7 @@ reasons: attentionReasons(task),
       totals.set(log.date, (totals.get(log.date) ?? 0) + hours);
 
       if (loggerTaskFilter === "all") {
-        const task = taskById[log.taskId] ?? null;
+        const task = loggerTaskById[log.taskId] ?? null;
         const category = task ? categoryById[task.courseId] ?? null : null;
         const categoryKey = category?.id ?? unresolvedCategoryKey;
         const dateTotals = categoryTotalsByDate.get(log.date) ?? new Map<string, number>();
@@ -7735,7 +7853,7 @@ reasons: attentionReasons(task),
       }
     }
 
-    const selectedTask = loggerTaskFilter === "all" ? null : taskById[loggerTaskFilter] ?? null;
+    const selectedTask = loggerTaskFilter === "all" ? null : loggerTaskById[loggerTaskFilter] ?? null;
     const selectedCategory = selectedTask ? categoryById[selectedTask.courseId] ?? null : null;
     const colour = loggerTaskFilter === "all" ? null : selectedCategory?.colour ?? null;
     const dominantColourForDate = (date: string) => {
@@ -7787,7 +7905,7 @@ reasons: attentionReasons(task),
     }
 
     return { rawStart, end, days, weeks, compact, displayMode, thresholds, colour };
-  }, [categoryById, clientToday, closedTimeLogs, loggerDateRange, loggerRangeMode, loggerTaskFilter, logsInRange, taskById]);
+  }, [categoryById, clientToday, closedTimeLogs, loggerDateRange, loggerRangeMode, loggerTaskFilter, logsInRange, loggerTaskById]);
 
   useEffect(() => {
     if (mode !== "logger" || loggerRangeMode !== "month") return;
@@ -7808,14 +7926,14 @@ reasons: attentionReasons(task),
       const taskKey = log.taskId || "archived";
       taskTotals.set(taskKey, (taskTotals.get(taskKey) ?? 0) + (log.hours ?? 0));
 
-      const task = taskById[log.taskId];
+      const task = loggerTaskById[log.taskId];
       const categoryKey = task?.courseId ?? "archived";
       categoryTotals.set(categoryKey, (categoryTotals.get(categoryKey) ?? 0) + (log.hours ?? 0));
     }
 
     const taskRows = Array.from(taskTotals.entries())
       .map(([taskId, hours]) => {
-        const task = taskById[taskId];
+        const task = loggerTaskById[taskId];
         const category = task ? categoryById[task.courseId] ?? null : null;
         return {
           id: taskId,
@@ -7850,7 +7968,7 @@ reasons: attentionReasons(task),
       rows,
       maxHours: rows[0]?.hours ?? 0,
     };
-  }, [categoryById, courseLabel, loggerBreakdownMode, loggerTaskFilter, logsInRange, taskById]);
+  }, [categoryById, courseLabel, loggerBreakdownMode, loggerTaskFilter, logsInRange, loggerTaskById]);
 
   useEffect(() => {
     setLoggerBreakdownExpanded(false);
@@ -8691,10 +8809,31 @@ reasons: attentionReasons(task),
     closeTaskEdit();
   }
 
+  async function addLoggerTask(title: string, categoryId: string) {
+    if (!loggerOnlyReady || loggerTaskSaveLock.current || logSubmitLock.current) return null;
+    const existing = loggerOnlyTasks.find(task => !task.deletedAt && task.courseId === categoryId && task.title.trim().toLocaleLowerCase() === title.trim().toLocaleLowerCase());
+    if (existing) return existing;
+    if (!pendingLoggerTask.current || pendingLoggerTask.current.title !== title || pendingLoggerTask.current.courseId !== categoryId) {
+      pendingLoggerTask.current = { id: uid(), title, courseId: categoryId, loggerOnly: true, status: "to_do", priority: "normal", createdAt: Date.now() };
+    }
+    loggerTaskSaveLock.current = true;
+    setLoggerTaskSaving(true);
+    setLoggerActionError(null);
+    try {
+      const result = await createLoggerOnlyTask(SYNC_CODE, pendingLoggerTask.current);
+      if (!result.ok) { setLoggerActionError("Could not save custom task. Your name was kept; retry uses the same task ID."); return null; }
+      setLoggerOnlyTasks(prev => [result.task, ...prev.filter(task => task.id !== result.task.id)]);
+      pendingLoggerTask.current = null;
+      return result.task;
+    } finally { loggerTaskSaveLock.current = false; setLoggerTaskSaving(false); }
+  }
+
   function openLogTime(taskId?: string, date = clientToday || todayISO(), log?: TimeLog) {
     pendingLogId.current = null;
+    pendingLogNow.current = null;
+    pendingLoggerTask.current = null;
     setLoggerActionError(null);
-    const selectedTaskId = taskId ?? loggerTasks[0]?.id ?? logTaskOptions[0]?.id ?? "";
+    const selectedTaskId = taskId ?? "";
     const existing = log ?? null;
     setEditingLogSnapshot(existing);
     const existingHoursInput = existing && isClosedTimeLog(existing) ? formatHourInput(existing.hours) : "";
@@ -8709,6 +8848,7 @@ reasons: attentionReasons(task),
     setLogEndTime(existing?.endTime ?? "");
     setLogHoursInput(existingHoursInput);
     setLogNote(existing?.note ?? "");
+    setLogEntryMethod(existing ? isOpenTimeLog(existing) ? "open" : "completed" : "choose");
     setLogOpen(true);
   }
 
@@ -8775,6 +8915,8 @@ reasons: attentionReasons(task),
     }
 
     pendingLogId.current = null;
+    pendingLogNow.current = null;
+    setLogEntryMethod("completed");
     setEditingLogSnapshot(null);
     setPlannerLogSourceEventId(event.id);
     setEditingLogId(null);
@@ -8848,7 +8990,7 @@ reasons: attentionReasons(task),
         operation: existing ? "edit" : "create",
         id: next.id,
       });
-      setLoggerActionError("Could not save time log. Your inputs were kept. Press Save to retry.");
+      setLoggerActionError("Could not save time log. Your inputs were kept. Try the action again to retry.");
       return false;
     }
 
@@ -8871,22 +9013,21 @@ reasons: attentionReasons(task),
     setEditingLogSnapshot(null);
     setPlannerLogSourceEventId(null);
     pendingLogId.current = null;
+    pendingLogNow.current = null;
     setLogOpen(false);
     return true;
   }
 
   async function submitTimeLog() {
-    if (logSubmitLock.current || openSessionActionLock.current) return;
-    const closingOpenSession = editingTimeLog ? isOpenTimeLog(editingTimeLog) : false;
-    const hours = closingOpenSession
-      ? calculatedLogHours
-      : resolveClosedTimeLogHours(logHoursInput, calculatedLogHours, logStartTime, logEndTime);
+    if (logSubmitLock.current || openSessionActionLock.current || loggerTaskSaveLock.current) return;
+    const preserveLegacy = isUnchangedLegacyLog(editingTimeLog, logDate, logStartTime, logEndDate, logEndTime);
+    const hours = preserveLegacy ? editingTimeLog!.hours : calculatedLogHours;
     if ((!logTaskId && !editingTimeLog) || hours === null) return;
 
     const date = logDate || clientToday || todayISO();
     const existing = editingTimeLog;
     const working = calculateTimeLogWorkingDuration({ ...(existing ?? {}), date, startTime: logStartTime } as TimeLog, logEndDate || date, logEndTime);
-    const next: TimeLog = {
+    const next: TimeLog = preserveLegacy ? { ...existing!, taskId: logTaskId } : {
       id: existing?.id ?? pendingLogId.current ?? (pendingLogId.current = createTimeLogId()),
       taskId: logTaskId,
       date,
@@ -8894,7 +9035,7 @@ reasons: attentionReasons(task),
       endDate: logEndTime ? logEndDate || date : null,
       endTime: logEndTime || undefined,
       hours,
-      note: logNote.trim(),
+      note: existing?.note ?? logNote.trim(),
       pausedAt: null,
       pausedSeconds: working?.pausedSeconds ?? existing?.pausedSeconds ?? 0,
     };
@@ -8912,21 +9053,25 @@ reasons: attentionReasons(task),
     }
   }
 
-  async function startOpenTimeLog() {
-    if (logSubmitLock.current || openSessionActionLock.current) return;
-    const date = logDate || clientToday || todayISO();
-    if (!logTaskId || !isTimeLogISODate(date) || timeLogTimeToMinutes(logStartTime) === null) return;
+  async function startOpenTimeLog(atNow = false) {
+    if (logSubmitLock.current || openSessionActionLock.current || loggerTaskSaveLock.current) return;
+    if (atNow && !pendingLogNow.current) { const now = new Date(); pendingLogNow.current = { date: localDateISO(now), time: localTimeInput(now) }; }
+    const date = atNow ? pendingLogNow.current!.date : logDate || clientToday || todayISO();
+    const startTime = atNow ? pendingLogNow.current!.time : logStartTime;
+    if (!logTaskId || !isTimeLogISODate(date) || timeLogTimeToMinutes(startTime) === null) return;
+    const now = new Date();
+    if (!editingTimeLog && `${date}T${startTime}` > `${localDateISO(now)}T${localTimeInput(now)}`) { setLoggerActionError("Choose a start time that is not in the future."); return; }
 
     const existing = editingTimeLog;
     const next: TimeLog = {
       id: existing?.id ?? pendingLogId.current ?? (pendingLogId.current = createTimeLogId()),
       taskId: logTaskId,
       date,
-      startTime: logStartTime,
+      startTime,
       endDate: null,
       endTime: undefined,
       hours: null,
-      note: logNote.trim(),
+      note: existing?.note ?? logNote.trim(),
       pausedAt: existing?.pausedAt ?? null,
       pausedSeconds: existing?.pausedSeconds ?? 0,
     };
@@ -9037,7 +9182,7 @@ reasons: attentionReasons(task),
     const createdAt = new Date().toISOString();
     const backup = {
       createdAt,
-      tasks,
+      tasks: [...tasks, ...loggerOnlyTasks],
       timeLogs,
       attentionWeights: weights,
     };
@@ -9080,8 +9225,19 @@ reasons: attentionReasons(task),
 
     if (!confirmed) return;
 
-    createLocalBackup(tasks, timeLogsRef.current);
+    createLocalBackup([...tasks, ...loggerOnlyTasks], timeLogsRef.current);
     refreshBackupStatus();
+
+    const incomingLoggerTasks = nextTasks.filter(task => task.loggerOnly);
+    if (incomingLoggerTasks.length && !loggerOnlyReady) {
+      window.alert("This backup contains Logger-only tasks. Apply the Logger database update and reload before importing it.");
+      return;
+    }
+    for (const task of incomingLoggerTasks) {
+      const result = await createLoggerOnlyTask(SYNC_CODE, task);
+      if (!result.ok) { window.alert("Could not confirm a Logger-only task restore. Existing tasks and logs were kept. Retrying uses the same task IDs."); return; }
+      setLoggerOnlyTasks(prev => [result.task, ...prev.filter(item => item.id !== result.task.id)]);
+    }
 
     if (incoming.attentionWeights && typeof incoming.attentionWeights === "object") {
       const restoredWeights = normalizeAttentionWeights(incoming.attentionWeights);
@@ -9097,7 +9253,7 @@ reasons: attentionReasons(task),
     allowNextDestructiveSaveRef.current = true;
     remoteLoadTrustedForDeleteRef.current = true;
     saveLocalTaskCache(nextTasks);
-    setTasks(nextTasks);
+    setTasks(nextTasks.filter(task => !task.loggerOnly));
   }
 
   function renderListFilterMenu<T extends string>({
@@ -12125,7 +12281,7 @@ reasons: attentionReasons(task),
                   className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-slate-200 md:w-[220px]"
                 >
                   <option value="all">All tasks</option>
-                  {filtered.map((task) => (
+                  {loggerVisibleTasks.map((task) => (
                     <option key={task.id} value={task.id}>
                       {task.title}
                     </option>
@@ -12242,7 +12398,7 @@ reasons: attentionReasons(task),
                         </span>
                         <div className="min-w-0">
                           <div className="truncate font-medium text-slate-800">
-                            {taskNameById[log.taskId] ?? "Archived task"}
+                            {loggerTaskNameById[log.taskId] ?? "Archived task"}
                           </div>
                           <div className="text-xs text-cyan-700">
                             {formatOpenSessionStarted(log)} · {isPausedTimeLog(log) ? "Paused" : "Open"}
@@ -12290,9 +12446,9 @@ reasons: attentionReasons(task),
               </div>
             ) : null}
 
-            {loggerRangeMode === "day" ? <LoggerHourlyCalendar days={[loggerDateRange.start]} logs={closedTimeLogs.filter(log=>loggerTaskFilter === "all" || log.taskId === loggerTaskFilter)} tasks={taskById} categories={categoryById} today={clientToday} onEdit={log=>openLogTime(log.taskId,log.date,log)} /> : loggerRangeMode === "week" ? <LoggerWeeklyTimeline days={loggerDays} logs={closedTimeLogs.filter(log=>loggerTaskFilter === "all" || log.taskId === loggerTaskFilter)} tasks={taskById} categories={categoryById} today={clientToday} onEdit={log=>openLogTime(log.taskId,log.date,log)} /> : null}
+            {loggerRangeMode === "day" ? <LoggerHourlyCalendar days={[loggerDateRange.start]} logs={closedTimeLogs.filter(log=>loggerTaskFilter === "all" || log.taskId === loggerTaskFilter)} tasks={loggerTaskById} categories={categoryById} today={clientToday} onEdit={log=>openLogTime(log.taskId,log.date,log)} /> : loggerRangeMode === "week" ? <LoggerWeeklyTimeline days={loggerDays} logs={closedTimeLogs.filter(log=>loggerTaskFilter === "all" || log.taskId === loggerTaskFilter)} tasks={loggerTaskById} categories={categoryById} today={clientToday} onEdit={log=>openLogTime(log.taskId,log.date,log)} /> : null}
 
-            <details className="order-6 mt-3 border-t border-slate-100 py-3"><summary className="cursor-pointer text-sm font-medium text-slate-700">All logs</summary><div className="mt-2 divide-y divide-slate-100">{closedTimeLogs.filter(log=>loggerTaskFilter === "all" || log.taskId === loggerTaskFilter).slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.startTime??"").localeCompare(a.startTime??"")).map(log=><div key={log.id} className="flex items-center justify-between gap-3 py-2 text-xs"><div className="min-w-0"><div className="break-words font-medium text-slate-700">{taskById[log.taskId]?.title ?? "Unlinked / archived task"}</div><div className="mt-1 text-[11px] tabular-nums text-slate-400">{formatLoggerDate(log.date)} {log.startTime ?? ""}{log.endTime ? `–${log.endDate && log.endDate !== log.date ? log.endDate + " " : ""}${log.endTime}` : ""} · {formatLoggedTime(log.hours ?? 0)}</div></div><button type="button" onClick={()=>openLogTime(log.taskId,log.date,log)} className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">Edit</button></div>)}{!closedTimeLogs.length ? <p className="py-3 text-xs text-slate-400">No logs yet.</p>:null}</div></details>
+            <details className="order-6 mt-3 border-t border-slate-100 py-3"><summary className="cursor-pointer text-sm font-medium text-slate-700">All logs</summary><div className="mt-2 divide-y divide-slate-100">{closedTimeLogs.filter(log=>loggerTaskFilter === "all" || log.taskId === loggerTaskFilter).slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.startTime??"").localeCompare(a.startTime??"")).map(log=><div key={log.id} className="flex items-center justify-between gap-3 py-2 text-xs"><div className="min-w-0"><div className="break-words font-medium text-slate-700">{loggerTaskById[log.taskId]?.title ?? "Unlinked / archived task"}</div><div className="mt-1 text-[11px] tabular-nums text-slate-400">{formatLoggerDate(log.date)} {log.startTime ?? ""}{log.endTime ? `–${log.endDate && log.endDate !== log.date ? log.endDate + " " : ""}${log.endTime}` : ""} · {formatLoggedTime(log.hours ?? 0)}</div></div><button type="button" onClick={()=>openLogTime(log.taskId,log.date,log)} className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">Edit</button></div>)}{!closedTimeLogs.length ? <p className="py-3 text-xs text-slate-400">No logs yet.</p>:null}</div></details>
 
             <div className="order-4 space-y-4 border-t border-slate-100 px-0 py-3 md:order-4 md:px-4 md:py-4">
               {loggerRangeMode !== "day" && loggerRangeMode !== "week" ? (
@@ -12523,8 +12679,8 @@ reasons: attentionReasons(task),
                                 <div className="truncate font-medium text-slate-800">
                                   {loggerBreakdownMode === "categories" && row.categoryId
                                     ? renderCategoryIdentity(row.categoryId)
-                                    : loggerBreakdownMode === "tasks" && taskById[row.id]
-                                      ? <button type="button" onClick={()=>openEdit(taskById[row.id])} title="Edit task" className="text-left hover:underline">{row.title}</button>
+                                    : loggerBreakdownMode === "tasks" && loggerTaskById[row.id] && !loggerTaskById[row.id].loggerOnly
+                                      ? <button type="button" onClick={()=>openEdit(loggerTaskById[row.id])} title="Edit task" className="text-left hover:underline">{row.title}</button>
                                       : row.title}
                                 </div>
                                 <div className="truncate text-[11px] text-slate-400">
@@ -14721,184 +14877,53 @@ reasons: attentionReasons(task),
       </Modal>
 
       {/* Log Time modal */}
-      <Modal
-        open={logOpen}
-        title={logModalTitle}
-        onClose={() => {
-          if (logSubmitLock.current) return;
-          pendingLogId.current = null;
-          setEditingLogId(null);
-          setPlannerLogSourceEventId(null);
-          setLogOpen(false);
-        }}
-      >
-        <div className="grid gap-3">
-          <LoggerTaskSelector key={editingLogId ?? "new-log"} tasks={logTaskOptions} categories={categories} taskId={logTaskId} onChange={setLogTaskId} disabled={logSaving} />
-          {editingTimeLog && !taskById[editingTimeLog.taskId] ? <p className="text-xs text-slate-400">Unlinked / archived task</p> : null}
+      <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe onClose={() => {
+        if (logSubmitLock.current || loggerTaskSaveLock.current) return;
+        pendingLogId.current = null; pendingLogNow.current = null; pendingLoggerTask.current = null;
+        setEditingLogId(null); setEditingLogSnapshot(null); setPlannerLogSourceEventId(null); setLogOpen(false);
+      }}>
+        <div className="grid min-w-0 gap-4">
+          <LoggerTaskSelector key={editingLogId ?? "new-log"} tasks={logTaskOptions} categories={categories} taskId={logTaskId} onChange={setLogTaskId} disabled={logSaving || loggerTaskSaving} customReady={loggerOnlyReady} onCreate={addLoggerTask} />
+          {editingTimeLog && !loggerTaskById[editingTimeLog.taskId] ? <p className="text-xs text-slate-400">Unlinked / archived task</p> : null}
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Date">
-              <input
-                type="date"
-                value={logDate}
-                onChange={(e) => {
-                  const nextDate = e.target.value;
-                  setLogDate(nextDate);
-                  if (!logEndDate || logEndDate < nextDate) {
-                    setLogEndDate(nextDate);
-                  }
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-200"
-              />
-            </Field>
+          {logTaskId && !editingTimeLog && !plannerLogSourceEventId ? (
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Logging method">
+              <button type="button" disabled={logSaving || loggerTaskSaving} onClick={() => void startOpenTimeLog(true)} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-slate-900 px-1 text-xs font-medium text-white disabled:opacity-40"><Zap className="h-4 w-4" aria-hidden />Log now</button>
+              <button type="button" aria-pressed={logEntryMethod === "open"} disabled={logSaving || loggerTaskSaving} onClick={() => { setLogEntryMethod("open"); setLoggerActionError(null); if (!logStartTime) { const now = new Date(); setLogDate(localDateISO(now)); setLogStartTime(localTimeInput(now)); } }} className={logEntryMethod === "open" ? "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-cyan-100 px-1 text-xs font-medium text-cyan-900" : "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-slate-50 px-1 text-xs font-medium text-slate-600"}><Clock3 className="h-4 w-4" aria-hidden />Log time</button>
+              <button type="button" aria-pressed={logEntryMethod === "completed"} disabled={logSaving || loggerTaskSaving} onClick={() => { setLogEntryMethod("completed"); setLoggerActionError(null); if (!logStartTime) { const now = new Date(); setLogDate(localDateISO(now)); setLogEndDate(localDateISO(now)); setLogStartTime(localTimeInput(now)); } }} className={logEntryMethod === "completed" ? "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-cyan-100 px-1 text-xs font-medium text-cyan-900" : "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-slate-50 px-1 text-xs font-medium text-slate-600"}><CircleCheck className="h-4 w-4" aria-hidden />Log completed</button>
+            </div>
+          ) : null}
 
-            <Field label="Start time">
-              <input
-                type="time"
-                value={logStartTime}
-                onChange={(e) => setLogStartTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-200"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    submitTimeLog();
-                  }
-                }}
-              />
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="End time">
-              <input
-                type="time"
-                value={logEndTime}
-                onChange={(e) => setLogEndTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-200"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    submitTimeLog();
-                  }
-                }}
-              />
-            </Field>
-
-            <Field label="End date">
-              <input
-                type="date"
-                value={logEndDate}
-                min={logDate || undefined}
-                onChange={(e) => setLogEndDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-200"
-              />
-            </Field>
-          </div>
-
-          <Field label="Duration">
-              <div className="relative">
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={displayedLogHoursInput}
-                  readOnly={isCalculatedLogDuration}
-                  onChange={(e) => {
-                    if (!isCalculatedLogDuration) {
-                      setLogHoursInput(e.target.value);
-                    }
-                  }}
-                  placeholder="0.5"
-                  className={`w-full rounded-xl border border-slate-200 px-3 py-2 pr-14 text-sm tabular-nums outline-none focus:ring-2 focus:ring-slate-200 ${
-                    isCalculatedLogDuration
-                      ? "bg-slate-50 text-slate-600"
-                      : "bg-white text-slate-900"
-                  }`}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      submitTimeLog();
-                    }
-                  }}
-                />
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400">
-                  hours
-                </span>
-              </div>
-              {isCalculatedLogDuration ? (
-                <p className="mt-1 text-[11px] text-slate-400">{editingTimeLog?.pausedAt || editingTimeLog?.pausedSeconds ? "Calculated working time, excluding pauses" : "Calculated from start and end time"}</p>
-              ) : null}
-          </Field>
-
-          <Field label="Note">
-            <textarea
-              value={logNote}
-              onChange={(e) => setLogNote(e.target.value)}
-              placeholder="What moved forward?"
-              className="min-h-[90px] w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:ring-2 focus:ring-slate-200"
-            />
-          </Field>
+          {logEntryMethod !== "choose" || editingTimeLog || plannerLogSourceEventId ? <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Start date"><input aria-label="Start date" type="date" value={logDate} disabled={logSaving} onChange={event => { setLogDate(event.target.value); if (!logEndDate || logEndDate < event.target.value) setLogEndDate(event.target.value); }} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm" /></Field>
+              <Field label="Start time"><input aria-label="Start time" type="time" value={logStartTime} disabled={logSaving} onChange={event => setLogStartTime(event.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm" /></Field>
+            </div>
+            {logEntryMethod === "completed" || editingTimeLog || plannerLogSourceEventId ? <div className="grid grid-cols-2 gap-3">
+              <Field label="End date"><input aria-label="End date" type="date" min={logDate || undefined} value={logEndDate} disabled={logSaving} onChange={event => setLogEndDate(event.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm" /></Field>
+              <Field label="End time"><input aria-label="End time" type="time" value={logEndTime} disabled={logSaving} onChange={event => setLogEndTime(event.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm" /></Field>
+            </div> : null}
+            {calculatedLogHours !== null && (logEntryMethod === "completed" || Boolean(editingTimeLog)) ? <div className="text-xs tabular-nums text-slate-500">Working time · {formatLoggedTime(calculatedLogHours)}</div> : null}
+            {editingTimeLog && isClosedTimeLog(editingTimeLog) && exactTimeLogDuration(editingTimeLog) === null ? <div className="text-xs tabular-nums text-slate-500">Recorded working time · {formatLoggedTime(editingTimeLog.hours ?? 0)}</div> : null}
+          </> : null}
 
           {loggerActionError ? <div role="alert" className="text-xs text-rose-600">{loggerActionError}</div> : null}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            {editingLogId ? (
-              <button
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                onClick={() => deleteTimeLog(editingLogId)}
-                disabled={deletingTimeLogId === editingLogId}
-              >
-                {deletingTimeLogId === editingLogId ? "Deleting" : "Delete"}
-              </button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {!plannerLogSourceEventId && (!editingTimeLog || isOpenTimeLog(editingTimeLog)) ? (
-                <button
-                  className="rounded-full border border-cyan-100 bg-cyan-50/60 px-4 py-2 text-sm font-medium text-cyan-700 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={startOpenTimeLog}
-                  disabled={
-                    logSaving ||
-                    !logTaskId ||
-                    !isTimeLogISODate(logDate || clientToday || todayISO()) ||
-                    timeLogTimeToMinutes(logStartTime) === null ||
-                    Boolean(logEndTime)
-                  }
-                >
-                  {editingLogId ? "Save open session" : "Start open session"}
-                </button>
-              ) : null}
-              <button
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                onClick={() => {
-                  if (logSubmitLock.current) return;
-                  pendingLogId.current = null;
-                  setEditingLogId(null);
-                  setPlannerLogSourceEventId(null);
-                  setLogOpen(false);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                className="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-                onClick={submitTimeLog}
-                disabled={
-                  logSaving ||
-                  (!logTaskId && !editingTimeLog) ||
-                  (editingTimeLog && isOpenTimeLog(editingTimeLog)
-                    ? calculatedLogHours === null
-                    : resolveClosedTimeLogHours(logHoursInput, calculatedLogHours, logStartTime, logEndTime) === null)
-                }
-              >
-                {editingTimeLog && isOpenTimeLog(editingTimeLog) ? "Close session" : editingLogId ? "Save" : "Log time"}
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+            {editingLogId ? <button type="button" onClick={() => deleteTimeLog(editingLogId)} disabled={logSaving || deletingTimeLogId === editingLogId} className="rounded-full px-3 py-2 text-xs text-red-600">Delete</button> : <span />}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={logSaving || loggerTaskSaving} onClick={() => {
+                pendingLogId.current = null; pendingLogNow.current = null; pendingLoggerTask.current = null;
+                setEditingLogId(null); setEditingLogSnapshot(null); setPlannerLogSourceEventId(null); setLogOpen(false);
+              }} className="min-h-10 rounded-full border border-slate-200 px-4 text-sm text-slate-600">Cancel</button>
+              {editingTimeLog && isOpenTimeLog(editingTimeLog) ? <button type="button" disabled={logSaving || !logTaskId || !isTimeLogISODate(logDate) || timeLogTimeToMinutes(logStartTime) === null || Boolean(logEndTime)} onClick={() => void startOpenTimeLog()} className="min-h-10 rounded-full bg-cyan-50 px-4 text-xs font-medium text-cyan-800">Save open session</button> : null}
+              {(logEntryMethod !== "choose" || editingTimeLog || plannerLogSourceEventId) ? <button type="button" disabled={logSaving || loggerTaskSaving || (!logTaskId && !editingTimeLog) || (
+                logEntryMethod === "open" && !editingTimeLog ? !isTimeLogISODate(logDate) || timeLogTimeToMinutes(logStartTime) === null :
+                calculatedLogHours === null && !isUnchangedLegacyLog(editingTimeLog, logDate, logStartTime, logEndDate, logEndTime)
+              )} onClick={() => { if (logEntryMethod === "open" && !editingTimeLog && !plannerLogSourceEventId) void startOpenTimeLog(); else void submitTimeLog(); }} className="min-h-10 rounded-full bg-slate-900 px-4 text-sm font-medium text-white disabled:opacity-40">{logSaving ? "Saving…" : editingTimeLog && isOpenTimeLog(editingTimeLog) ? "Close session" : editingTimeLog ? "Save" : "Confirm"}</button> : null}
             </div>
           </div>
         </div>
       </Modal>
-
       {/* Edit modal */}
       <Modal
         open={editOpen}

@@ -26,10 +26,11 @@ function loadLocalDemoTasks() {
 
 export const demoTaskStore: TaskStore = {
   async loadTasks() {
-    return { ok: true, tasks: loadLocalDemoTasks() };
+    return { ok: true, tasks: loadLocalDemoTasks().filter((task) => !task.loggerOnly) };
   },
 
   async saveTasks(tasks) {
+    if (tasks.some((task) => task.loggerOnly)) return false;
     if (typeof window === "undefined") return true;
     localStorage.setItem(DEMO_TASKS_STORAGE_KEY, JSON.stringify(tasks));
     return true;

@@ -46,6 +46,7 @@ export function normalizeTask(t: Record<string, unknown>): Task {
   const deletedAt = typeof t.deletedAt === "string" && t.deletedAt ? t.deletedAt : null;
 
   return {
+    loggerOnly: t.loggerOnly === true || t.logger_only === true,
     id: String(t.id ?? uid()),
     title: String(t.title ?? "").trim(),
     checklist: Array.isArray(t.checklist) ? t.checklist.filter((item): item is { id: string; text: string; completed: boolean } => Boolean(item && typeof item === "object" && typeof item.id === "string" && typeof item.text === "string" && typeof item.completed === "boolean")) : [],
