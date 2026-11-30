@@ -78,10 +78,10 @@ test("multiple signals have distinct UUIDs and one exact timestamp", () => {
   assert.equal(creatine.unit, "g");
 });
 
-test("coffee presets scale by their own shot count; non-espresso amounts stay unchanged", () => {
-  assert.equal(batchApi.caffeineMgForShots({ mg: 120, shots: 2 }, 3), 360);
-  assert.equal(batchApi.caffeineMgForShots({ mg: 65, shots: 1 }, 2), 130);
-  assert.equal(batchApi.caffeineMgForShots({ mg: 95 }, 3), 285);
+test("coffee presets use 65 mg per shot and fixed amounts per serving", () => {
+  assert.equal(batchApi.caffeineMgForQuantity({ mg: 130, shots: 2 }, 3), 195);
+  assert.equal(batchApi.caffeineMgForQuantity({ mg: 65, shots: 1 }, 2), 130);
+  assert.equal(batchApi.caffeineMgForQuantity({ mg: 125 }, 3), 375);
   const entry = create([], 0, { ...coffee, mg: 147.5 }).entries[0].entry;
   assert.equal(entry.amount, 147.5);
   assert.equal(entry.metadata.drinkType, "iced_latte");
@@ -360,7 +360,8 @@ test("non-espresso coffee saves its serving preset without invented shots", asyn
   assert(!ui.text(ui.render()).includes("One serving"));
   ui.click("Confirm coffee"); ui.click("Log now"); await tick();
   assert.equal(writes[0].amount, 70);
-  assert.equal(writes[0].metadata.shots, 1);
+  assert.equal(writes[0].metadata.shots, null);
+  assert.equal(writes[0].metadata.servings, 1);
   assert.equal(writes[0].metadata.drinkType, "matcha_latte");
 });
 
@@ -526,7 +527,7 @@ test("full coffee library returns to quick tiles without losing drink or custom 
   ui.click("Log now"); await tick();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].metadata.drinkType, "flat_white");
-  assert.equal(writes[0].amount, 520);
+  assert.equal(writes[0].amount, 260);
   assert.equal(writes[0].metadata.shots, 4);
 });
 
@@ -617,7 +618,7 @@ test("one, two and three shots derive caffeine using the selected preset and per
     ui.click("Confirm coffee"); ui.click("Log now"); await tick();
     const loaded = await db.load();
     assert.equal(loaded.entries.length, 1);
-    assert.equal(loaded.entries[0].amount, 120 * shots);
+    assert.equal(loaded.entries[0].amount, 65 * shots);
     assert.equal(loaded.entries[0].unit, "mg");
     assert.equal(loaded.entries[0].metadata.drinkType, "iced_latte");
     assert.equal(loaded.entries[0].metadata.shots, shots);
@@ -651,20 +652,22 @@ test("switching from espresso to a serving-based drink removes shot controls and
   assert(!ui.nodes(ui.render()).some((node) => node.props?.["aria-label"] === "Espresso shots"));
   assert.equal(ui.nodes(ui.render()).filter((node) => node.type === "input").length, 0);
   ui.click("Confirm coffee"); ui.click("Log now"); await tick();
-  assert.equal(writes[0].amount, 95);
-  assert.equal(writes[0].metadata.shots, 1);
+  assert.equal(writes[0].amount, 125);
+  assert.equal(writes[0].metadata.shots, null);
+  assert.equal(writes[0].metadata.servings, 1);
 });
 
-for (const [label, preset] of [["Homemade coffee", 95], ["Matcha latte", 70], ["Custom", 100], ["Cortado", 60]]) {
+for (const [label, preset] of [["Homemade coffee", 125], ["Matcha latte", 70]]) {
   for (const count of [1, 2, 3]) {
-    test(`${label} saves ${count} shots using the full preset baseline`, async () => {
+    test(`${label} saves ${count} servings using the preset`, async () => {
       const writes = [];
       const ui = harness({ save: async (entry) => { writes.push(entry); return true; } });
       ui.click("Coffee"); ui.click("Custom"); ui.click(label);
-      ui.click(`${count} ${count === 1 ? "shot" : "shots"}`);
+      ui.click(`${count} ${count === 1 ? "serving" : "servings"}`);
       ui.click("Confirm coffee"); ui.click("Log now"); await tick();
       assert.equal(writes[0].amount, preset * count);
-      assert.equal(writes[0].metadata.shots, count);
+      assert.equal(writes[0].metadata.shots, null);
+      assert.equal(writes[0].metadata.servings, count);
     });
   }
 }
@@ -721,8 +724,8 @@ test("mobile history hides alcohol without affecting desktop data or filters", (
 });
 
 function metricModel() {
-  const functions = ["deriveMobileSignalMetrics", "caffeineMetricBar", "estimateSignalWindDown", "normalizeSignalAssumptions", "localDateISO", "isVyvanseEntry", "isProzacEntry", "isCaffeineEntry", "medicationMetadataValue", "eliminationRateFromHalfLife", "batemanRelativeLevel", "batemanPeakTimeHours", "medsSmoothCurvePath", "medsCurvePath", "clamp"];
-  const constants = ["SIGNAL_COLOURS", "EMPTY_SIGNAL_ASSUMPTIONS", "VYVANSE_DEFAULT_EFFECT_HOURS", "VYVANSE_VISUAL_MODEL", "CAFFEINE_VISUAL_MODEL", "VYVANSE_ELIMINATION_RATE", "VYVANSE_REFERENCE_PEAK_HOURS", "CAFFEINE_ELIMINATION_RATE", "CAFFEINE_REFERENCE_PEAK_HOURS"];
+  const functions = ["deriveMobileSignalMetrics", "caffeineMetricBar", "estimateSignalWindDown", "normalizeSignalAssumptions", "localDateISO", "isVyvanseEntry", "isProzacEntry", "isCaffeineEntry", "medicationMetadataValue", "eliminationRateFromHalfLife", "batemanRelativeLevel", "batemanPeakTimeHours", "medsSmoothCurvePath", "medsCurvePath", "clamp", "hasValidMgDose", "estimatedMedsLevel", "vyvanseContribution", "caffeineContribution", "buildMedsCurveSeries", "medChartDots", "chartScaleMax", "medicationChartX", "medicationChartY", "bedtimeTimestamps", "formatMedicationAmount", "formatMedicationTime", "caffeineDrinkLabel"];
+  const constants = ["SIGNAL_COLOURS", "EMPTY_SIGNAL_ASSUMPTIONS", "VYVANSE_DEFAULT_EFFECT_HOURS", "VYVANSE_VISUAL_MODEL", "CAFFEINE_VISUAL_MODEL", "VYVANSE_ELIMINATION_RATE", "VYVANSE_REFERENCE_PEAK_HOURS", "VYVANSE_REFERENCE_PEAK_LEVEL", "CAFFEINE_ELIMINATION_RATE", "CAFFEINE_REFERENCE_PEAK_HOURS"];
   const statements = ast.statements.filter((node) => ts.isFunctionDeclaration(node) ? functions.includes(node.name?.text) : ts.isVariableStatement(node) && node.declarationList.declarations.some((item) => constants.includes(item.name.getText(ast))));
   const context = { Date, Number, Math, Set };
   vm.createContext(context);
@@ -760,7 +763,7 @@ test("live metrics use recorded data and raw caffeine fractions, not normalized 
   assert(later.remainingMg < metrics.remainingMg);
 });
 
-test("metrics distinguish missing doses from unknown mg and exclude future/old intakes", () => {
+test("metrics distinguish invalid doses and exclude future intakes", () => {
   const model = metricModel(); const now = Date.parse("2026-11-22T12:00:00Z");
   assert.equal(model.deriveMobileSignalMetrics([], now).remainingMg, 0);
   assert.equal(model.deriveMobileSignalMetrics([], now).minutesUntilPeak, null);
@@ -768,7 +771,7 @@ test("metrics distinguish missing doses from unknown mg and exclude future/old i
   assert(model.deriveMobileSignalMetrics([unknown], now).caffeineUnavailable);
   assert.equal(model.deriveMobileSignalMetrics([{ ...unknown, unit: "mg", amount: null }], now).remainingMg, null);
   assert.equal(model.deriveMobileSignalMetrics([{ ...unknown, timestamp: new Date(now + 3600000).toISOString() }], now).remainingMg, 0);
-  assert.equal(model.deriveMobileSignalMetrics([{ ...unknown, timestamp: new Date(now - 40 * 3600000).toISOString() }], now).remainingMg, 0);
+  assert.equal(model.deriveMobileSignalMetrics([{ ...unknown, timestamp: new Date(now - 40 * 3600000).toISOString() }], now).remainingMg, null);
 });
 
 test("today markers use local dates, preserve Prozac aliases, and refresh from new records", () => {
@@ -879,7 +882,7 @@ test("compact navigation preserves previous/current/next behaviour and shows a h
 test("dot coordinates, radii and colours stay unchanged; Signals dots have no white strokes at any width", () => {
   const chart = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MedsChartCard");
   const React = require("react");
-  const context = { React, useRef: () => ({ current: null }), medsCurvePath: () => "curve", medsAreaPath: () => "area" };
+  const context = { React, useRef: () => ({ current: null }), medsSmoothCurvePath: () => "curve", medicationChartY: () => 117, CAFFEINE_SLEEP_THRESHOLD_MG: 25, clamp: (n, lo, hi) => Math.max(lo, Math.min(hi, n)) };
   vm.createContext(context);
   vm.runInContext(ts.transpileModule(chart.getText(ast), { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText, context);
   const props = { title: "Vyvanse", subtitle: "metadata", meta: "30mg", tone: "#ff6b1a", softTone: "#fff0e7", points: [], dots: [{ key: "intake", x: 45, y: 67 }], nowX: 100, axisLabels: [], maxPercent: 125 };
@@ -891,6 +894,18 @@ test("dot coordinates, radii and colours stay unchanged; Signals dots have no wh
   assert.equal(original.props.stroke, "#fff");
   for (const key of ["cx", "cy", "r", "fill"]) assert.equal(mobile.props[key], original.props[key]);
   assert.equal(mobile.props.cx, 45); assert.equal(mobile.props.cy, 67); assert.equal(mobile.props.r, "5.5");
+  const flatten = (node) => node && typeof node === "object"
+    ? [node, ...[].concat(node.props?.children || []).flat(Infinity).flatMap(flatten)]
+    : [];
+  for (const mobileDashboard of [true, false]) {
+    const vyvanse = flatten(context.MedsChartCard({ ...props, mobileDashboard, bedtimeXs: [55, 92] }));
+    assert.equal(vyvanse.filter((node) => node.type === "text" && node.props.children === "Bedtime").length, 2);
+    assert(vyvanse.some((node) => node.type === "path" && node.props.d === "curve"));
+    const caffeine = flatten(context.MedsChartCard({ ...props, title: "Caffeine", mobileDashboard, unit: "mg" }));
+    assert(caffeine.some((node) => node.type === "line" && node.props.y1 === 117 && node.props.y2 === 117 && node.props.strokeDasharray === "4 4"));
+    assert(caffeine.some((node) => node.type === "text" && node.props.children === "Sleep threshold"));
+    assert(caffeine.some((node) => node.type === "text" && node.props.children === "125 mg"));
+  }
 });
 
 test("canonical colours stay bright for logged-today rings, with independent selection outlines", () => {
@@ -1175,12 +1190,12 @@ test("personal settings validate safely and leave unspecified assumptions unset"
   assert.deepEqual(clone(model.normalizeSignalAssumptions({ effectHours: 12, caffeineThresholdMg: 20 })), { effectHours: 12, caffeineThresholdMg: 20 });
 });
 
-test("smooth mobile curve interpolates all samples without overshoot or rounding cutoff jumps", () => {
+test("shared curve interpolates all samples without overshoot", () => {
   const model = metricModel();
   const points = [{ x: 0, y: 132 }, { x: 10, y: 60 }, { x: 20, y: 80 }, { x: 30, y: 120 }];
   const before = JSON.stringify(points);
   const smooth = model.medsSmoothCurvePath(points);
-  assert(smooth.startsWith("M 0.0 132.0 C"));
+  assert(smooth.startsWith("M 0 132 C"));
   const segments = smooth.split(" C ").slice(1).map((segment) => segment.split(" ").map(Number));
   assert.equal(segments.length, points.length - 1);
   segments.forEach((segment, index) => {
@@ -1188,7 +1203,94 @@ test("smooth mobile curve interpolates all samples without overshoot or rounding
     assert.equal(segment[4], end.x); assert.equal(segment[5], end.y);
     for (const y of [segment[1], segment[3]]) assert(y >= Math.min(start.y, end.y) && y <= Math.max(start.y, end.y));
   });
-  assert(model.medsSmoothCurvePath(points, [15]).includes("L 20.0 80.0"));
   assert.equal(JSON.stringify(points), before);
   assert(model.medsCurvePath(points).includes(" Q "));
+});
+
+test("selecting espresso-based drinks starts at the approved shot count", async () => {
+  for (const [label, shots] of [["Espresso", 1], ["Americano", 2], ["Cappuccino", 1], ["Latte", 1],
+    ["Iced latte", 2], ["Cortado", 1], ["Flat white", 2], ["Espresso martini", 1]]) {
+    const writes = [];
+    const ui = harness({ save: async (entry) => { writes.push(entry); return true; } });
+    ui.click("Coffee"); ui.click("Custom"); ui.click(label);
+    assert(ui.button(shots === 1 ? "1 shot" : "2 shots").props["aria-pressed"], label);
+    ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+    assert.equal(writes[0].metadata.shots, shots, label);
+    assert.equal(writes[0].amount, 65 * shots, label);
+  }
+});
+
+test("Custom coffee requires a manual amount and records no shot or serving count", async () => {
+  const writes = [];
+  const ui = harness({ save: async (entry) => { writes.push(entry); return true; } });
+  ui.click("Coffee"); ui.click("Custom"); ui.click("Custom");
+  assert(ui.button("Confirm coffee").props.disabled);
+  assert(!ui.nodes(ui.render()).some((node) => node.props?.["aria-label"] === "Number of shots"));
+  const amount = ui.nodes(ui.render()).find((node) => node.type === "input");
+  amount.props.onChange({ target: { value: "82.5" } });
+  ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+  assert.equal(writes[0].amount, 82.5);
+  assert.equal(writes[0].metadata.shots, null);
+  assert.equal(writes[0].metadata.servings, undefined);
+});
+
+test("both dose curves overlap additively and decay continuously beyond old cutoffs", () => {
+  const model = metricModel();
+  const start = Date.parse("2026-11-22T12:00:00Z");
+  const hour = 3600000;
+  for (const [kind, medication, contribution, cutoff] of [
+    ["caffeine", "Coffee", model.caffeineContribution, 30],
+    ["vyvanse", "Vyvanse", model.vyvanseContribution, 36],
+  ]) {
+    const older = { entryType: "input", medication, unit: "mg", amount: 65, timestamp: new Date(start).toISOString() };
+    const newer = { ...older, timestamp: new Date(start + 12 * hour).toISOString() };
+    const before = contribution(older, start + cutoff * hour - 1);
+    const after = contribution(older, start + cutoff * hour + 1);
+    assert(after > 0 && after < before);
+    assert(before - after < 0.00001);
+    const sample = start + 40 * hour;
+    assert.equal(model.estimatedMedsLevel([older, newer], sample, kind), contribution(older, sample) + contribution(newer, sample));
+    for (const invalid of [{ amount: null }, { amount: NaN }, { amount: -1 }, { unit: "g" }, { unit: null }, { timestamp: "invalid" }]) {
+      assert.equal(contribution({ ...older, ...invalid }, sample), 0);
+    }
+  }
+});
+
+test("graph carries exact intake samples and markers use the same combined value as live metrics", () => {
+  const model = metricModel();
+  const startMs = Date.parse("2026-11-22T12:00:00Z");
+  const endMs = startMs + 3600000;
+  for (const [kind, medication] of [["caffeine", "Coffee"], ["vyvanse", "Vyvanse"]]) {
+    const intake = startMs + 17 * 60000 + 2345;
+    const first = { id: "first", entryType: "input", medication, unit: "mg", amount: 65, timestamp: new Date(startMs - 3600000).toISOString() };
+    const second = { ...first, id: "second", timestamp: new Date(intake).toISOString() };
+    const entries = [first, second];
+    const { points, maxPercent } = model.buildMedsCurveSeries({ entries, startMs, endMs, kind });
+    assert(points.every((point, index) => index === 0 || point.timestamp - points[index - 1].timestamp <= 5 * 60000));
+    const markers = model.medChartDots({ entries, points, startMs, endMs, kind });
+    const point = points.find((sample) => sample.timestamp === intake);
+    const value = model.estimatedMedsLevel(entries, intake, kind);
+    assert(value > 0);
+    assert.equal(point.y, model.medicationChartY(value, maxPercent));
+    assert.equal(markers.length, 1);
+    assert.equal(markers[0].x, point.x);
+    assert.equal(markers[0].y, point.y);
+    if (kind === "caffeine") assert.equal(model.deriveMobileSignalMetrics(entries, intake).remainingMg, value);
+  }
+});
+
+test("Bedtime uses each local calendar date across midnight and daylight saving changes", () => {
+  const previous = process.env.TZ;
+  process.env.TZ = "Europe/Madrid";
+  try {
+    const model = metricModel();
+    const start = Date.parse("2026-10-24T23:29:00+02:00");
+    const end = Date.parse("2026-10-26T00:01:00+01:00");
+    assert.deepEqual(Array.from(model.bedtimeTimestamps(start, end), ms => new Date(ms).toISOString()),
+      ["2026-10-24T21:30:00.000Z", "2026-10-25T22:30:00.000Z"]);
+    assert.equal(model.bedtimeTimestamps(start + 120000, start + 3600000).length, 0);
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 });

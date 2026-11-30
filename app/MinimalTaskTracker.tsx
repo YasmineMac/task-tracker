@@ -171,7 +171,7 @@ import {
   type MedicationKind,
 } from "./medicationStore/medicationTypes";
 import {
-  caffeineMgForShots, createSignalBatch, parseSignalBatch, saveSignalBatch,
+  caffeineMgForQuantity, createSignalBatch, parseSignalBatch, saveSignalBatch,
   type QuickSignal, type SignalBatch,
 } from "./medicationStore/signalBatch";
 import {
@@ -596,16 +596,13 @@ const VYVANSE_DEFAULT_EFFECT_HOURS = 14;
 const VYVANSE_VISUAL_MODEL = {
   absorptionRatePerHour: 0.664,
   halfLifeHours: 10.5,
-  visibleHours: 36,
   referenceDoseMg: 30,
   defaultChartMaxPercent: 125,
 };
 const CAFFEINE_VISUAL_MODEL = {
   absorptionRatePerHour: 4,
   halfLifeHours: 5,
-  visibleHours: 30,
-  referenceMg: 100,
-  defaultChartMaxPercent: 200,
+  defaultChartMaxMg: 200,
 };
 const CAFFEINE_DRINK_DEFAULTS: {
   id: CaffeineDrinkId;
@@ -616,15 +613,15 @@ const CAFFEINE_DRINK_DEFAULTS: {
   { id: "espresso", label: "Espresso", mg: 65, shots: 1 },
   { id: "americano", label: "Americano", mg: 130, shots: 2 },
   { id: "iced_americano", label: "Iced Americano", mg: 130, shots: 2 },
-  { id: "cappuccino", label: "Cappuccino", mg: 120, shots: 2 },
-  { id: "latte", label: "Latte", mg: 120, shots: 2 },
-  { id: "iced_latte", label: "Iced latte", mg: 120, shots: 2 },
-  { id: "cortado", label: "Cortado", mg: 60, shots: 1 },
+  { id: "cappuccino", label: "Cappuccino", mg: 65, shots: 1 },
+  { id: "latte", label: "Latte", mg: 65, shots: 1 },
+  { id: "iced_latte", label: "Iced latte", mg: 130, shots: 2 },
+  { id: "cortado", label: "Cortado", mg: 65, shots: 1 },
   { id: "flat_white", label: "Flat white", mg: 130, shots: 2 },
-  { id: "homemade_coffee", label: "Homemade coffee", mg: 95 },
+  { id: "homemade_coffee", label: "Homemade coffee", mg: 125 },
   { id: "matcha_latte", label: "Matcha latte", mg: 70 },
   { id: "espresso_martini", label: "Espresso martini", mg: 65, shots: 1 },
-  { id: "custom", label: "Custom", mg: 100 },
+  { id: "custom", label: "Custom", mg: 0 },
 ];
 // Keep retired drinks in the defaults for existing entries and pending saves.
 const SELECTABLE_CAFFEINE_DRINKS = CAFFEINE_DRINK_DEFAULTS.filter((drink) => drink.id !== "iced_americano");
@@ -3091,12 +3088,13 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
   recentCoffeeIds: string[]; onSaved: (entry: MedicationEntry) => void; loggedToday?: string[];
 }) {
   const [selected, setSelected] = useState<QuickSignal[]>([]);
-  const [coffee, setCoffee] = useState<{ drinkId: CaffeineDrinkId; shots?: number; mg: number } | null>(null);
+  const [coffee, setCoffee] = useState<{ drinkId: CaffeineDrinkId; shots?: number; servings?: number; mg: number } | null>(null);
   const [coffeeOpen, setCoffeeOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [draftDrinkId, setDraftDrinkId] = useState<CaffeineDrinkId | null>(null);
-  const [draftShots, setDraftShots] = useState("");
-  const [customShots, setCustomShots] = useState(false);
+  const [draftQuantity, setDraftQuantity] = useState("");
+  const [customQuantity, setCustomQuantity] = useState(false);
+  const [draftManualMg, setDraftManualMg] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [storageReady, setStorageReady] = useState(false);
@@ -3135,20 +3133,27 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
   function chooseDrink(id: CaffeineDrinkId) {
     const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === id)!;
     setDraftDrinkId(id);
-    const count = coffee?.drinkId === id && Number.isSafeInteger(coffee.shots) && coffee.shots! > 0 ? coffee.shots! : 1;
-    setDraftShots(String(count));
-    setCustomShots(count > 3);
+    const previous = coffee?.drinkId === id ? coffee : null;
+    const count = previous?.shots ?? previous?.servings ?? drink.shots ?? 1;
+    setDraftQuantity(String(count));
+    setCustomQuantity(count > 3);
+    setDraftManualMg(previous ? String(previous.mg) : "");
   }
   function openCoffee() {
     setDraftDrinkId(coffee?.drinkId ?? null);
-    setDraftShots(Number.isSafeInteger(coffee?.shots) && coffee!.shots! > 0 ? String(coffee!.shots) : "1");
-    setCustomShots(Boolean(coffee?.shots && coffee.shots > 3));
+    const count = coffee?.shots ?? coffee?.servings ?? chosenCoffee?.shots ?? 1;
+    setDraftQuantity(String(count));
+    setCustomQuantity(count > 3);
+    setDraftManualMg(coffee ? String(coffee.mg) : "");
     setLibraryOpen(false);
     setCoffeeOpen(true);
     setMessage("");
   }
-  const shotsValid = Number.isSafeInteger(Number(draftShots)) && Number(draftShots) > 0;
-  const draftMg = draftDrink ? caffeineMgForShots(draftDrink, Number(draftShots)) : 0;
+  const manualCoffee = draftDrinkId === "custom";
+  const quantity = Number(draftQuantity);
+  const quantityValid = manualCoffee || (Number.isSafeInteger(quantity) && quantity > 0);
+  const quantityLabel = draftDrink?.shots === undefined ? "serving" : "shot";
+  const draftMg = manualCoffee ? Number(draftManualMg) : draftDrink ? caffeineMgForQuantity(draftDrink, quantity) : 0;
   const mgValid = Number.isFinite(draftMg) && draftMg > 0;
   function writeJournal(pending: SignalBatch) {
     const stored = parseSignalBatch(localStorage.getItem(journalKey));
@@ -3210,9 +3215,13 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
     <Modal open={coffeeOpen} title="Choose coffee" ariaLabel="Choose coffee" keyboardSafe softBackdrop compact hideHeader onClose={() => setCoffeeOpen(false)} footer={
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => setCoffeeOpen(false)} className="min-h-11 rounded-full bg-slate-50 px-3 text-sm text-slate-600">Cancel</button>
-        <button type="button" disabled={!draftDrink || !shotsValid || !mgValid} onClick={() => {
-          if (!draftDrink || !shotsValid || !mgValid) return;
-          setCoffee({ drinkId: draftDrink.id, mg: draftMg, shots: Number(draftShots) });
+        <button type="button" disabled={!draftDrink || !quantityValid || !mgValid} onClick={() => {
+          if (!draftDrink || !quantityValid || !mgValid) return;
+          setCoffee({
+            drinkId: draftDrink.id,
+            mg: draftMg,
+            ...(manualCoffee ? {} : draftDrink.shots === undefined ? { servings: quantity } : { shots: quantity }),
+          });
           setCoffeeOpen(false);
         }} className="min-h-11 rounded-full bg-slate-900 px-4 text-sm text-white disabled:opacity-40">Confirm coffee</button>
       </div>
@@ -3227,13 +3236,16 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
         {!libraryOpen ? <button type="button" aria-label="Custom coffees" aria-pressed={Boolean(draftDrink && !quickDrinks.some((drink) => drink.id === draftDrink.id))} onClick={() => setLibraryOpen(true)} className={`grid aspect-square min-w-0 content-center justify-items-center gap-3 rounded-[24px] px-3 py-3 text-center text-xs font-medium text-slate-800 ${draftDrink && !quickDrinks.some((drink) => drink.id === draftDrink.id) ? "bg-amber-50 ring-1 ring-inset ring-amber-300" : "bg-slate-50"}`}><CoffeeDrinkIcon drinkId="custom" className="h-10 w-10" color={SIGNAL_COLOURS.Coffee} /><span>Custom</span></button> : null}
       </div>
       {!libraryOpen && draftDrink && !quickDrinks.some((drink) => drink.id === draftDrink.id) ? <div className="text-center text-xs text-slate-500">{draftDrink.label}</div> : null}
-      {libraryOpen && draftDrink ? <div className="grid gap-2">
-        <div className="text-xs text-slate-600">Number of shots</div>
-        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Number of shots">
-          {[1, 2, 3].map((shots) => <button key={shots} type="button" aria-pressed={!customShots && Number(draftShots) === shots} onClick={() => { setCustomShots(false); setDraftShots(String(shots)); }} className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${!customShots && Number(draftShots) === shots ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white"}`}>{shots} {shots === 1 ? "shot" : "shots"}</button>)}
-          <button type="button" aria-label="Custom shot count" aria-pressed={customShots} onClick={() => setCustomShots(true)} className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${customShots ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white"}`}>Custom</button>
+      {libraryOpen && manualCoffee ? <label className="grid gap-1 text-xs text-slate-500">Caffeine (mg)
+        <input type="number" inputMode="decimal" min="0.001" step="any" value={draftManualMg} onChange={(event) => setDraftManualMg(event.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm" />
+      </label> : null}
+      {libraryOpen && draftDrink && !manualCoffee ? <div className="grid gap-2">
+        <div className="text-xs text-slate-600">Number of {quantityLabel}s</div>
+        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={`Number of ${quantityLabel}s`}>
+          {[1, 2, 3].map((shots) => <button key={shots} type="button" aria-pressed={!customQuantity && Number(draftQuantity) === shots} onClick={() => { setCustomQuantity(false); setDraftQuantity(String(shots)); }} className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${!customQuantity && Number(draftQuantity) === shots ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white"}`}>{shots} {quantityLabel}{shots === 1 ? "" : "s"}</button>)}
+          <button type="button" aria-label={`Custom ${quantityLabel} count`} aria-pressed={customQuantity} onClick={() => setCustomQuantity(true)} className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${customQuantity ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white"}`}>Custom</button>
         </div>
-        {customShots ? <label className="grid gap-1 text-xs text-slate-600">Number of shots<input aria-label="Number of shots" type="number" inputMode="numeric" min="1" step="1" value={draftShots} onChange={(event) => setDraftShots(event.target.value)} className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm" /></label> : null}
+        {customQuantity ? <label className="grid gap-1 text-xs text-slate-600">Number of {quantityLabel}s<input aria-label={`Number of ${quantityLabel}s`} type="number" inputMode="numeric" min="1" step="1" value={draftQuantity} onChange={(event) => setDraftQuantity(event.target.value)} className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm" /></label> : null}
         <div className="text-xs tabular-nums text-slate-500">Estimated caffeine: {mgValid ? `${draftMg} mg` : "Choose a valid amount"}</div>
       </div> : null}
     </section>
@@ -3673,50 +3685,43 @@ const CAFFEINE_REFERENCE_PEAK_HOURS = batemanPeakTimeHours(
   CAFFEINE_VISUAL_MODEL.absorptionRatePerHour,
   CAFFEINE_ELIMINATION_RATE
 );
-const CAFFEINE_REFERENCE_PEAK_LEVEL = batemanRelativeLevel(
-  CAFFEINE_REFERENCE_PEAK_HOURS,
-  CAFFEINE_VISUAL_MODEL.absorptionRatePerHour,
-  CAFFEINE_ELIMINATION_RATE
-);
+const CAFFEINE_SLEEP_THRESHOLD_MG = 25;
 
-function chartScaleMaxPercent(kind: "vyvanse" | "caffeine", maxValue: number) {
+function chartScaleMax(kind: "vyvanse" | "caffeine", maxValue: number) {
   const defaultMax = kind === "vyvanse"
     ? VYVANSE_VISUAL_MODEL.defaultChartMaxPercent
-    : CAFFEINE_VISUAL_MODEL.defaultChartMaxPercent;
-  if (maxValue <= defaultMax) return defaultMax;
-  return Math.ceil(maxValue / 25) * 25;
+    : CAFFEINE_VISUAL_MODEL.defaultChartMaxMg;
+  return Math.max(defaultMax, Math.ceil(maxValue / 25) * 25);
+}
+
+function hasValidMgDose(entry: MedicationEntry) {
+  return entry.unit?.trim().toLowerCase() === "mg" && Number.isFinite(entry.amount) && entry.amount! > 0;
 }
 
 function vyvanseContribution(entry: MedicationEntry, sampleMs: number) {
-  const doseMs = Date.parse(entry.timestamp);
-  if (!Number.isFinite(doseMs) || sampleMs < doseMs) return 0;
-  const elapsedHours = (sampleMs - doseMs) / (60 * 60 * 1000);
-  if (elapsedHours > VYVANSE_VISUAL_MODEL.visibleHours) return 0;
-
-  const amount = entry.amount && Number.isFinite(entry.amount) ? entry.amount : VYVANSE_VISUAL_MODEL.referenceDoseMg;
-  const doseScale = amount / VYVANSE_VISUAL_MODEL.referenceDoseMg;
-  const relativeLevel = batemanRelativeLevel(
-    elapsedHours,
-    VYVANSE_VISUAL_MODEL.absorptionRatePerHour,
-    VYVANSE_ELIMINATION_RATE
-  );
-  return VYVANSE_REFERENCE_PEAK_LEVEL > 0 ? 100 * doseScale * (relativeLevel / VYVANSE_REFERENCE_PEAK_LEVEL) : 0;
+  const intakeMs = Date.parse(entry.timestamp);
+  if (!Number.isFinite(intakeMs) || !hasValidMgDose(entry)) return 0;
+  const fraction = batemanRelativeLevel((sampleMs - intakeMs) / 3600000,
+    VYVANSE_VISUAL_MODEL.absorptionRatePerHour, VYVANSE_ELIMINATION_RATE);
+  return 100 * (entry.amount! / VYVANSE_VISUAL_MODEL.referenceDoseMg) * (fraction / VYVANSE_REFERENCE_PEAK_LEVEL);
 }
 
 function caffeineContribution(entry: MedicationEntry, sampleMs: number) {
   const intakeMs = Date.parse(entry.timestamp);
-  if (!Number.isFinite(intakeMs) || sampleMs < intakeMs) return 0;
-  const elapsedHours = (sampleMs - intakeMs) / (60 * 60 * 1000);
-  if (elapsedHours > CAFFEINE_VISUAL_MODEL.visibleHours) return 0;
+  if (!Number.isFinite(intakeMs) || !hasValidMgDose(entry)) return 0;
+  return entry.amount! * batemanRelativeLevel((sampleMs - intakeMs) / 3600000,
+    CAFFEINE_VISUAL_MODEL.absorptionRatePerHour, CAFFEINE_ELIMINATION_RATE);
+}
 
-  const mg = entry.amount && Number.isFinite(entry.amount) ? entry.amount : CAFFEINE_VISUAL_MODEL.referenceMg;
-  const amountScale = mg / CAFFEINE_VISUAL_MODEL.referenceMg;
-  const relativeLevel = batemanRelativeLevel(
-    elapsedHours,
-    CAFFEINE_VISUAL_MODEL.absorptionRatePerHour,
-    CAFFEINE_ELIMINATION_RATE
-  );
-  return CAFFEINE_REFERENCE_PEAK_LEVEL > 0 ? 100 * amountScale * (relativeLevel / CAFFEINE_REFERENCE_PEAK_LEVEL) : 0;
+function estimatedMedsLevel(entries: MedicationEntry[], sampleMs: number, kind: "vyvanse" | "caffeine") {
+  const contribution = kind === "vyvanse" ? vyvanseContribution : caffeineContribution;
+  return entries.reduce((sum, entry) => sum + contribution(entry, sampleMs), 0);
+}
+
+function signalPeakLabel(hours: number) {
+  const minutes = Math.round(hours * 60);
+  const wholeHours = Math.floor(minutes / 60);
+  return wholeHours > 0 ? `${wholeHours}h ${minutes % 60}m` : `${minutes}m`;
 }
 
 function estimateSignalWindDown(latestVyvanse: MedicationEntry | undefined, caffeine: MedicationEntry[], caffeineKnown: boolean, nowMs: number, assumptions: SignalEstimateAssumptions) {
@@ -3726,9 +3731,7 @@ function estimateSignalWindDown(latestVyvanse: MedicationEntry | undefined, caff
   if (!caffeine.length) return readyAt;
   const threshold = assumptions.caffeineThresholdMg!;
   if (caffeine.reduce((sum, entry) => sum + entry.amount!, 0) <= threshold) return readyAt;
-  const amountAt = (timestamp: number) => caffeine.reduce((sum, entry) => sum + entry.amount! * batemanRelativeLevel(
-    (timestamp - Date.parse(entry.timestamp)) / 3600000, CAFFEINE_VISUAL_MODEL.absorptionRatePerHour, CAFFEINE_ELIMINATION_RATE
-  ), 0);
+  const amountAt = (timestamp: number) => estimatedMedsLevel(caffeine, timestamp, "caffeine");
   // Wait for the post-absorption decline; a low value immediately after intake is not readiness.
   readyAt = Math.max(readyAt, ...caffeine.map((entry) => Date.parse(entry.timestamp) + CAFFEINE_REFERENCE_PEAK_HOURS * 3600000));
   if (amountAt(readyAt) <= threshold) return readyAt;
@@ -3774,17 +3777,14 @@ function deriveMobileSignalMetrics(entries: MedicationEntry[], nowMs: number, as
     else if (isCaffeineEntry(entry)) loggedToday.add("Coffee");
     else if (entry.medication?.trim().toLowerCase() === "creatine") loggedToday.add("Creatine");
   }
-  const latestVyvanse = occurred.filter((entry) => isVyvanseEntry(entry) && entry.unit?.toLowerCase() === "mg" && Number.isFinite(entry.amount) && entry.amount! > 0 &&
-    nowMs - Date.parse(entry.timestamp) <= Math.max(VYVANSE_VISUAL_MODEL.visibleHours, effectHours) * 3600000)
+  const latestVyvanse = occurred.filter((entry) => isVyvanseEntry(entry) && hasValidMgDose(entry))
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
   const peakDelay = VYVANSE_REFERENCE_PEAK_HOURS * 3600000;
   const elapsed = latestVyvanse ? nowMs - Date.parse(latestVyvanse.timestamp) : 0;
-  const caffeine = occurred.filter((entry) => isCaffeineEntry(entry) && nowMs - Date.parse(entry.timestamp) <= CAFFEINE_VISUAL_MODEL.visibleHours * 3600000);
-  const caffeineKnown = caffeine.every((entry) => entry.unit?.toLowerCase() === "mg" && Number.isFinite(entry.amount) && entry.amount! > 0);
-  // Use the model's raw amount fraction, not the chart's peak-normalized percentage.
-  const remainingMg = caffeineKnown ? caffeine.reduce((sum, entry) => sum + entry.amount! * batemanRelativeLevel(
-    (nowMs - Date.parse(entry.timestamp)) / 3600000, CAFFEINE_VISUAL_MODEL.absorptionRatePerHour, CAFFEINE_ELIMINATION_RATE
-  ), 0) : null;
+  const caffeine = occurred.filter(isCaffeineEntry);
+  const caffeineKnown = caffeine.every(hasValidMgDose);
+  const caffeineUnavailable = caffeine.length > 0 && !caffeine.some(hasValidMgDose);
+  const remainingMg = caffeineUnavailable ? null : estimatedMedsLevel(caffeine, nowMs, "caffeine");
   const caffeineBar = caffeineMetricBar(remainingMg);
   const effectMs = effectHours * 3600000;
   const minutesUntilWearOff = latestVyvanse ? Math.max(0, Math.ceil((effectMs - elapsed) / 60000)) : null;
@@ -3800,7 +3800,7 @@ function deriveMobileSignalMetrics(entries: MedicationEntry[], nowMs: number, as
     effectHours,
     effectPersonalized,
     remainingMg,
-    caffeineUnavailable: caffeine.length > 0 && !caffeineKnown,
+    caffeineUnavailable,
     caffeineProgress: caffeineBar.fill,
     caffeineBarColour: caffeineBar.colour,
     displayCaffeineMg: caffeineBar.displayMg,
@@ -3881,19 +3881,22 @@ function buildMedsCurveSeries({
   endMs: number;
   kind: "vyvanse" | "caffeine";
 }) {
-  const samples = 56;
-  const raw = Array.from({ length: samples }, (_, index) => {
-    const sampleMs = startMs + ((endMs - startMs) * index) / (samples - 1);
-    const value = entries.reduce(
-      (sum, entry) => sum + (kind === "vyvanse" ? vyvanseContribution(entry, sampleMs) : caffeineContribution(entry, sampleMs)),
-      0
-    );
-    return { sampleMs, value };
-  });
-  const maxPercent = chartScaleMaxPercent(kind, Math.max(0, ...raw.map((point) => point.value)));
+  const intervalMs = 5 * 60 * 1000;
+  const steps = Math.ceil((endMs - startMs) / intervalMs);
+  const times = new Set([startMs, endMs]);
+  for (let step = 1; step < steps; step++) times.add(startMs + step * intervalMs);
+  for (const entry of entries) {
+    const intake = Date.parse(entry.timestamp);
+    if (intake >= startMs && intake <= endMs) times.add(intake);
+  }
+  const raw = [...times].sort((a, b) => a - b).map((sampleMs) => ({
+    sampleMs, value: estimatedMedsLevel(entries, sampleMs, kind),
+  }));
+  const maxPercent = chartScaleMax(kind, raw.reduce((max, point) => Math.max(max, point.value), 0));
 
   return {
     points: raw.map((point) => ({
+      timestamp: point.sampleMs,
       x: medicationChartX(point.sampleMs, startMs, endMs),
       y: medicationChartY(point.value, maxPercent),
     })),
@@ -3906,35 +3909,35 @@ function medChartDots({
   startMs,
   endMs,
   kind,
-  maxPercent,
+  points,
 }: {
   entries: MedicationEntry[];
   startMs: number;
   endMs: number;
   kind: "vyvanse" | "caffeine";
-  maxPercent: number;
+  points: (MedsChartPoint & { timestamp: number })[];
 }): MedsChartDot[] {
+  const pointsByTime = new Map(points.map((point) => [point.timestamp, point]));
   return entries
     .filter((entry) => {
       const timestamp = Date.parse(entry.timestamp);
-      return Number.isFinite(timestamp) && timestamp >= startMs && timestamp <= endMs;
+      return hasValidMgDose(entry) && timestamp >= startMs && timestamp <= endMs;
     })
-    .slice(-6)
     .map((entry) => {
       const timestamp = Date.parse(entry.timestamp);
-      const contribution = kind === "vyvanse" ? vyvanseContribution(entry, timestamp + 60 * 60 * 1000) : caffeineContribution(entry, timestamp + 35 * 60 * 1000);
+      const point = pointsByTime.get(timestamp)!;
       return {
         key: entry.id,
-        x: medicationChartX(timestamp, startMs, endMs),
-        y: medicationChartY(Math.max(contribution, maxPercent * 0.06), maxPercent),
+        x: point.x,
+        y: point.y,
         label:
           kind === "vyvanse"
-            ? `${formatMedicationAmount(entry.amount ?? VYVANSE_VISUAL_MODEL.referenceDoseMg)}${entry.unit ?? "mg"}`
+            ? `${formatMedicationAmount(entry.amount!)}${entry.unit ?? "mg"}`
             : caffeineDrinkLabel(entry),
         sublabel:
           kind === "vyvanse"
             ? formatMedicationTime(entry.timestamp)
-            : `${formatMedicationTime(entry.timestamp)}\n~${formatMedicationAmount(entry.amount ?? CAFFEINE_VISUAL_MODEL.referenceMg)}mg`,
+            : `${formatMedicationTime(entry.timestamp)}\n~${formatMedicationAmount(entry.amount!)}mg`,
       };
     });
 }
@@ -3950,7 +3953,7 @@ function medsCurvePath(points: MedsChartPoint[]) {
     .join(" ");
 }
 
-function medsSmoothCurvePath(points: MedsChartPoint[], breakXs: number[] = []) {
+function medsSmoothCurvePath(points: MedsChartPoint[]) {
   if (points.length < 2) return medsCurvePath(points);
   const deltas = points.slice(1).map((point, index) => (point.y - points[index].y) / (point.x - points[index].x));
   if (deltas.some((value) => !Number.isFinite(value))) return medsCurvePath(points);
@@ -3960,21 +3963,25 @@ function medsSmoothCurvePath(points: MedsChartPoint[], breakXs: number[] = []) {
     return deltas[index - 1] * deltas[index] <= 0 ? 0 : 2 / (1 / deltas[index - 1] + 1 / deltas[index]);
   });
   return points.map((point, index) => {
-    if (!index) return `M ${point.x.toFixed(1)} ${point.y.toFixed(1)}`;
+    if (!index) return `M ${point.x} ${point.y}`;
     const previous = points[index - 1];
-    if (breakXs.some((x) => x > previous.x && x <= point.x)) return `L ${point.x.toFixed(1)} ${point.y.toFixed(1)}`;
     const third = (point.x - previous.x) / 3;
     const minimum = Math.min(previous.y, point.y), maximum = Math.max(previous.y, point.y);
     const firstY = clamp(previous.y + slopes[index - 1] * third, minimum, maximum);
     const secondY = clamp(point.y - slopes[index] * third, minimum, maximum);
-    return `C ${(previous.x + third).toFixed(1)} ${firstY.toFixed(1)} ${(point.x - third).toFixed(1)} ${secondY.toFixed(1)} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`;
+    return `C ${(previous.x + third)} ${firstY} ${(point.x - third)} ${secondY} ${point.x} ${point.y}`;
   }).join(" ");
 }
 
-function medicationCutoffXs(entries: MedicationEntry[], visibleHours: number, startMs: number, endMs: number) {
-  return entries.map((entry) => Date.parse(entry.timestamp) + visibleHours * 3600000)
-    .filter((timestamp) => timestamp > startMs && timestamp < endMs)
-    .map((timestamp) => medicationChartX(timestamp, startMs, endMs));
+function bedtimeTimestamps(startMs: number, endMs: number) {
+  const day = new Date(startMs);
+  day.setHours(23, 30, 0, 0);
+  const times: number[] = [];
+  while (day.getTime() <= endMs) {
+    if (day.getTime() >= startMs) times.push(day.getTime());
+    day.setDate(day.getDate() + 1);
+  }
+  return times;
 }
 
 function medsAreaPath(points: MedsChartPoint[]) {
@@ -4009,8 +4016,8 @@ function MedsChartCard({
   onSwipePrevious,
   onSwipeNext,
   mobileDashboard = false,
-  mobileRendering = false,
-  curveBreakXs = [],
+  unit = "%",
+  bedtimeXs = [],
 }: {
   title: string;
   subtitle: string;
@@ -4026,13 +4033,16 @@ function MedsChartCard({
   onSwipePrevious?: () => void;
   onSwipeNext?: () => void;
   mobileDashboard?: boolean;
-  mobileRendering?: boolean;
-  curveBreakXs?: number[];
+  unit?: "%" | "mg";
+  bedtimeXs?: number[];
 }) {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const gradientId = `meds-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-fill`;
-  const path = mobileRendering ? medsSmoothCurvePath(points, curveBreakXs) : medsCurvePath(points);
-  const area = mobileRendering && points.length ? `${path} L ${points[points.length - 1].x.toFixed(1)} 132 L ${points[0].x.toFixed(1)} 132 Z` : medsAreaPath(points);
+  const path = medsSmoothCurvePath(points);
+  const area = points.length ? `${path} L ${points[points.length - 1].x} 132 L ${points[0].x} 132 Z` : "";
+  const thresholdY = medicationChartY(CAFFEINE_SLEEP_THRESHOLD_MG, maxPercent);
+  const referenceColour = "#806592";
+  const ticks = [maxPercent, maxPercent * 0.75, maxPercent * 0.5, maxPercent * 0.25, 0];
 
   return (
     <section className={`${mobileDashboard ? "rounded-[20px] border-transparent shadow-[0_5px_20px_rgba(25,40,65,0.045)]" : "rounded-[22px] border-slate-200/80 shadow-[0_10px_28px_rgba(15,23,42,0.04)]"} border bg-white px-3 pb-2.5 pt-3 sm:px-4 sm:pb-4`}>
@@ -4088,15 +4098,16 @@ function MedsChartCard({
           </linearGradient>
         </defs>
 
-        {[40, 70, 100, 130].map((y) => (
-          <line className={mobileDashboard ? "max-sm:opacity-50" : undefined} key={`grid-y-${y}`} x1="36" y1={y} x2="314" y2={y} stroke="#e2e8f0" strokeOpacity="0.65" />
-        ))}
+        {ticks.map((value) => {
+          const y = medicationChartY(value, maxPercent);
+          return <line className={mobileDashboard ? "max-sm:opacity-50" : undefined} key={value} x1="36" y1={y} x2="314" y2={y} stroke="#e2e8f0" strokeOpacity="0.65" />;
+        })}
         {[36, 106, 176, 246, 314].map((x) => (
           <line className={mobileDashboard ? "max-sm:opacity-50" : undefined} key={`grid-x-${x}`} x1={x} y1="28" x2={x} y2="132" stroke="#e2e8f0" strokeOpacity="0.45" />
         ))}
-        {[maxPercent, maxPercent * 0.75, maxPercent * 0.5, maxPercent * 0.25, 0].map((value, index) => (
-          <text key={`${title}-axis-${index}`} x="6" y={37 + index * 24} className="fill-slate-400 text-[10px]">
-            {`${Math.round(value)}%`}
+        {ticks.map((value) => (
+          <text key={value} x="32" y={medicationChartY(value, maxPercent) + 3} textAnchor="end" className="fill-slate-400 text-[9px]">
+            {`${Math.round(value)}${unit === "mg" ? " mg" : "%"}`}
           </text>
         ))}
         {axisLabels.map((label, index) => (
@@ -4107,6 +4118,19 @@ function MedsChartCard({
 
         <path d={area} fill={`url(#${gradientId})`} />
         <path d={path} fill="none" stroke={tone} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" />
+
+        {bedtimeXs.map((x) => (
+          <g key={x}>
+            <line x1={x} y1="19" x2={x} y2="132" stroke={referenceColour} strokeDasharray="4 4" />
+            <text x={x} y="13" textAnchor="middle" fill={referenceColour} className="text-[9px] font-medium">Bedtime</text>
+          </g>
+        ))}
+        {unit === "mg" ? (
+          <g>
+            <line x1="36" y1={thresholdY} x2="314" y2={thresholdY} stroke={referenceColour} strokeDasharray="4 4" />
+            <text x="312" y={thresholdY - 5} textAnchor="end" fill={referenceColour} stroke="white" strokeWidth="3" paintOrder="stroke" className="text-[10px] font-medium">Sleep threshold</text>
+          </g>
+        ) : null}
 
         {nowX !== null ? (
           <>
@@ -5431,7 +5455,9 @@ export default function MinimalTaskTracker() {
     catch { return false; }
   }
   const [caffeineDrinkId, setCaffeineDrinkId] = useState<CaffeineDrinkId>("iced_latte");
-  const [caffeineSize, setCaffeineSize] = useState<"S" | "M" | "L">("M");
+  const [caffeineQuantity, setCaffeineQuantity] = useState("1");
+  const [caffeinePresetChanged, setCaffeinePresetChanged] = useState(false);
+  const caffeinePreset = SELECTABLE_CAFFEINE_DRINKS.find((drink) => drink.id === caffeineDrinkId);
   const [caffeineMg, setCaffeineMg] = useState("120");
   const [caffeineWhenMode, setCaffeineWhenMode] = useState<"now" | "manual">("now");
   const [caffeineDate, setCaffeineDate] = useState("");
@@ -6282,49 +6308,28 @@ useEffect(() => {
     [sortedMedicationEntries]
   );
   const mobileSignalMetrics = useMemo(() => deriveMobileSignalMetrics(sortedMedicationEntries, clientNowMs ? Math.max(signalMetricNowMs, Date.now()) : 0, signalAssumptions), [sortedMedicationEntries, clientNowMs, signalMetricNowMs, signalAssumptions]);
-  const vyvanseCurveEntries = useMemo(
-    () =>
-      vyvanseEntries.filter((entry) => {
-        const timestamp = Date.parse(entry.timestamp);
-        return (
-          Number.isFinite(timestamp) &&
-          timestamp >= medsVisibleRange.startMs - VYVANSE_VISUAL_MODEL.visibleHours * 60 * 60 * 1000 &&
-          timestamp <= medsVisibleRange.endMs
-        );
-      }),
-    [medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseEntries]
-  );
-  const caffeineCurveEntries = useMemo(
-    () =>
-      caffeineEntries.filter((entry) => {
-        const timestamp = Date.parse(entry.timestamp);
-        return (
-          Number.isFinite(timestamp) &&
-          timestamp >= medsVisibleRange.startMs - CAFFEINE_VISUAL_MODEL.visibleHours * 60 * 60 * 1000 &&
-          timestamp <= medsVisibleRange.endMs
-        );
-      }),
-    [caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
-  );
+  const bedtimeXs = useMemo(() => bedtimeTimestamps(medsVisibleRange.startMs, medsVisibleRange.endMs)
+    .map((timestamp) => medicationChartX(timestamp, medsVisibleRange.startMs, medsVisibleRange.endMs)),
+    [medsVisibleRange.startMs, medsVisibleRange.endMs]);
   const vyvanseChartSeries = useMemo(
     () =>
       buildMedsCurveSeries({
-        entries: vyvanseCurveEntries,
+        entries: vyvanseEntries,
         startMs: medsVisibleRange.startMs,
         endMs: medsVisibleRange.endMs,
         kind: "vyvanse",
       }),
-    [medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseCurveEntries]
+    [medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseEntries]
   );
   const caffeineChartSeries = useMemo(
     () =>
       buildMedsCurveSeries({
-        entries: caffeineCurveEntries,
+        entries: caffeineEntries,
         startMs: medsVisibleRange.startMs,
         endMs: medsVisibleRange.endMs,
         kind: "caffeine",
       }),
-    [caffeineCurveEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
+    [caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
   );
   const vyvanseChartDots = useMemo(
     () =>
@@ -6333,9 +6338,9 @@ useEffect(() => {
         startMs: medsVisibleRange.startMs,
         endMs: medsVisibleRange.endMs,
         kind: "vyvanse",
-        maxPercent: vyvanseChartSeries.maxPercent,
+        points: vyvanseChartSeries.points,
       }),
-    [medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseChartSeries.maxPercent, vyvanseEntries]
+    [medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseChartSeries.points, vyvanseEntries]
   );
   const caffeineChartDots = useMemo(
     () =>
@@ -6344,9 +6349,9 @@ useEffect(() => {
         startMs: medsVisibleRange.startMs,
         endMs: medsVisibleRange.endMs,
         kind: "caffeine",
-        maxPercent: caffeineChartSeries.maxPercent,
+        points: caffeineChartSeries.points,
       }),
-    [caffeineChartSeries.maxPercent, caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
+    [caffeineChartSeries.points, caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
   );
   const medsNowX =
     clientNowMs >= medsVisibleRange.startMs && clientNowMs <= medsVisibleRange.endMs
@@ -6366,7 +6371,7 @@ useEffect(() => {
     () =>
       vyvanseEntries.find((entry) => {
         const timestamp = Date.parse(entry.timestamp);
-        return Number.isFinite(timestamp) && timestamp >= medsVisibleRange.startMs && timestamp <= medsVisibleRange.endMs;
+        return hasValidMgDose(entry) && Number.isFinite(timestamp) && timestamp >= medsVisibleRange.startMs && timestamp <= medsVisibleRange.endMs;
       }) ?? null,
     [medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseEntries]
   );
@@ -6374,7 +6379,7 @@ useEffect(() => {
     () =>
       caffeineEntries.find((entry) => {
         const timestamp = Date.parse(entry.timestamp);
-        return Number.isFinite(timestamp) && timestamp >= medsVisibleRange.startMs && timestamp <= medsVisibleRange.endMs;
+        return hasValidMgDose(entry) && Number.isFinite(timestamp) && timestamp >= medsVisibleRange.startMs && timestamp <= medsVisibleRange.endMs;
       }) ?? null,
     [caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
   );
@@ -6383,14 +6388,14 @@ useEffect(() => {
       caffeineEntries.reduce((sum, entry) => {
         const timestamp = Date.parse(entry.timestamp);
         if (!Number.isFinite(timestamp) || timestamp < medsVisibleRange.startMs || timestamp > medsVisibleRange.endMs) return sum;
-        return sum + (entry.amount ?? 0);
+        return sum + (hasValidMgDose(entry) ? entry.amount! : 0);
       }, 0),
     [caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
   );
   const liveSignalReadout = useMemo(() => {
     const nowMs = clientNowMs || Date.now();
-    const vyvanseLevel = vyvanseEntries.reduce((sum, entry) => sum + vyvanseContribution(entry, nowMs), 0);
-    const caffeineLevel = caffeineEntries.reduce((sum, entry) => sum + caffeineContribution(entry, nowMs), 0);
+    const vyvanseLevel = estimatedMedsLevel(vyvanseEntries, nowMs, "vyvanse");
+    const caffeineLevel = estimatedMedsLevel(caffeineEntries, nowMs, "caffeine");
     const bacSamples = calculateEstimatedBacSeries(alcoholEntries, nowMs - 48 * 60 * 60 * 1000, nowMs);
     const latestFeeling = sortedMedicationEntries.find((entry) => entry.entryType === "observation");
     const feelingLabel = latestFeeling ? feelingLogsFromEntry(latestFeeling)[0]?.name ?? latestFeeling.feeling ?? "—" : "—";
@@ -6406,8 +6411,8 @@ useEffect(() => {
     const nowMs = clientNowMs || Date.now();
     const sampleMs = nowMs >= medsVisibleRange.startMs && nowMs <= medsVisibleRange.endMs ? nowMs : medsVisibleRange.endMs;
     return {
-      vyvanse: vyvanseEntries.reduce((sum, entry) => sum + vyvanseContribution(entry, sampleMs), 0),
-      caffeine: caffeineEntries.reduce((sum, entry) => sum + caffeineContribution(entry, sampleMs), 0),
+      vyvanse: estimatedMedsLevel(vyvanseEntries, sampleMs, "vyvanse"),
+      caffeine: estimatedMedsLevel(caffeineEntries, sampleMs, "caffeine"),
     };
   }, [caffeineEntries, clientNowMs, medsVisibleRange.endMs, medsVisibleRange.startMs, vyvanseEntries]);
   const medicationHistoryEntries = useMemo(() => {
@@ -6608,12 +6613,11 @@ useEffect(() => {
     setDoseWhenMode("manual");
     setDoseDate(localDateISO(now));
     setDoseTime(timeInputFromTimestamp(now.toISOString()));
-    setCaffeineSize("M");
     setCaffeineWhenMode("manual");
     setCaffeineDate(localDateISO(now));
     setCaffeineTime(timeInputFromTimestamp(now.toISOString()));
     setCaffeineNote("");
-    applyCaffeineDrinkDefaults("iced_latte", "M");
+    applyCaffeineDrinkDefaults("iced_latte");
     setMedsModalMode("dose");
   }
 
@@ -6774,11 +6778,12 @@ useEffect(() => {
     setMedsModalMode("feeling");
   }
 
-  function applyCaffeineDrinkDefaults(drinkId: CaffeineDrinkId, size: "S" | "M" | "L" = caffeineSize) {
-    const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === drinkId) ?? CAFFEINE_DRINK_DEFAULTS[0];
-    const sizeMultiplier = size === "S" ? 0.75 : size === "L" ? 1.25 : 1;
+  function applyCaffeineDrinkDefaults(drinkId: CaffeineDrinkId) {
+    const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === drinkId)!;
     setCaffeineDrinkId(drinkId);
-    setCaffeineMg(String(Math.round(drink.mg * sizeMultiplier)));
+    setCaffeineQuantity(String(drink.shots ?? 1));
+    setCaffeineMg(drinkId === "custom" ? "" : String(caffeineMgForQuantity(drink)));
+    setCaffeinePresetChanged(true);
   }
 
   async function submitCaffeineEntry() {
@@ -6806,8 +6811,10 @@ useEffect(() => {
         source: "meds_m2_caffeine",
         drinkType: caffeineDrinkId,
         drinkLabel: drink.label,
-        size: caffeineSize,
-        shots: drink.shots ?? null,
+        ...(editingInput && !caffeinePresetChanged
+          ? { size: editingInput.metadata?.size ?? null, shots: editingInput.metadata?.shots ?? null, servings: editingInput.metadata?.servings ?? null }
+          : { shots: drink.shots === undefined ? null : Number(caffeineQuantity),
+            servings: drink.shots === undefined && drink.id !== "custom" ? Number(caffeineQuantity) : null }),
         note: caffeineNote.trim() || null,
       },
     };
@@ -6857,10 +6864,11 @@ useEffect(() => {
       if (entry.medication === "Coffee" || isCaffeineEntry(entry)) {
         const metadataDrink = medicationMetadataValue(entry, "drinkType") as CaffeineDrinkId;
         const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === metadataDrink);
-        const metadataSize = medicationMetadataValue(entry, "size");
+        const count = entry.metadata?.[drink?.shots === undefined ? "servings" : "shots"];
+        setCaffeineQuantity(typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? String(count) : String(drink?.shots ?? 1));
+        setCaffeinePresetChanged(false);
         setCaffeineDrinkId(drink?.id ?? "custom");
-        setCaffeineSize(metadataSize === "S" || metadataSize === "M" || metadataSize === "L" ? metadataSize : "M");
-        setCaffeineMg(entry.amount !== null && entry.amount !== undefined ? formatMedicationAmount(entry.amount) : "100");
+        setCaffeineMg(entry.amount !== null && entry.amount !== undefined ? String(entry.amount) : "");
         setCaffeineWhenMode("manual");
         setCaffeineDate(localDateISO(timestamp));
         setCaffeineTime(timeInputFromTimestamp(entry.timestamp));
@@ -10593,7 +10601,7 @@ reasons: attentionReasons(task),
                 <div className="mb-3 hidden flex-wrap items-center gap-x-2 gap-y-1 border-y border-slate-200/70 py-2 font-mono text-[10px] tabular-nums text-slate-500 sm:flex">
                   <span><span className="text-slate-400">VYV</span> <strong style={{ color: SIGNAL_COLOURS.Vyvanse }}>{Math.round(liveSignalReadout.vyvanseLevel)}%</strong></span>
                   <span className="text-slate-300">·</span>
-                  <span><span className="text-slate-400">CAF</span> <strong style={{ color: SIGNAL_COLOURS.Coffee }}>{Math.round(liveSignalReadout.caffeineLevel)}%</strong></span>
+                  <span><span className="text-slate-400">CAF</span> <strong style={{ color: SIGNAL_COLOURS.Coffee }}>{Math.round(liveSignalReadout.caffeineLevel)} mg</strong></span>
                   <span className="text-slate-300">·</span>
                   <span><span className="text-slate-400">BAC</span> <strong className={medsTodayMode === "night" ? "text-cyan-700" : "text-slate-700"}>{liveSignalReadout.bac.toFixed(2)}%</strong></span>
                   <span className="text-slate-300">·</span>
@@ -10662,14 +10670,13 @@ reasons: attentionReasons(task),
                         <MedsChartCard
                           title="Vyvanse"
                           mobileDashboard
-                          mobileRendering={signalsMobile}
-                          curveBreakXs={signalsMobile ? medicationCutoffXs(vyvanseCurveEntries, VYVANSE_VISUAL_MODEL.visibleHours, medsVisibleRange.startMs, medsVisibleRange.endMs) : []}
+                          bedtimeXs={bedtimeXs}
                           subtitle={
                             latestVyvanseInRange
-                              ? `LEVEL ${Math.round(visibleSignalLevels.vyvanse)}% · PEAK ~4–6H · LAST ${formatMedicationTime(latestVyvanseInRange.timestamp)}`
+                              ? `LEVEL ${Math.round(visibleSignalLevels.vyvanse)}% · PEAK ~${signalPeakLabel(VYVANSE_REFERENCE_PEAK_HOURS)} · LAST ${formatMedicationTime(latestVyvanseInRange.timestamp)}`
                               : "No intake in this window"
                           }
-                          meta={latestVyvanseInRange ? `${formatMedicationAmount(latestVyvanseInRange.amount ?? 30)} ${latestVyvanseInRange.unit ?? "mg"}` : "ESTIMATED"}
+                          meta={latestVyvanseInRange ? `${formatMedicationAmount(latestVyvanseInRange.amount!)} ${latestVyvanseInRange.unit ?? "mg"}` : "ESTIMATED"}
                           tone={SIGNAL_COLOURS.Vyvanse}
                           softTone={signalColourMix(SIGNAL_COLOURS.Vyvanse, 0.85)}
                           icon={<PillIcon className="h-4 w-4" aria-hidden />}
@@ -10691,9 +10698,8 @@ reasons: attentionReasons(task),
                         <MedsChartCard
                           title="Caffeine"
                           mobileDashboard
-                          mobileRendering={signalsMobile}
-                          curveBreakXs={signalsMobile ? medicationCutoffXs(caffeineCurveEntries, CAFFEINE_VISUAL_MODEL.visibleHours, medsVisibleRange.startMs, medsVisibleRange.endMs) : []}
-                          subtitle={latestCaffeineInRange ? `LEVEL ${Math.round(visibleSignalLevels.caffeine)}% · HALF-LIFE ~5H · LAST ${formatMedicationTime(latestCaffeineInRange.timestamp)}` : "No caffeine in this window"}
+                          unit="mg"
+                          subtitle={latestCaffeineInRange ? `LEVEL ${Math.round(visibleSignalLevels.caffeine)} MG · PEAK ~${signalPeakLabel(CAFFEINE_REFERENCE_PEAK_HOURS)} · HALF-LIFE ~5H · LAST ${formatMedicationTime(latestCaffeineInRange.timestamp)}` : "No caffeine in this window"}
                           meta={caffeineTotalInRange > 0 ? `${Math.round(caffeineTotalInRange)} mg` : "ESTIMATED"}
                           tone={SIGNAL_COLOURS.Coffee}
                           softTone={signalColourMix(SIGNAL_COLOURS.Coffee, 0.85)}
@@ -13298,7 +13304,18 @@ reasons: attentionReasons(task),
                 </div>
               </Field>
 
-              <Field label="Caffeine (mg)"><input type="number" min="1" step="any" inputMode="decimal" value={caffeineMg} onChange={(e) => setCaffeineMg(e.target.value)} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" /></Field>
+              {caffeinePreset && caffeineDrinkId !== "custom" ? (
+                <Field label={caffeinePreset.shots === undefined ? "Servings" : "Espresso shots"}>
+                  <input type="number" inputMode="numeric" min="1" step="1" value={caffeineQuantity} onChange={(event) => {
+                    const value = event.target.value;
+                    const count = Number(value);
+                    setCaffeineQuantity(value);
+                    setCaffeinePresetChanged(true);
+                    setCaffeineMg(Number.isSafeInteger(count) && count > 0 ? String(caffeineMgForQuantity(caffeinePreset, count)) : "");
+                  }} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" />
+                </Field>
+              ) : null}
+              <Field label="Caffeine (mg)"><input readOnly={caffeineDrinkId !== "custom" && (!editingMedicationEntry || caffeinePresetChanged)} type="number" min="0.001" step="any" inputMode="decimal" value={caffeineMg} onChange={(e) => setCaffeineMg(e.target.value)} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" /></Field>
               <SignalTimestampInput date={caffeineDate} time={caffeineTime} onChange={(date, time) => { setCaffeineWhenMode("manual"); setCaffeineDate(date); setCaffeineTime(time); }} />
 
             </>

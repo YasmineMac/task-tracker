@@ -1,14 +1,14 @@
 import { createMedicationEntryId, normalizeMedicationEntry, type MedicationEntry } from "./medicationTypes";
 
 export type QuickSignal = "Vyvanse" | "Prozac" | "Creatine";
-export type SignalCoffee = { drinkId: string; label: string; mg: number; shots?: number };
+export type SignalCoffee = { drinkId: string; label: string; mg: number; shots?: number; servings?: number };
 export type SignalBatch = {
   version: 1;
   entries: { entry: MedicationEntry; status: "pending" | "saved" | "failed" }[];
 };
 
-export function caffeineMgForShots(preset: { mg: number; shots?: number }, shots?: number) {
-  return Math.round(preset.mg * (shots ?? 1));
+export function caffeineMgForQuantity(preset: { mg: number; shots?: number }, quantity = preset.shots ?? 1) {
+  return (preset.shots === undefined ? preset.mg : 65) * quantity;
 }
 
 export function createSignalBatch(
@@ -31,7 +31,7 @@ export function createSignalBatch(
   if (coffee) entries.push({
     id: createId(), entryType: "input", timestamp, medication: "Coffee", amount: coffee.mg, unit: "mg",
     metadata: { source: "signals_multi_caffeine", drinkType: coffee.drinkId, drinkLabel: coffee.label,
-      size: "M", shots: coffee.shots ?? null, note: null },
+      shots: coffee.shots ?? null, ...(coffee.servings === undefined ? {} : { servings: coffee.servings }), note: null },
   });
   if (!entries.length) throw new Error("Select at least one signal.");
   // Match the existing numeric(10,3) column without silently rounding entered amounts.
