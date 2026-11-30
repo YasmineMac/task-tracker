@@ -697,7 +697,7 @@ test("375px and 393px mobile layout constraints keep four compact cards within t
   assert(!ui.render().props.className.includes("sm:hidden"));
 });
 
-test("mobile history hides alcohol without affecting desktop data or filters", () => {
+test("mobile and desktop History both show and filter alcohol", () => {
   const wanted = ["signalsDayView", "visibleHistoryFilter", "medicationHistoryEntries", "medsHistoryItems"];
   const found = {};
   function visit(node) {
@@ -711,16 +711,18 @@ test("mobile history hides alcohol without affecting desktop data or filters", (
       signalsMobile: mobile, medsTodayMode: "night", medsHistoryFilter: filter,
       sortedMedicationEntries: [{ id: "med", entryType: "input", medication: "Prozac", timestamp }],
       alcoholEntries: [{ id: "alcohol", startedAt: timestamp }], useMemo: (callback) => callback(),
+      groupAlcoholSessions: (entries) => [entries], localDateISO: (date) => date.toISOString().slice(0, 10),
     });
   }
   const mobile = context(true, "all");
   assert.equal(mobile.signalsDayView, true);
-  assert.equal(mobile.medsHistoryItems.length, 1);
+  assert.equal(mobile.medsHistoryItems.length, 2);
   assert.equal(mobile.medsHistoryItems[0].kind, "medication");
   assert.equal(context(false, "all").medsHistoryItems.length, 2);
   assert.equal(context(false, "alcohol").medsHistoryItems[0].kind, "alcohol");
   assert.equal(context(false, "all").signalsDayView, false);
-  assert.equal(context(true, "alcohol").visibleHistoryFilter, "all");
+  assert.equal(context(true, "alcohol").visibleHistoryFilter, "alcohol");
+  assert.equal(context(true, "alcohol").medsHistoryItems[0].sessionDate, "2026-11-19");
 });
 
 function metricModel() {
@@ -970,11 +972,11 @@ test("Tracker weekday labels align with actual dates across month, year and DST 
   }
 });
 
-test("History omits only per-day summaries and Tracker omits archive headings", () => {
+test("History keeps date sections and Tracker omits archive headings", () => {
   assert(!uiSource.includes("Signal archive"));
   assert(!uiSource.includes("365 day activity"));
   assert(!uiSource.includes('items.length === 1 ? "signal" : "signals"'));
-  assert(uiSource.includes("formatMedicationDate(items[0]?.timestamp ?? date)"));
+  assert(uiSource.includes('formatMedicationDate(`${date}T12:00:00`)'));
   assert(uiSource.includes("onClick={() => openMedicationEntryEditor(entry)}"));
 });
 

@@ -181,6 +181,8 @@ import {
   updateAlcoholEntry,
 } from "./signalEntryStore/supabaseSignalEntryStore";
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
+import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
+import { ALCOHOL_HISTORY_COLOUR, ALCOHOL_HISTORY_UNCERTAINTIES, resolveAlcoholHistoryTotal, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
   loadReminderPreference,
   resetReminderPreference,
@@ -5416,7 +5418,7 @@ export default function MinimalTaskTracker() {
   const [feelingWhenMode, setFeelingWhenMode] = useState<"now" | "manual">("now");
   const [feelingDate, setFeelingDate] = useState("");
   const [feelingTime, setFeelingTime] = useState("");
-  const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "Vyvanse" | "Prozac" | "Coffee" | "alcohol" | "feelings">("all");
+  const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "Vyvanse" | "Prozac" | "Coffee" | "Creatine" | "alcohol" | "feelings">("all");
   const [medsTodayMode, setMedsTodayMode] = useState<"day" | "night">("day");
   const [signalsMobile, setSignalsMobile] = useState(false);
   useEffect(() => {
@@ -5427,7 +5429,7 @@ export default function MinimalTaskTracker() {
     return () => query.removeEventListener("change", update);
   }, []);
   const signalsDayView = signalsMobile || medsTodayMode === "day";
-  const visibleHistoryFilter = signalsMobile && medsHistoryFilter === "alcohol" ? "all" : medsHistoryFilter;
+  const visibleHistoryFilter = medsHistoryFilter;
   const [medsLevelRange, setMedsLevelRange] = useState<MedsLevelRange>("24h");
   const [medsRangeOffset, setMedsRangeOffset] = useState(0);
   const [mobileSignalGraph, setMobileSignalGraph] = useState<"vyvanse" | "caffeine">("vyvanse");
@@ -5767,6 +5769,7 @@ useEffect(() => {
     setFeelingTime(timeInputFromTimestamp(new Date().toISOString()));
     const params = new URLSearchParams(window.location.search);
     const requestedTab = storedTabToMode(params.get("tab"));
+    if (requestedTab === "meds" && params.get("signalsView") === "history") setMedsView("history");
     const googleCalendarStatus = params.get("googleCalendar");
     setMode(params.has("tab") ? requestedTab : storedTabToMode(localStorage.getItem(ACTIVE_TAB_STORAGE_KEY)));
     if (googleCalendarStatus === "connected") {
@@ -6427,6 +6430,26 @@ useEffect(() => {
     .map((entry) => medicationMetadataValue(entry, "drinkType"))
     .filter((id) => id !== "custom" && SELECTABLE_CAFFEINE_DRINKS.some((drink) => drink.id === id))))
     .slice(0, 3);
+  const [importedAlcoholHistory, setImportedAlcoholHistory] = useState<AlcoholHistoryTotal[]>([]);
+  const [alcoholHistoryUnpaired, setAlcoholHistoryUnpaired] = useState(false);
+  const [alcoholHistoryRefresh, setAlcoholHistoryRefresh] = useState(0);
+  useEffect(() => {
+    if (medsView !== "history" || mode !== "meds" || isDemoMode) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/signals/alcohol-history", { signal: controller.signal, cache: "no-store" });
+        const totals = response.ok ? (await response.json()).totals as AlcoholHistoryTotal[] : [];
+        if (controller.signal.aborted) return;
+        setAlcoholHistoryUnpaired(response.status === 401);
+        setImportedAlcoholHistory(totals);
+      } catch {
+        if (!controller.signal.aborted) setImportedAlcoholHistory([]);
+      }
+    })();
+    return () => controller.abort();
+  }, [alcoholHistoryRefresh, medsView, mode]);
+
   const medsHistoryItems = useMemo(() => {
     const medicationItems = medicationHistoryEntries.map((entry) => ({
       kind: "medication" as const,
@@ -6434,19 +6457,44 @@ useEffect(() => {
       timestamp: entry.timestamp,
       entry,
     }));
-    const alcoholItems = !signalsMobile && (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol")
-      ? alcoholEntries.map((entry) => ({
-          kind: "alcohol" as const,
-          id: entry.id,
-          timestamp: entry.startedAt,
-          entry,
-        }))
+    const alcoholItems = (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol")
+      ? groupAlcoholSessions(alcoholEntries).flatMap((session) => {
+          const sessionDate = localDateISO(new Date(session[0].startedAt));
+          return session.map((entry) => ({
+            kind: "alcohol" as const,
+            id: entry.id,
+            timestamp: entry.startedAt,
+            sessionDate,
+            entry,
+          }));
+        })
       : [];
 
     return [...medicationItems, ...alcoholItems].sort(
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
     );
-  }, [alcoholEntries, medicationHistoryEntries, visibleHistoryFilter, signalsMobile]);
+  }, [alcoholEntries, medicationHistoryEntries, visibleHistoryFilter]);
+  const medsHistoryDays = useMemo(() => {
+    const days = new Map<string, typeof medsHistoryItems>();
+    for (const item of medsHistoryItems) {
+      const date = item.kind === "alcohol" ? item.sessionDate : localDateISO(new Date(item.timestamp));
+      const entries = days.get(date) ?? [];
+      entries.push(item);
+      days.set(date, entries);
+    }
+    const totals = new Map<string, AlcoholHistoryTotal>();
+    if (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol") {
+      for (const total of importedAlcoholHistory) {
+        totals.set(total.date, total);
+        if (!days.has(total.date)) days.set(total.date, []);
+      }
+    }
+    return [...days.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([date, items]) => {
+      const alcohol = items.flatMap((item) => item.kind === "alcohol" ? [item.entry] : []);
+      return { date, items, alcoholTotal: resolveAlcoholHistoryTotal(date, totals.get(date), alcohol) };
+    });
+  }, [importedAlcoholHistory, medsHistoryItems, visibleHistoryFilter]);
+
   const medicationTrackerInputEntries = useMemo(
     () => sortedMedicationEntries.filter((entry) => Boolean(medicationTrackerIdentity(entry))),
     [sortedMedicationEntries]
@@ -10812,14 +10860,16 @@ reasons: attentionReasons(task),
                       { id: "Vyvanse", label: "Vyvanse" },
                       { id: "Prozac", label: "Fluoxetine" },
                       { id: "Coffee", label: "Coffee" },
+                      { id: "Creatine", label: "Creatine" },
                       { id: "alcohol", label: "Alcohol" },
                       { id: "feelings", label: "Feelings" },
                     ].map((option) => (
                       <button
                         key={option.id}
                         type="button"
+                        style={option.id === "alcohol" ? { color: ALCOHOL_HISTORY_COLOUR } : undefined}
                         onClick={() => setMedsHistoryFilter(option.id as typeof medsHistoryFilter)}
-                        className={`${option.id === "alcohol" ? "hidden sm:block " : ""}border-b py-1 text-xs font-medium transition-colors ${
+                        className={`border-b py-1 text-xs font-medium transition-colors ${
                           visibleHistoryFilter === option.id
                             ? "border-slate-900 text-slate-900"
                             : "border-transparent text-slate-500 hover:text-slate-800"
@@ -10831,24 +10881,41 @@ reasons: attentionReasons(task),
                   </div>
                 </div>
 
+                {alcoholHistoryUnpaired && (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol") ? (
+                  <AlcoholHistoryPairing onPaired={() => setAlcoholHistoryRefresh((value) => value + 1)} />
+                ) : null}
                 <div className="space-y-5">
-                  {medsHistoryItems.length ? (
-                    Object.entries(
-                      medsHistoryItems.reduce<Record<string, typeof medsHistoryItems>>((groups, item) => {
-                        const key = localDateISO(new Date(item.timestamp));
-                        groups[key] = [...(groups[key] ?? []), item];
-                        return groups;
-                      }, {})
-                    ).map(([date, items]) => {
+                  {medsHistoryDays.length ? (
+                    medsHistoryDays.map(({ date, items, alcoholTotal }) => {
                       const orderedItems = items.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
                       return (
-                      <div key={date} className={items.every((item) => item.kind === "alcohol") ? "hidden sm:block" : undefined}>
+                      <div key={date}>
                         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-                            {formatMedicationDate(items[0]?.timestamp ?? date)}
+                            {formatMedicationDate(`${date}T12:00:00`)}
                           </div>
                         </div>
-                        <div className="mt-2 divide-y divide-slate-200/60 border-t border-slate-200/60">
+                        {alcoholTotal ? (
+                          <div className="mt-2 flex items-center gap-2 px-1 py-1 text-sm">
+                            <span
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                              style={{ color: ALCOHOL_HISTORY_COLOUR, backgroundColor: signalColourMix(ALCOHOL_HISTORY_COLOUR, 0.92 - 0.42 * (alcoholTotal.knownUnits ?? 0) / ((alcoholTotal.knownUnits ?? 0) + 6)) }}
+                            >
+                              <Wine className="h-4 w-4" aria-hidden />
+                            </span>
+                            <span className="font-medium" style={{ color: ALCOHOL_HISTORY_COLOUR }}>Alcohol</span>
+                            <span className="ml-auto text-right text-xs tabular-nums text-slate-600">
+                              {alcoholTotal.knownUnits === null ? "Units unknown" : `${(Math.round(alcoholTotal.knownUnits * 10) / 10).toFixed(1)} UK units`}
+                              {alcoholTotal.knownUnits !== null && alcoholTotal.unknownCount > 0 ? " + unknown" : ""}
+                            </span>
+                          </div>
+                        ) : null}
+                        {alcoholTotal?.uncertaintyFlags?.length ? (
+                          <p className="px-1 text-xs text-slate-500">
+                            {alcoholTotal.uncertaintyFlags.map((flag) => ALCOHOL_HISTORY_UNCERTAINTIES[flag] ?? flag).join(" · ")}
+                          </p>
+                        ) : null}
+                        {orderedItems.length ? <div className="mt-2 divide-y divide-slate-200/60 border-t border-slate-200/60">
                           {orderedItems.map((item) => {
                               if (item.kind === "alcohol") {
                                 const entry = item.entry;
@@ -10859,13 +10926,13 @@ reasons: attentionReasons(task),
                                     key={entry.id}
                                     type="button"
                                     onClick={() => openAlcoholEntryEditor(entry)}
-                                    className="hidden w-full grid-cols-[48px_1fr] items-center gap-3 rounded-lg px-1 py-2 text-left text-sm transition-colors hover:bg-slate-50/80 sm:grid"
+                                    className="grid w-full grid-cols-[48px_1fr] items-center gap-3 rounded-lg px-1 py-2 text-left text-sm transition-colors hover:bg-slate-50/80"
                                   >
                                     <div className="tabular-nums text-[12px] text-slate-400">
                                       {formatMedicationTime(entry.startedAt)}
                                     </div>
-                                    <div className="flex min-w-0 items-center gap-2 text-rose-800">
-                                      <DrinkIcon className="h-4 w-4 shrink-0 text-rose-500" aria-hidden />
+                                    <div className="flex min-w-0 items-center gap-2" style={{ color: ALCOHOL_HISTORY_COLOUR }}>
+                                      <DrinkIcon className="h-4 w-4 shrink-0" aria-hidden />
                                       <div className="min-w-0">
                                         <div className="truncate font-medium">{entry.drinkType}</div>
                                         <div className="truncate text-[11px] text-slate-500">
@@ -10922,7 +10989,7 @@ reasons: attentionReasons(task),
                                 </button>
                               );
                             })}
-                        </div>
+                        </div> : null}
                       </div>
                       );
                     })
