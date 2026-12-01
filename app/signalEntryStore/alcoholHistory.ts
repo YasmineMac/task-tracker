@@ -35,3 +35,29 @@ export const ALCOHOL_HISTORY_UNCERTAINTIES: Record<string, string> = {
   drink_recall_uncertain: "One drink recalled with uncertainty",
   quantity_unknown: "Drink quantity unknown",
 };
+
+export function buildAlcoholTrackerDays(
+  reconstructed: AlcoholHistoryTotal[],
+  timedByDate: ReadonlyMap<string, { alcoholUnits?: number | null }[]>,
+  visibleDates: ReadonlySet<string>,
+) {
+  const totals = new Map(reconstructed.map((day) => [day.date, day]));
+  for (const [date, entries] of timedByDate) {
+    if (!totals.has(date) && entries.length) totals.set(date, summarizeAlcoholHistory(date, entries));
+  }
+
+  const visible = [...totals.values()].filter((day) => visibleDates.has(day.date));
+  const values = visible.flatMap((day) => day.knownUnits === null ? [] : [day.knownUnits]).sort((a, b) => a - b);
+  const min = values[0] ?? 0;
+  const max = values.at(-1) ?? 0;
+  const nearUniform = max - min <= Math.max(0.001, max * 0.05);
+
+  return new Map(visible.map((day) => {
+    const rank = day.knownUnits === null ? 0 : values.filter((value) => value <= day.knownUnits!).length;
+    const intensity = day.knownUnits === null ? 1 : nearUniform ? 3 : Math.ceil(rank * 4 / values.length);
+    const units = day.knownUnits === null ? "Units unknown"
+      : `${(Math.round(day.knownUnits * 10) / 10).toFixed(1)} UK units${day.unknownCount ? " + unknown" : ""}`;
+    const flags = (day.uncertaintyFlags ?? []).map((flag) => ALCOHOL_HISTORY_UNCERTAINTIES[flag] ?? flag);
+    return [day.date, { ...day, intensity, detail: [units, ...flags].join(" · ") }];
+  }));
+}

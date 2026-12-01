@@ -698,7 +698,7 @@ test("375px and 393px mobile layout constraints keep four compact cards within t
 });
 
 test("mobile and desktop History both show and filter alcohol", () => {
-  const wanted = ["signalsDayView", "visibleHistoryFilter", "medicationHistoryEntries", "medsHistoryItems"];
+  const wanted = ["signalsDayView", "visibleHistoryFilter", "medicationHistoryEntries", "alcoholEntriesBySessionDate", "medsHistoryItems"];
   const found = {};
   function visit(node) {
     if (ts.isVariableDeclaration(node) && wanted.includes(node.name.getText(ast))) found[node.name.getText(ast)] = node.getText(ast);

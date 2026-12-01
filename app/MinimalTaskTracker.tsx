@@ -182,7 +182,7 @@ import {
 } from "./signalEntryStore/supabaseSignalEntryStore";
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
-import { ALCOHOL_HISTORY_COLOUR, ALCOHOL_HISTORY_UNCERTAINTIES, resolveAlcoholHistoryTotal, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
+import { ALCOHOL_HISTORY_COLOUR, ALCOHOL_HISTORY_UNCERTAINTIES, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
   loadReminderPreference,
   resetReminderPreference,
@@ -3329,6 +3329,7 @@ type MedicationTrackerDay = {
   amount: number | null;
   unit: string | null;
   intensity: number;
+  detail?: string;
 };
 
 type MedicationTrackerSubstance = {
@@ -3389,6 +3390,7 @@ function MedsTrackerGrid({
   const staggerMonthLabels = monthLabels.some((month, index) => monthLabels[index + 1] && monthLabels[index + 1].column - month.column < 3);
   const tooltip = (date: string, day?: MedicationTrackerDay) => {
     if (!day) return `${medicationTrackerDateLabel(date)} · No intake`;
+    if (day.detail) return `${medicationTrackerDateLabel(date)} · ${substance.label} · ${day.detail}`;
     const amount = day.amount !== null ? ` · ${formatMedicationAmount(day.amount)}${day.unit ? ` ${day.unit}` : ""}` : "";
     const entries = day.count > 1 ? ` · ${day.count} entries` : "";
     return `${medicationTrackerDateLabel(date)} · ${substance.label}${amount}${entries}`;
@@ -3398,6 +3400,7 @@ function MedsTrackerGrid({
     <section className="min-w-0 max-w-full border-b border-slate-200/70 pb-4 last:border-b-0 sm:pb-5">
       <div className="mb-2">
         <h2 className="text-sm font-semibold text-slate-950">{substance.label}</h2>
+        {substance.key === "alcohol" && substance.subtitle ? <p className="text-xs text-slate-500">{substance.subtitle}</p> : null}
       </div>
       <div className={`w-full max-w-full pb-1 ${mobile ? "overflow-x-hidden" : "overflow-x-auto overscroll-x-contain"}`}>
         <div
@@ -3457,13 +3460,7 @@ function MedsTrackerGrid({
 }
 
 function AlcoholNightTimeline({ date, entries }: { date: string; entries: AlcoholEntry[] }) {
-  const dayEntries = entries
-    .filter((entry) => {
-      const startedAt = new Date(entry.startedAt);
-      return Number.isFinite(startedAt.getTime()) && localDateISO(startedAt) === date;
-    })
-    .slice()
-    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+  const dayEntries = entries.slice().sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
 
   if (!dayEntries.length) return null;
 
@@ -3513,12 +3510,7 @@ function AlcoholNightTimeline({ date, entries }: { date: string; entries: Alcoho
     const minutes = totalMinutes % 60;
     return `${hours}H${minutes ? String(minutes).padStart(2, "0") : ""} GAP`;
   };
-  const selectedSession = groupAlcoholSessions(entries)
-    .filter((session) => session.some((entry) => {
-      const startedAt = new Date(entry.startedAt);
-      return Number.isFinite(startedAt.getTime()) && localDateISO(startedAt) === date;
-    }))
-    .at(-1) ?? [];
+  const selectedSession = groupAlcoholSessions(dayEntries).at(-1) ?? [];
   const bacBounds = alcoholSessionAbsorptionBounds(selectedSession);
   const bacClearance = estimatedSessionClearanceTime(selectedSession);
   const bacRangeStart = bacBounds ? bacBounds.startMs - 60 * 60 * 1000 : rangeStart;
@@ -6434,7 +6426,7 @@ useEffect(() => {
   const [alcoholHistoryUnpaired, setAlcoholHistoryUnpaired] = useState(false);
   const [alcoholHistoryRefresh, setAlcoholHistoryRefresh] = useState(0);
   useEffect(() => {
-    if (medsView !== "history" || mode !== "meds" || isDemoMode) return;
+    if ((medsView !== "history" && medsView !== "tracker") || mode !== "meds" || isDemoMode) return;
     const controller = new AbortController();
     void (async () => {
       try {
@@ -6450,6 +6442,15 @@ useEffect(() => {
     return () => controller.abort();
   }, [alcoholHistoryRefresh, medsView, mode]);
 
+  const alcoholEntriesBySessionDate = useMemo(() => {
+    const groups = new Map<string, AlcoholEntry[]>();
+    for (const session of groupAlcoholSessions(alcoholEntries)) {
+      const date = localDateISO(new Date(session[0].startedAt));
+      groups.set(date, [...(groups.get(date) ?? []), ...session]);
+    }
+    return groups;
+  }, [alcoholEntries]);
+
   const medsHistoryItems = useMemo(() => {
     const medicationItems = medicationHistoryEntries.map((entry) => ({
       kind: "medication" as const,
@@ -6458,22 +6459,19 @@ useEffect(() => {
       entry,
     }));
     const alcoholItems = (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol")
-      ? groupAlcoholSessions(alcoholEntries).flatMap((session) => {
-          const sessionDate = localDateISO(new Date(session[0].startedAt));
-          return session.map((entry) => ({
-            kind: "alcohol" as const,
-            id: entry.id,
-            timestamp: entry.startedAt,
-            sessionDate,
-            entry,
-          }));
-        })
+      ? [...alcoholEntriesBySessionDate].flatMap(([sessionDate, entries]) => entries.map((entry) => ({
+          kind: "alcohol" as const,
+          id: entry.id,
+          timestamp: entry.startedAt,
+          sessionDate,
+          entry,
+        })))
       : [];
 
     return [...medicationItems, ...alcoholItems].sort(
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
     );
-  }, [alcoholEntries, medicationHistoryEntries, visibleHistoryFilter]);
+  }, [alcoholEntriesBySessionDate, medicationHistoryEntries, visibleHistoryFilter]);
   const medsHistoryDays = useMemo(() => {
     const days = new Map<string, typeof medsHistoryItems>();
     for (const item of medsHistoryItems) {
@@ -6583,55 +6581,31 @@ useEffect(() => {
   }, [clientToday, medicationTrackerDates, medicationTrackerInputEntries]);
   const alcoholTrackerSubstance = useMemo<MedicationTrackerSubstance>(() => {
     const visibleDates = new Set(medicationTrackerDates);
-    const totals = new Map<string, { total: number; count: number }>();
-
-    alcoholEntries.forEach((entry) => {
-      if (typeof entry.alcoholUnits !== "number" || !Number.isFinite(entry.alcoholUnits) || entry.alcoholUnits <= 0) return;
-      const startedAt = new Date(entry.startedAt);
-      if (!Number.isFinite(startedAt.getTime())) return;
-      const date = localDateISO(startedAt);
-      if (!visibleDates.has(date)) return;
-      const current = totals.get(date) ?? { total: 0, count: 0 };
-      current.total += entry.alcoholUnits;
-      current.count += 1;
-      totals.set(date, current);
-    });
-
-    const values = Array.from(totals.values()).map(({ total }) => total).sort((a, b) => a - b);
-    const min = values[0] ?? 0;
-    const max = values[values.length - 1] ?? 0;
-    const nearUniform = max <= min || max - min <= Math.max(0.001, max * 0.05);
-    const days = new Map<string, MedicationTrackerDay>();
-    totals.forEach(({ total, count }, date) => {
-      const rank = values.filter((value) => value <= total).length / Math.max(1, values.length);
-      days.set(date, {
-        date,
-        count,
-        amount: total,
-        unit: "units",
-        intensity: nearUniform ? 3 : Math.max(1, Math.min(4, Math.ceil(rank * 4))),
-      });
-    });
-
+    const totals = buildAlcoholTrackerDays(importedAlcoholHistory, alcoholEntriesBySessionDate, visibleDates);
     const today = isValidISODate(clientToday) ? clientToday : todayISO();
     const summaryStart = addDaysISO(today, -29);
-    const recentEntries = alcoholEntries.filter((entry) => {
-      const date = localDateISO(new Date(entry.startedAt));
-      return date >= summaryStart && date <= today;
-    });
-    const recentUnits = recentEntries.reduce(
-      (sum, entry) => sum + (typeof entry.alcoholUnits === "number" && Number.isFinite(entry.alcoholUnits) ? entry.alcoholUnits : 0),
-      0
-    );
-    const recentActiveDays = new Set(recentEntries.map((entry) => localDateISO(new Date(entry.startedAt)))).size;
+    const recent = [...totals.values()].filter((day) => day.date >= summaryStart && day.date <= today);
+    const knownUnits = recent.reduce((sum, day) => sum + (day.knownUnits ?? 0), 0);
+    const unknown = recent.some((day) => day.unknownCount > 0);
+    const days = new Map<string, MedicationTrackerDay>();
+    for (const [date, day] of totals) {
+      days.set(date, {
+        date,
+        count: 0,
+        amount: day.knownUnits,
+        unit: "UK units",
+        intensity: day.intensity,
+        detail: day.detail,
+      });
+    }
     return {
       key: "alcohol",
       label: "Alcohol",
-      subtitle: `30D ${recentUnits.toFixed(1)} u · ${recentActiveDays} active days`.toUpperCase(),
-      color: "#e05266",
+      subtitle: `30D ${knownUnits.toFixed(1)} UK units${unknown ? " + unknown" : ""} · ${recent.length} active days`,
+      color: ALCOHOL_HISTORY_COLOUR,
       days,
     };
-  }, [alcoholEntries, clientToday, medicationTrackerDates]);
+  }, [alcoholEntriesBySessionDate, clientToday, importedAlcoholHistory, medicationTrackerDates]);
   const bacWindowModel = useMemo(() => {
     const nowMs = bacClockMs || clientNowMs;
     return {
@@ -11020,11 +10994,14 @@ reasons: attentionReasons(task),
                     No medication or caffeine intake logged yet.
                   </div>
                 )}
+                <div className="block min-w-0 max-w-full sm:hidden">
+                  <MedsTrackerGrid substance={alcoholTrackerSubstance} dates={medicationTrackerMobileDates} mobile />
+                </div>
                 <div className="hidden sm:block">
                   <MedsTrackerGrid
                     substance={alcoholTrackerSubstance}
                     dates={medicationTrackerDates}
-                    renderSelectedDetail={(date) => <AlcoholNightTimeline date={date} entries={alcoholEntries} />}
+                    renderSelectedDetail={(date) => <AlcoholNightTimeline date={date} entries={alcoholEntriesBySessionDate.get(date) ?? []} />}
                   />
                 </div>
               </div>
