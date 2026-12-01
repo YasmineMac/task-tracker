@@ -149,3 +149,35 @@ test("chart ticks use a zero baseline and put the weekly reference inside the nu
   assert.equal(model.trackerChartTicks([])[0], 0);
   assert(model.trackerChartTicks([{ key: "a", label: "a", value: 39 }], 14).at(-1) >= 39);
 });
+
+test("coffee shares use recorded servings only when all entries have them", () => {
+  const record = (label, amount, quantity, shots) => ({ date: "2035-02-01", timestamp: "2035-02-01T10:00:00Z", label, amount, quantity, shots });
+  const servings = model.trackerCoffeeShares([record("Homemade coffee", 250, 2), record("Matcha latte", 70, 1)]);
+  assert.equal(servings.basis, "servings");
+  assert.deepEqual(Array.from(servings.bars, (entry) => [entry.label, entry.value]), [["Homemade coffee", 2], ["Matcha latte", 1]]);
+  const logs = model.trackerCoffeeShares([
+    record("Espresso", 325, undefined, 5), record("Latte", 65, undefined, 1), record("Latte", 130, 2),
+    record(undefined, 20),
+  ]);
+  assert.equal(logs.basis, "logs");
+  assert.deepEqual(Array.from(model.trackerDrinkShares(logs.bars).shares, (entry) => [entry.label, entry.percentage]),
+    [["Latte", 50], ["Coffee type unspecified", 25], ["Espresso", 25]]);
+});
+
+test("drink percentages exclude unknown amounts and leave all-unknown distributions undefined", () => {
+  const bars = [{ key: "a", label: "Wine", value: 3 }, { key: "b", label: "Beer", value: 1, partial: true },
+    { key: "c", label: "Other", value: null, partial: true }, { key: "d", label: "Cider", value: 0 }];
+  const composition = model.trackerDrinkShares(bars);
+  assert.equal(composition.total, 4);
+  assert.deepEqual(Array.from(composition.shares, (entry) => entry.percentage), [75, 25, null, 0]);
+  assert.equal(composition.shares[1].partial, true);
+  assert.equal(model.trackerDrinkShares([bars[2]]).shares[0].percentage, null);
+  assert.equal(model.trackerDrinkShares([]).total, 0);
+});
+
+test("shot equivalents retain precision and leave the underlying values in mg", () => {
+  const bar = { key: "a", label: "Nov 1", value: 190 };
+  assert.equal(model.trackerShotEquivalents(65), 1);
+  assert.equal(model.trackerShotEquivalents(bar.value), 190 / 65);
+  assert.equal(bar.value, 190);
+});

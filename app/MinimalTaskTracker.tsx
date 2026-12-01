@@ -6413,6 +6413,8 @@ useEffect(() => {
       if (!isValidISODate(date)) return [];
       return [{
         date, timestamp: entry.timestamp, amount: trackerAmount(entry.amount, entry.unit, unit),
+        quantity: trackerSignal === "caffeine" && typeof entry.metadata?.servings === "number"
+          ? entry.metadata.servings : undefined,
         label: trackerSignal === "caffeine"
           ? medicationMetadataValue(entry, "drinkLabel") || CAFFEINE_DRINK_DEFAULTS.find(({ id }) => id === medicationMetadataValue(entry, "drinkType"))?.label
           : undefined,

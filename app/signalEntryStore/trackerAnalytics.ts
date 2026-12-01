@@ -205,3 +205,36 @@ export function rankTrackerDrinks(records: TrackerRecord[], range: TrackerRange,
   }
   return [...totals.values()].sort((a, b) => ((b.value ?? -1) - (a.value ?? -1)) || a.label.localeCompare(b.label));
 }
+
+export function trackerCoffeeShares(records: TrackerRecord[]): { basis: "servings" | "logs"; bars: TrackerBar[] } {
+  // Shot counts describe how a drink was made, and are deliberately absent here.
+  const hasServings = records.length > 0 && records.every(({ quantity }) =>
+    typeof quantity === "number" && Number.isFinite(quantity) && quantity > 0);
+  const drinks = new Map<string, TrackerBar>();
+  for (const record of records) {
+    const label = record.label?.trim() || "Coffee type unspecified";
+    const key = label.toLowerCase();
+    const bar = drinks.get(key) ?? { key, label, value: 0 };
+    bar.value = (bar.value ?? 0) + (hasServings ? record.quantity! : 1);
+    drinks.set(key, bar);
+  }
+  return {
+    basis: hasServings ? "servings" : "logs",
+    bars: [...drinks.values()].sort((a, b) => ((b.value ?? 0) - (a.value ?? 0)) || a.label.localeCompare(b.label)),
+  };
+}
+
+export function trackerDrinkShares(bars: TrackerBar[]) {
+  const total = bars.reduce((sum, { value }) => sum + (value ?? 0), 0);
+  return {
+    total,
+    shares: bars.map((bar) => ({
+      ...bar,
+      percentage: bar.value !== null && total > 0 ? 100 * bar.value / total : null,
+    })),
+  };
+}
+
+export function trackerShotEquivalents(mg: number) {
+  return mg / 65;
+}
