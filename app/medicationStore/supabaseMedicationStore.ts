@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { readSignalsPages } from "../signalEntryStore/readSignalsPages";
 import {
   isValidMedicationUuid,
   normalizeMedicationEntry,
@@ -48,7 +49,8 @@ export async function loadMedicationEntries(syncCode: string) {
     return { ok: false, entries: [] as MedicationEntry[] };
   }
 
-  const { data, error } = await supabase
+  const client = supabase;
+  const { data, error } = await readSignalsPages((from, to) => client
     .from("medication_entries")
     .select(
       [
@@ -68,7 +70,9 @@ export async function loadMedicationEntries(syncCode: string) {
       ].join(",")
     )
     .eq("sync_code", syncCode)
-    .order("occurred_at", { ascending: false });
+    .order("occurred_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, to));
 
   if (error) {
     console.warn("Failed to load medication entries from Supabase:", error);

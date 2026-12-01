@@ -1,0 +1,151 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { readFileSync } = require("node:fs");
+const ts = require("typescript");
+const { runInNewContext } = require("node:vm");
+
+const model = {};
+runInNewContext(ts.transpileModule(readFileSync(__dirname + "/trackerAnalytics.ts", "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText, { exports: model, Date, Intl });
+const { trackerScale, trackerIntensity, trackerRange, trackerDailyRecords, trackerAnalytics } = model;
+const day = (amount, unknown = false) => ({ amount, count: 1, unknown });
+
+test("numerical scales reclassify historical heatmap cells when the full-history maximum changes", () => {
+  const days = new Map([["2035-02-01", day(1.8)], ["2035-02-02", day(9)], ["2035-02-03", day(null, true)]]);
+  assert.deepEqual(Array.from(trackerScale(days)), [0, 1.8, 3.6, 5.4, 7.2, 9]);
+  assert.equal(trackerIntensity(1.8, 9), 1);
+  assert.equal(trackerIntensity(9, 9), 5);
+  days.set("2035-03-01", day(12));
+  assert.deepEqual(Array.from(trackerScale(days)), [0, 2.4, 4.8, 7.2, 9.6, 12]);
+  assert.equal(trackerIntensity(9, 12), 4);
+  assert.equal(trackerIntensity(0, 12), 0);
+  assert.equal(trackerIntensity(null, 12), 0);
+  assert.deepEqual(Array.from(trackerScale(new Map())), [0]);
+});
+
+test("calendar periods begin on Monday, handle leap years and exclude future days", () => {
+  const literal = (value) => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(literal(trackerRange("2036-01-01", "week", 0)), { start: "2035-12-31", end: "2036-01-06" });
+  assert.deepEqual(literal(trackerRange("2036-03-31", "month", -1)), { start: "2036-02-01", end: "2036-02-29" });
+  assert.deepEqual(literal(trackerRange("2036-01-01", "year", -1)), { start: "2035-01-01", end: "2035-12-31" });
+  const result = trackerAnalytics(new Map([["2036-01-01", day(50)], ["2036-01-03", day(500)]]), trackerRange("2036-01-02", "week", 0), "2036-01-02", "caffeine", true);
+  assert.equal(result.elapsedDays, 2);
+  assert.equal(result.total, 50);
+  assert.equal(result.average, 25);
+  assert.equal(result.highest, 50);
+  assert.equal(result.inactiveDays, 1);
+});
+
+test("alcohol-free streaks start at the first tracked date and weekly guideline uses whole weeks", () => {
+  const days = new Map([["2036-01-29", day(8)], ["2036-02-02", day(9)], ["2036-02-05", day(null, true)], ["2036-02-06", day(0)]]);
+  const result = trackerAnalytics(days, trackerRange("2036-02-07", "month", 0), "2036-02-07", "alcohol", true);
+  assert.equal(result.activeDays, 2);
+  assert.equal(result.inactiveDays, 5);
+  assert.equal(result.longest, 2);
+  assert.equal(result.total, 9);
+  assert.equal(result.average, null);
+  assert.equal(result.guideline[0].value, 17);
+  assert.equal(result.guideline[1].partial, true);
+});
+
+test("missing amounts and incomplete sources stay distinct from genuine zero", () => {
+  const range = { start: "2035-01-01", end: "2035-01-07" };
+  const unknown = trackerDailyRecords([{ date: "2035-01-01", timestamp: "2035-01-01T10:00:00Z", amount: null }]);
+  assert.equal(trackerAnalytics(unknown, range, range.end, "vyvanse", true).total, null);
+  assert.equal(trackerAnalytics(unknown, range, range.end, "vyvanse", true).activeDays, 1);
+  const partial = trackerAnalytics(new Map([["2035-01-01", day(5)]]), range, range.end, "alcohol", false);
+  assert.equal(partial.inactiveDays, null);
+  assert.equal(partial.guideline[0].value, null);
+  assert.equal(partial.bars("day", "amount")[1].value, null);
+  assert.equal(trackerAnalytics(new Map([["2035-01-01", day(0)]]), range, range.end, "caffeine", true).total, 0);
+  assert.equal(trackerAnalytics(new Map(), range, range.end, "caffeine", true).total, null);
+  assert.equal(model.trackerAmount(3400, "mg", "g"), 3.4);
+  assert.equal(model.trackerAmount(12, "cup", "mg"), null);
+});
+
+test("selection restores only supported IDs and midnight intake times remain local", () => {
+  assert.equal(model.readTrackerSignal("alcohol"), "alcohol");
+  assert.equal(model.readTrackerSignal("prozac"), "prozac");
+  assert.equal(model.readTrackerSignal("historic-other"), "caffeine");
+  assert.equal(model.readTrackerSignal(null), "caffeine");
+  assert.equal(model.typicalTrackerTime(["2035-01-01T23:50:00", "2035-01-02T00:10:00"]), "00:00");
+});
+
+test("Tracker reads beyond the first database page before setting the historical maximum", async () => {
+  const pages = {};
+  runInNewContext(ts.transpileModule(readFileSync(__dirname + "/readSignalsPages.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText, { exports: pages });
+  const calls = [];
+  const result = await pages.readSignalsPages(async (from, to) => {
+    calls.push([from, to]);
+    return { data: from === 0 ? Array(500).fill(9) : [12], error: null };
+  });
+  assert.deepEqual(calls, [[0, 499], [500, 999]]);
+  assert.equal(result.data.length, 501);
+  assert.equal(Math.max(...result.data), 12);
+});
+
+test("drink rankings change with the selected metric and exclude records outside the period", () => {
+  const row = (date, label, quantity, amount) => ({ date, label, quantity, amount, timestamp: date + "T12:00:00Z" });
+  const records = [
+    row("2035-02-01", "Cider", 3, 5),
+    row("2035-02-02", "Wine", 2, 8),
+    row("2035-02-03", "cider", 1, null),
+    row("2035-02-04", "Vermouth", 1, null),
+    row("2035-02-11", "Beer", 20, 40),
+    row("2035-01-31", "Martini", 22, 38),
+  ];
+  const range = { start: "2035-02-01", end: "2035-02-28" };
+  const units = model.rankTrackerDrinks(records, range, "2035-02-10", "units");
+  const quantities = model.rankTrackerDrinks(records, range, "2035-02-10", "quantity");
+  assert.deepEqual(Array.from(units, ({ label, value }) => [label, value]), [["Wine", 8], ["Cider", 5], ["Vermouth", null]]);
+  assert.equal(units[1].partial, true);
+  assert.deepEqual(Array.from(quantities, ({ label, value }) => [label, value]), [["Cider", 4], ["Wine", 2], ["Vermouth", 1]]);
+});
+
+test("drink names map to distinct icons without changing the saved category", () => {
+  const labels = ["Pinot Grigio", "Heineken beer", "Apple cider", "Espresso martini", "Vodka shot", "Sweet vermouth", "Unspecified"];
+  assert.deepEqual(labels.map(model.trackerDrinkCategory), ["wine", "beer", "cider", "cocktail", "spirit", "vermouth", "other"]);
+});
+
+test("chart axes are complete for empty weeks, historical months and partial years", () => {
+  const empty = trackerAnalytics(new Map(), trackerRange("2036-02-01", "week", 0), "2036-02-01", "caffeine", true);
+  const emptySlots = empty.bars("day", "amount");
+  assert.equal(emptySlots.length, 7);
+  assert(emptySlots.every(({ value }) => value === null));
+  assert.equal(emptySlots.filter(({ future }) => future).length, 2);
+  assert.equal(empty.total, null);
+
+  const dates = new Map([["2036-01-14", day(1)], ["2036-02-02", day(7.25)], ["2036-02-04", day(null, true)], ["2036-02-28", day(300)]]);
+  const current = trackerAnalytics(dates, trackerRange("2036-02-05", "month", 0), "2036-02-05", "alcohol", true);
+  const slots = current.bars("day", "amount");
+  assert.equal(slots.length, 29);
+  assert.equal(slots[0].value, 0);
+  assert.equal(slots[1].value, 7.25);
+  assert.equal(slots[3].value, null);
+  assert.equal(slots[3].incomplete, true);
+  assert.equal(slots[27].future, true);
+  assert.equal(slots[27].value, null);
+  assert.equal(current.total, 7.25);
+  assert.equal(current.elapsedDays, 5);
+  assert.equal(current.partial, true);
+
+  const historic = trackerAnalytics(dates, trackerRange("2036-02-05", "month", -1), "2036-02-05", "alcohol", true);
+  assert.equal(historic.bars("day", "amount").length, 31);
+  assert.equal(historic.bars("day", "amount")[0].value, null);
+  assert.equal(historic.bars("day", "amount").at(-1).value, 0);
+  assert(!historic.bars("day", "amount").some(({ future }) => future));
+  const yearSlots = trackerAnalytics(dates, trackerRange("2036-02-05", "year", 0), "2036-02-05", "alcohol", true).bars("month", "amount");
+  assert.equal(yearSlots.length, 12);
+  assert.equal(yearSlots[1].partial, true);
+  assert(yearSlots.slice(2).every(({ future, value }) => future && value === null));
+});
+
+test("chart ticks use a zero baseline and put the weekly reference inside the numeric scale", () => {
+  assert.deepEqual(Array.from(model.trackerChartTicks([{ key: "a", label: "a", value: 7.25 }])), [0, 2, 4, 6, 8]);
+  assert.deepEqual(Array.from(model.trackerChartTicks([{ key: "a", label: "a", value: 7.25 }], 14)), [0, 5, 10, 15, 20]);
+  assert.equal(model.trackerChartTicks([])[0], 0);
+  assert(model.trackerChartTicks([{ key: "a", label: "a", value: 39 }], 14).at(-1) >= 39);
+});

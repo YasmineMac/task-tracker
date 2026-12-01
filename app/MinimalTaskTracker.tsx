@@ -182,6 +182,8 @@ import {
 } from "./signalEntryStore/supabaseSignalEntryStore";
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
+import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
+import { readTrackerSignal, trackerAmount, trackerDailyRecords, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { ALCOHOL_HISTORY_COLOUR, ALCOHOL_HISTORY_UNCERTAINTIES, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
   loadReminderPreference,
@@ -196,9 +198,7 @@ import {
   type ReminderSourceType,
 } from "./reminderPreferences/reminderPreferenceTypes";
 import {
-  alcoholSessionAbsorptionBounds,
   calculateEstimatedBacSeries,
-  estimatedSessionClearanceTime,
   groupAlcoholSessions,
   type EstimatedBacSample,
 } from "./signalEntryStore/alcoholBac";
@@ -3335,29 +3335,53 @@ type MedicationTrackerDay = {
 type MedicationTrackerSubstance = {
   key: string;
   label: string;
-  subtitle?: string;
   color: string;
   days: Map<string, MedicationTrackerDay>;
+  legend?: { values: number[]; unit: string };
+  covered: boolean;
+  firstTrackedDate?: string;
 };
 
-const MEDICATION_TRACKER_CUSTOM_COLORS = ["#2098D4", "#7045D8", "#43C995", "#43D4DC", "#D43BD8"];
+const TRACKER_SIGNAL_LABELS = { caffeine: "Caffeine", vyvanse: "Vyvanse", prozac: "Fluoxetine", creatine: "Creatine", alcohol: "Alcohol" };
 
-function medicationTrackerIdentity(entry: MedicationEntry) {
-  if (entry.entryType !== "input" || !entry.medication?.trim()) return null;
-  if (isCaffeineEntry(entry)) return { key: "caffeine", label: "Caffeine" };
-  if (isVyvanseEntry(entry)) return { key: "vyvanse", label: "Vyvanse" };
-  if (isProzacEntry(entry)) return { key: "prozac", label: "Fluoxetine" };
-  const label = entry.medication.trim();
-  return { key: label.toLocaleLowerCase(), label };
+function medicationTrackerIdentity(entry: MedicationEntry): TrackerSignal | null {
+  if (entry.entryType !== "input") return null;
+  if (isCaffeineEntry(entry)) return "caffeine";
+  if (isVyvanseEntry(entry)) return "vyvanse";
+  if (isProzacEntry(entry)) return "prozac";
+  return entry.medication?.trim().toLowerCase() === "creatine" ? "creatine" : null;
 }
 
-function medicationTrackerColor(key: string) {
+function medicationTrackerColor(key: TrackerSignal) {
   if (key === "vyvanse") return SIGNAL_COLOURS.Vyvanse;
   if (key === "caffeine") return SIGNAL_COLOURS.Coffee;
   if (key === "prozac") return SIGNAL_COLOURS.Prozac;
   if (key === "creatine") return SIGNAL_COLOURS.Creatine;
-  const hash = Array.from(key).reduce((value, character) => (value * 31 + character.charCodeAt(0)) >>> 0, 0);
-  return MEDICATION_TRACKER_CUSTOM_COLORS[hash % MEDICATION_TRACKER_CUSTOM_COLORS.length];
+  return ALCOHOL_HISTORY_COLOUR;
+}
+
+function TrackerSignalSelector({ selected, onSelect }: { selected: TrackerSignal; onSelect: (value: TrackerSignal) => void }) {
+  const icons = { caffeine: Coffee, vyvanse: PillIcon, prozac: PillIcon, creatine: Dumbbell, alcohol: Wine };
+  return (
+    <div className="w-full max-w-[360px] rounded-full border border-slate-200/80 bg-white p-1" role="group" aria-label="Tracker signal">
+      <div className="relative grid grid-cols-5">
+        <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/5 rounded-full transition-[transform,background-color] duration-[420ms] ease-[cubic-bezier(.22,1.15,.36,1)] motion-reduce:transition-none"
+          style={{ backgroundColor: medicationTrackerColor(selected), transform: `translateX(${trackerSignals.indexOf(selected) * 100}%)` }} />
+        {trackerSignals.map((signal) => {
+          const active = selected === signal;
+          const Icon = icons[signal];
+          return (
+            <button key={signal} type="button" aria-label={TRACKER_SIGNAL_LABELS[signal]} aria-pressed={active} onClick={() => onSelect(signal)}
+              className="relative grid min-h-11 min-w-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-700"
+              style={{ color: active ? "white" : medicationTrackerColor(signal) }}>
+              <Icon className={`h-5 w-5 transition-transform duration-300 ease-[cubic-bezier(.22,1.2,.36,1)] motion-reduce:transform-none motion-reduce:transition-none ${active ? "scale-110" : ""}`}
+                strokeWidth={active ? 2.6 : 2.25} aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function medicationTrackerDateLabel(date: string) {
@@ -3370,12 +3394,10 @@ function MedsTrackerGrid({
   substance,
   dates,
   mobile = false,
-  renderSelectedDetail,
 }: {
   substance: MedicationTrackerSubstance;
   dates: string[];
   mobile?: boolean;
-  renderSelectedDetail?: (date: string) => React.ReactNode;
 }) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const firstWeekday = dates.length ? (new Date(`${dates[0]}T00:00:00`).getDay() + 6) % 7 : 0;
@@ -3389,7 +3411,10 @@ function MedsTrackerGrid({
   const selectedDay = selectedDate ? substance.days.get(selectedDate) : null;
   const staggerMonthLabels = monthLabels.some((month, index) => monthLabels[index + 1] && monthLabels[index + 1].column - month.column < 3);
   const tooltip = (date: string, day?: MedicationTrackerDay) => {
-    if (!day) return `${medicationTrackerDateLabel(date)} · No intake`;
+    if (!day) {
+      const covered = substance.covered && substance.firstTrackedDate && date >= substance.firstTrackedDate;
+      return `${medicationTrackerDateLabel(date)} · ${covered ? substance.legend ? "No intake" : "Not logged" : "No tracking data"}`;
+    }
     if (day.detail) return `${medicationTrackerDateLabel(date)} · ${substance.label} · ${day.detail}`;
     const amount = day.amount !== null ? ` · ${formatMedicationAmount(day.amount)}${day.unit ? ` ${day.unit}` : ""}` : "";
     const entries = day.count > 1 ? ` · ${day.count} entries` : "";
@@ -3400,7 +3425,6 @@ function MedsTrackerGrid({
     <section className="min-w-0 max-w-full border-b border-slate-200/70 pb-4 last:border-b-0 sm:pb-5">
       <div className="mb-2">
         <h2 className="text-sm font-semibold text-slate-950">{substance.label}</h2>
-        {substance.key === "alcohol" && substance.subtitle ? <p className="text-xs text-slate-500">{substance.subtitle}</p> : null}
       </div>
       <div className={`w-full max-w-full pb-1 ${mobile ? "overflow-x-hidden" : "overflow-x-auto overscroll-x-contain"}`}>
         <div
@@ -3422,7 +3446,10 @@ function MedsTrackerGrid({
             {dates.map((date, index) => {
               const day = substance.days.get(date);
               const isToday = date === todayISO();
-              const opacity = day ? [0, 0.24, 0.42, 0.65, 0.88][day.intensity] : 1;
+              const intensity = day?.intensity ?? 0;
+              const opacity = substance.legend ? [0, 0.2, 0.36, 0.54, 0.73, 0.94][intensity]
+                : [0, 0.24, 0.42, 0.65, 0.88][intensity];
+              const unquantified = day?.amount === null && !!substance.legend;
               return (
                 <button
                   key={date}
@@ -3432,9 +3459,9 @@ function MedsTrackerGrid({
                   title={tooltip(date, day)}
                   aria-label={tooltip(date, day)}
                   className={`${mobile ? "aspect-square h-auto w-full max-w-[18px] justify-self-center" : "h-[11px] w-[11px]"} rounded-[3px] border transition-transform hover:scale-125 focus:outline-none focus:ring-1 focus:ring-slate-500 ${
-                    day ? "border-transparent" : "border-slate-200/70 bg-slate-100"
+                    intensity ? "border-transparent" : unquantified ? "border-dashed border-slate-400 bg-slate-100" : "border-slate-200/70 bg-slate-100"
                   } ${isToday ? "ring-1 ring-slate-500 ring-offset-1" : ""}`}
-                  style={{ gridRowStart: (new Date(`${date}T00:00:00`).getDay() + 6) % 7 + 2, gridColumnStart: Math.floor((index + firstWeekday) / 7) + 2, ...(day ? { backgroundColor: substance.color, opacity } : {}) }}
+                  style={{ gridRowStart: (new Date(`${date}T00:00:00`).getDay() + 6) % 7 + 2, gridColumnStart: Math.floor((index + firstWeekday) / 7) + 2, ...(intensity ? { backgroundColor: substance.color, opacity } : {}) }}
                 />
               );
             })}
@@ -3443,183 +3470,20 @@ function MedsTrackerGrid({
       {selectedDate ? (
         <div className="mt-2 min-h-4 text-[11px] text-slate-500">{tooltip(selectedDate, selectedDay)}</div>
       ) : null}
-      {selectedDate && renderSelectedDetail ? renderSelectedDetail(selectedDate) : null}
-      <div className="mt-2 flex items-center justify-start gap-1 text-[9px] font-medium uppercase tracking-[0.08em] text-slate-400">
-        <span>0</span>
-        {[0.18, 0.32, 0.5, 0.7, 0.9].map((opacity) => (
-          <span
-            key={opacity}
-            className="h-2.5 w-2.5 rounded-[3px] border border-slate-200/60"
-            style={{ backgroundColor: substance.color, opacity }}
-          />
-        ))}
-        <span>Max</span>
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-600">
+        {substance.legend ? <>
+          {substance.legend.values.map((value, index) => <span key={index} className="inline-flex items-center gap-1 tabular-nums">
+            <span aria-hidden className="h-2.5 w-2.5 rounded-[3px] border border-slate-200/60 bg-slate-100"
+              style={index ? { backgroundColor: substance.color, opacity: [0, 0.2, 0.36, 0.54, 0.73, 0.94][index] } : undefined} />
+            {new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value)}
+          </span>)}
+          <span className="text-slate-500">{substance.legend.unit}</span>
+        </> : <>
+          <span aria-hidden className="h-2.5 w-2.5 rounded-[3px] border border-slate-200/60 bg-slate-100" /> Not logged
+          <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: substance.color }} /> Logged
+        </>}
       </div>
     </section>
-  );
-}
-
-function AlcoholNightTimeline({ date, entries }: { date: string; entries: AlcoholEntry[] }) {
-  const dayEntries = entries.slice().sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-
-  if (!dayEntries.length) return null;
-
-  const starts = dayEntries.map((entry) => Date.parse(entry.startedAt));
-  const ends = dayEntries.map((entry, index) => {
-    const endedAt = entry.endedAt ? Date.parse(entry.endedAt) : NaN;
-    return Number.isFinite(endedAt) && endedAt >= starts[index] ? endedAt : starts[index];
-  });
-  const paddingMs = 30 * 60 * 1000;
-  const rangeStart = Math.min(...starts) - paddingMs;
-  const rangeEnd = Math.max(...ends) + paddingMs;
-  const rangeDuration = Math.max(1, rangeEnd - rangeStart);
-  const ticks = Array.from({ length: 5 }, (_, index) => rangeStart + (rangeDuration * index) / 4);
-  const gapThresholdMs = 3 * 60 * 60 * 1000;
-  const compressedGapDisplayMs = 45 * 60 * 1000;
-  const compressedGaps = dayEntries.slice(0, -1).flatMap((_, index) => {
-    const gapStart = ends[index];
-    const gapEnd = starts[index + 1];
-    const duration = gapEnd - gapStart;
-    return duration >= gapThresholdMs
-      ? [{ start: gapStart, end: gapEnd, duration, displayDuration: compressedGapDisplayMs }]
-      : [];
-  });
-  const displayTimestamp = (timestamp: number) => {
-    let removedMs = 0;
-    for (const gap of compressedGaps) {
-      if (timestamp >= gap.end) {
-        removedMs += gap.duration - gap.displayDuration;
-        continue;
-      }
-      if (timestamp > gap.start) {
-        const progress = (timestamp - gap.start) / gap.duration;
-        return gap.start - removedMs + progress * gap.displayDuration;
-      }
-      break;
-    }
-    return timestamp - removedMs;
-  };
-  const displayRangeStart = displayTimestamp(rangeStart);
-  const displayRangeEnd = displayTimestamp(rangeEnd);
-  const displayRangeDuration = Math.max(1, displayRangeEnd - displayRangeStart);
-  const displayPercent = (timestamp: number) =>
-    clamp(((displayTimestamp(timestamp) - displayRangeStart) / displayRangeDuration) * 100, 0, 100);
-  const gapLabel = (durationMs: number) => {
-    const totalMinutes = Math.round(durationMs / 60000);
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    return `${hours}H${minutes ? String(minutes).padStart(2, "0") : ""} GAP`;
-  };
-  const selectedSession = groupAlcoholSessions(dayEntries).at(-1) ?? [];
-  const bacBounds = alcoholSessionAbsorptionBounds(selectedSession);
-  const bacClearance = estimatedSessionClearanceTime(selectedSession);
-  const bacRangeStart = bacBounds ? bacBounds.startMs - 60 * 60 * 1000 : rangeStart;
-  const bacRangeEnd = bacBounds && bacClearance
-    ? Math.max(bacBounds.endMs + 2 * 60 * 60 * 1000, bacClearance + 60 * 60 * 1000)
-    : rangeEnd;
-  const historicalBacSamples = calculateEstimatedBacSeries(selectedSession, bacRangeStart, bacRangeEnd);
-
-  return (
-    <>
-    <div className="mt-3 max-w-full overflow-hidden rounded-xl border border-slate-200/70 bg-slate-50/60 px-3 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="text-xs font-semibold text-slate-800">Night timeline</div>
-        <div className="text-[10px] text-slate-400">{medicationTrackerDateLabel(date)}</div>
-      </div>
-      {compressedGaps.length ? (
-        <div className="relative mt-2 h-10 border-t border-dotted border-slate-200/80 font-mono text-[9px] tabular-nums text-slate-400">
-          <span className="absolute left-0 top-1">{formatMedicationTime(new Date(rangeStart).toISOString())}</span>
-          <span className="absolute right-0 top-1">{formatMedicationTime(new Date(rangeEnd).toISOString())}</span>
-          {compressedGaps.map((gap, gapIndex) => {
-            const gapLeft = displayPercent(gap.start);
-            const gapRight = displayPercent(gap.end);
-            const gapMid = clamp((gapLeft + gapRight) / 2, 14, 86);
-            return (
-              <React.Fragment key={`${gap.start}-${gap.end}`}>
-                <div
-                  className="absolute top-0 h-10 border-x border-dotted border-slate-300/80 bg-slate-100/80"
-                  style={{ left: `${gapLeft}%`, width: `${Math.max(1.5, gapRight - gapLeft)}%` }}
-                  title={`${gapLabel(gap.duration)} · ${formatMedicationTime(new Date(gap.start).toISOString())}–${formatMedicationTime(new Date(gap.end).toISOString())}`}
-                />
-                <span
-                  className="absolute -translate-x-1/2 whitespace-nowrap bg-slate-100 px-1 font-semibold uppercase tracking-[0.06em] text-slate-500"
-                  style={{ left: `${gapMid}%`, top: `${4 + (gapIndex % 2) * 12}px` }}
-                >
-                  {gapLabel(gap.duration)}
-                </span>
-              </React.Fragment>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="mt-2 grid grid-cols-5 text-[9px] tabular-nums text-slate-400">
-          {ticks.map((tick, index) => (
-            <span key={tick} className={index === 0 ? "text-left" : index === 4 ? "text-right" : "text-center"}>
-              {formatMedicationTime(new Date(tick).toISOString())}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="mt-1 space-y-1">
-        {dayEntries.map((entry, index) => {
-          const startMs = starts[index];
-          const endMs = ends[index];
-          const left = displayPercent(startMs);
-          const width = displayPercent(endMs) - left;
-          const hasDuration = Boolean(entry.endedAt && endMs > startMs);
-          const labelAlignRight = left > 62;
-          const drinkOption = ALCOHOL_DRINK_TYPES.find((option) => option.id === entry.drinkType);
-          const DrinkIcon = drinkOption?.Icon ?? Wine;
-          const detail = `${entry.quantity} ${entry.quantity === 1 ? "drink" : "drinks"}${
-            entry.alcoholUnits !== null && entry.alcoholUnits !== undefined ? ` · ${entry.alcoholUnits.toFixed(1)} units` : ""
-          }`;
-          const timeLabel = hasDuration
-            ? `${formatMedicationTime(entry.startedAt)}–${formatMedicationTime(entry.endedAt!)}`
-            : formatMedicationTime(entry.startedAt);
-          const title = `${entry.drinkType} · ${detail} · ${timeLabel}`;
-
-          return (
-            <div key={entry.id} className="relative h-12 overflow-hidden border-t border-slate-200/60" title={title}>
-              <div
-                className={`absolute top-1 flex max-w-[72%] items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-[9px] tabular-nums text-slate-500 ${
-                  labelAlignRight ? "pr-1" : "pl-1"
-                }`}
-                style={{ left: `${left}%`, transform: labelAlignRight ? "translateX(-100%)" : undefined }}
-              >
-                <span className="shrink-0 text-slate-400">{timeLabel}</span>
-                <span className="text-slate-300">·</span>
-                <DrinkIcon className="h-3 w-3 shrink-0 text-rose-500" aria-hidden />
-                <span className="truncate font-sans text-[10px] font-medium text-slate-800">
-                  {entry.drinkType} · {detail}
-                </span>
-              </div>
-              <div className="absolute inset-x-0 top-[34px] border-t border-slate-200/70" aria-hidden />
-              {hasDuration ? (
-                <div
-                  className="absolute top-[32px] h-[3px] rounded-full bg-rose-300/80"
-                  style={{ left: `${left}%`, width: `${Math.max(0.75, width)}%` }}
-                  aria-hidden
-                />
-              ) : null}
-              <span
-                className="absolute top-[29px] h-3 w-3 -translate-x-1/2 rounded-full border-2 border-white bg-rose-500 shadow-[0_0_0_1px_rgba(225,29,72,0.2)]"
-                style={{ left: `${left}%` }}
-                aria-hidden
-              />
-            </div>
-          );
-        })}
-      </div>
-    </div>
-    <div className="mt-3">
-      <EstimatedBacCard
-        samples={historicalBacSamples}
-        rangeStart={bacRangeStart}
-        rangeEnd={bacRangeEnd}
-        historical
-      />
-    </div>
-    </>
   );
 }
 
@@ -5338,6 +5202,9 @@ export default function MinimalTaskTracker() {
   const [medicationEntries, setMedicationEntries] = useState<MedicationEntry[]>([]);
   const [alcoholEntries, setAlcoholEntries] = useState<AlcoholEntry[]>([]);
   const [alcoholEntriesLoading, setAlcoholEntriesLoading] = useState(!isDemoMode);
+  const [alcoholEntriesCovered, setAlcoholEntriesCovered] = useState(isDemoMode);
+  const [medicationTrackerLoad, setMedicationTrackerLoad] = useState<"loading" | "ready" | "unavailable">(isDemoMode ? "ready" : "loading");
+  const [trackerSignal, setTrackerSignal] = useState<TrackerSignal>("caffeine");
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
   const [tasksLoaded, setTasksLoaded] = useState(false);
@@ -5765,6 +5632,7 @@ useEffect(() => {
     const storedSignalsView = localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`);
     const signalsView = requestedTab === "meds" && params.get("signalsView") === "history" ? "history" : storedSignalsView;
     if (signalsView === "history" || signalsView === "tracker") setMedsView(signalsView);
+    setTrackerSignal(readTrackerSignal(localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`)));
     const googleCalendarStatus = params.get("googleCalendar");
     setMode(params.has("tab") ? requestedTab : storedTabToMode(localStorage.getItem(ACTIVE_TAB_STORAGE_KEY)));
     if (googleCalendarStatus === "connected") {
@@ -5843,6 +5711,7 @@ useEffect(() => {
     void (async () => {
       const remoteMedicationEntries = await loadMedicationEntries(SYNC_CODE);
 
+      setMedicationTrackerLoad(remoteMedicationEntries.ok ? "ready" : "unavailable");
       if (remoteMedicationEntries.ok) {
         setMedicationEntries(remoteMedicationEntries.entries);
         return;
@@ -5854,6 +5723,7 @@ useEffect(() => {
     void (async () => {
       try {
         const remoteAlcoholEntries = await loadAlcoholEntries(SYNC_CODE);
+        setAlcoholEntriesCovered(remoteAlcoholEntries.ok);
         if (remoteAlcoholEntries.ok) {
           setAlcoholEntries(remoteAlcoholEntries.entries);
         } else {
@@ -6429,6 +6299,7 @@ useEffect(() => {
     .slice(0, 3);
   const [importedAlcoholHistory, setImportedAlcoholHistory] = useState<AlcoholHistoryTotal[]>([]);
   const [alcoholHistoryUnpaired, setAlcoholHistoryUnpaired] = useState(false);
+  const [importedAlcoholCovered, setImportedAlcoholCovered] = useState(isDemoMode);
   const [alcoholHistoryLoading, setAlcoholHistoryLoading] = useState(!isDemoMode);
   const alcoholLoading = alcoholHistoryLoading || alcoholEntriesLoading;
   const showAlcoholTotals = !alcoholLoading || importedAlcoholHistory.length > 0;
@@ -6452,9 +6323,13 @@ useEffect(() => {
         const totals = response.ok ? (await response.json()).totals as AlcoholHistoryTotal[] : [];
         if (controller.signal.aborted) return;
         setAlcoholHistoryUnpaired(response.status === 401);
+        setImportedAlcoholCovered(response.ok);
         setImportedAlcoholHistory(totals);
       } catch {
-        if (!controller.signal.aborted) setImportedAlcoholHistory([]);
+        if (!controller.signal.aborted) {
+          setImportedAlcoholHistory([]);
+          setImportedAlcoholCovered(false);
+        }
       } finally {
         loading = false;
         if (!controller.signal.aborted) setAlcoholHistoryLoading(false);
@@ -6524,119 +6399,79 @@ useEffect(() => {
     });
   }, [importedAlcoholHistory, medsHistoryItems, visibleHistoryFilter]);
 
-  const medicationTrackerInputEntries = useMemo(
-    () => sortedMedicationEntries.filter((entry) => Boolean(medicationTrackerIdentity(entry))),
-    [sortedMedicationEntries]
-  );
-  const medicationTrackerDates = useMemo(() => {
-    const inputDates = medicationTrackerInputEntries
-      .map(medicationLocalDate)
-      .filter((date): date is string => isValidISODate(date))
-      .sort();
-    const today = isValidISODate(clientToday) ? clientToday : todayISO();
-    const latestInputDate = inputDates[inputDates.length - 1];
-    const earliestInputDate = inputDates[0];
-    const end = latestInputDate && latestInputDate > today ? latestInputDate : today;
-    const visibleStart = addDaysISO(end, -364);
-    const start = earliestInputDate && earliestInputDate < visibleStart ? earliestInputDate : visibleStart;
-    const startDay = new Date(`${start}T00:00:00`).getDay();
-    const alignedStart = addDaysISO(start, -((startDay + 6) % 7));
-    const dayCount = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${alignedStart}T00:00:00Z`)) / 86400000) + 1;
-    return Array.from({ length: dayCount }, (_, index) => addDaysISO(alignedStart, index));
-  }, [clientToday, medicationTrackerInputEntries]);
-  const medicationTrackerMobileDates = useMemo(() => {
-    const today = isValidISODate(clientToday) ? clientToday : todayISO();
-    const currentWeekStart = startOfLoggerWeek(today);
-    const visibleStart = addDaysISO(currentWeekStart, -15 * 7);
-    const dayCount = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${visibleStart}T00:00:00Z`)) / 86400000) + 1;
-    return Array.from({ length: dayCount }, (_, index) => addDaysISO(visibleStart, index));
-  }, [clientToday]);
-  const medicationTrackerSubstances = useMemo<MedicationTrackerSubstance[]>(() => {
-    const visibleDates = new Set(medicationTrackerDates);
-    const grouped = new Map<string, { label: string; entries: MedicationEntry[] }>();
-
-    medicationTrackerInputEntries.forEach((entry) => {
-      const identity = medicationTrackerIdentity(entry);
-      if (!identity) return;
-      const current = grouped.get(identity.key) ?? { label: identity.label, entries: [] };
-      current.entries.push(entry);
-      grouped.set(identity.key, current);
-    });
-
-    return Array.from(grouped.entries())
-      .map(([key, group]) => {
-        const visibleEntries = group.entries.filter((entry) => visibleDates.has(medicationLocalDate(entry)));
-        const numericEntries = visibleEntries.filter((entry) => typeof entry.amount === "number" && Number.isFinite(entry.amount));
-        const units = new Set(numericEntries.map((entry) => (entry.unit ?? "").trim().toLocaleLowerCase()));
-        const canAggregateAmounts = visibleEntries.length > 0 && numericEntries.length === visibleEntries.length && units.size === 1;
-        const rawDays = new Map<string, Omit<MedicationTrackerDay, "intensity">>();
-
-        visibleEntries.forEach((entry) => {
-          const date = medicationLocalDate(entry);
-          const existing = rawDays.get(date) ?? {
-            date,
-            count: 0,
-            amount: canAggregateAmounts ? 0 : null,
-            unit: canAggregateAmounts ? entry.unit ?? null : null,
-          };
-          existing.count += 1;
-          if (existing.amount !== null && typeof entry.amount === "number") existing.amount += entry.amount;
-          rawDays.set(date, existing);
-        });
-
-        const values = Array.from(rawDays.values()).map((day) => day.amount ?? day.count).sort((a, b) => a - b);
-        const min = values[0] ?? 0;
-        const max = values[values.length - 1] ?? 0;
-        const nearUniform = max <= min || max - min <= Math.max(0.001, max * 0.05);
-        const days = new Map<string, MedicationTrackerDay>();
-        rawDays.forEach((day, date) => {
-          const value = day.amount ?? day.count;
-          const rank = values.filter((candidate) => candidate <= value).length / Math.max(1, values.length);
-          days.set(date, { ...day, intensity: nearUniform ? 3 : Math.max(1, Math.min(4, Math.ceil(rank * 4))) });
-        });
-
-        const summaryStart = addDaysISO(isValidISODate(clientToday) ? clientToday : todayISO(), -6);
-        const recentEntries = group.entries.filter((entry) => medicationLocalDate(entry) >= summaryStart);
-        const recentActiveDays = new Set(recentEntries.map(medicationLocalDate)).size;
-        const recentAmount = recentEntries.reduce(
-          (sum, entry) => sum + (typeof entry.amount === "number" && Number.isFinite(entry.amount) ? entry.amount : 0),
-          0
-        );
-        const unit = recentEntries.find((entry) => entry.unit)?.unit;
-        const summary = canAggregateAmounts || recentEntries.length
-          ? `7D ${formatMedicationAmount(recentAmount)}${unit ? ` ${unit}` : ""} · ${recentActiveDays}/7 days`
-          : `7D 0 · 0/7 days`;
-        return { key, label: group.label, subtitle: summary.toUpperCase(), color: medicationTrackerColor(key), days };
-      })
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [clientToday, medicationTrackerDates, medicationTrackerInputEntries]);
-  const alcoholTrackerSubstance = useMemo<MedicationTrackerSubstance>(() => {
-    const visibleDates = new Set(medicationTrackerDates);
-    const totals = buildAlcoholTrackerDays(importedAlcoholHistory, alcoholEntriesBySessionDate, visibleDates);
-    const today = isValidISODate(clientToday) ? clientToday : todayISO();
-    const summaryStart = addDaysISO(today, -29);
-    const recent = [...totals.values()].filter((day) => day.date >= summaryStart && day.date <= today);
-    const knownUnits = recent.reduce((sum, day) => sum + (day.knownUnits ?? 0), 0);
-    const unknown = recent.some((day) => day.unknownCount > 0);
-    const days = new Map<string, MedicationTrackerDay>();
-    for (const [date, day] of totals) {
-      days.set(date, {
-        date,
-        count: 0,
-        amount: day.knownUnits,
-        unit: "UK units",
-        intensity: day.intensity,
-        detail: day.detail,
-      });
+  const trackerToday = isValidISODate(clientToday) ? clientToday : todayISO();
+  const trackerRecords = useMemo<TrackerRecord[]>(() => {
+    if (trackerSignal === "alcohol") {
+      return [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map((entry) => ({
+        date, timestamp: entry.startedAt, label: entry.drinkType, quantity: entry.quantity,
+        amount: typeof entry.alcoholUnits === "number" && Number.isFinite(entry.alcoholUnits) && entry.alcoholUnits >= 0 ? entry.alcoholUnits : null,
+      })));
     }
-    return {
-      key: "alcohol",
-      label: "Alcohol",
-      subtitle: `30D ${knownUnits.toFixed(1)} UK units${unknown ? " + unknown" : ""} · ${recent.length} active days`,
-      color: ALCOHOL_HISTORY_COLOUR,
-      days,
-    };
-  }, [alcoholEntriesBySessionDate, clientToday, importedAlcoholHistory, medicationTrackerDates]);
+    const unit = trackerSignal === "creatine" ? "g" : "mg";
+    return sortedMedicationEntries.filter((entry) => medicationTrackerIdentity(entry) === trackerSignal).flatMap((entry) => {
+      const date = medicationLocalDate(entry);
+      if (!isValidISODate(date)) return [];
+      return [{
+        date, timestamp: entry.timestamp, amount: trackerAmount(entry.amount, entry.unit, unit),
+        label: trackerSignal === "caffeine"
+          ? medicationMetadataValue(entry, "drinkLabel") || CAFFEINE_DRINK_DEFAULTS.find(({ id }) => id === medicationMetadataValue(entry, "drinkType"))?.label
+          : undefined,
+      }];
+    });
+  }, [alcoholEntriesBySessionDate, sortedMedicationEntries, trackerSignal]);
+
+  const trackerDays = useMemo((): Map<string, TrackerDay> => {
+    if (trackerSignal !== "alcohol") return trackerDailyRecords(trackerRecords.filter(({ date }) => date <= trackerToday));
+    const dates = new Set([...alcoholEntriesBySessionDate.keys(), ...importedAlcoholHistory.map(({ date }) => date)]);
+    const alcoholDays = buildAlcoholTrackerDays(importedAlcoholHistory, alcoholEntriesBySessionDate, new Set([...dates].filter((date) => date <= trackerToday)));
+    return new Map([...alcoholDays].map(([date, day]) => [date, {
+      amount: day.knownUnits, count: alcoholEntriesBySessionDate.get(date)?.length ?? 0,
+      unknown: day.unknownCount > 0, detail: day.detail,
+    }]));
+  }, [alcoholEntriesBySessionDate, importedAlcoholHistory, trackerRecords, trackerSignal, trackerToday]);
+
+  const trackerCovered = trackerSignal === "alcohol" ? importedAlcoholCovered && alcoholEntriesCovered : medicationTrackerLoad === "ready";
+  const trackerSubstance = useMemo<MedicationTrackerSubstance>(() => {
+    const unit = trackerSignal === "alcohol" ? "UK units" : trackerSignal === "creatine" ? "g" : "mg";
+    const scale = trackerSignal === "caffeine" || trackerSignal === "alcohol" ? trackerScale(trackerDays) : null;
+    const maximum = scale?.at(-1) ?? 0;
+    const values = scale ? [] : [...trackerDays.values()].map((day) => day.amount ?? day.count).sort((a, b) => a - b);
+    const nearUniform = (values.at(-1) ?? 0) - (values[0] ?? 0) <= Math.max(0.001, (values.at(-1) ?? 0) * 0.05);
+    const days = new Map<string, MedicationTrackerDay>();
+    for (const [date, day] of trackerDays) {
+      const intensity = scale ? trackerIntensity(day.amount, maximum)
+        : nearUniform ? 3 : Math.ceil(values.filter((value) => value <= (day.amount ?? day.count)).length * 4 / values.length);
+      const detail = day.detail ?? (day.unknown
+        ? day.amount === null ? "Amount unavailable" : `${formatMedicationAmount(day.amount)} ${unit} + unknown`
+        : undefined);
+      days.set(date, { date, count: day.count, amount: day.amount, unit, intensity, detail });
+    }
+    return { key: trackerSignal, label: TRACKER_SIGNAL_LABELS[trackerSignal], color: medicationTrackerColor(trackerSignal), days,
+      legend: scale ? { values: scale, unit } : undefined, covered: trackerCovered, firstTrackedDate: [...days.keys()].sort()[0] };
+  }, [trackerCovered, trackerDays, trackerSignal]);
+
+  const trackerDates = useMemo(() => {
+    const oldest = [...trackerDays.keys()].sort()[0];
+    const visibleStart = addDaysISO(trackerToday, -364);
+    const start = startOfLoggerWeek(oldest && oldest < visibleStart ? oldest : visibleStart);
+    const dayCount = Math.round((Date.parse(trackerToday) - Date.parse(start)) / 86400000) + 1;
+    return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
+  }, [trackerDays, trackerToday]);
+  const trackerMobileDates = useMemo(() => {
+    const start = addDaysISO(startOfLoggerWeek(trackerToday), -15 * 7);
+    const dayCount = Math.round((Date.parse(trackerToday) - Date.parse(start)) / 86400000) + 1;
+    return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
+  }, [trackerToday]);
+  const trackerAlcoholSessions = useMemo(() => groupAlcoholSessions(alcoholEntries).map((session) => {
+    const start = session[0].startedAt;
+    const end = session.every((entry) => entry.endedAt)
+      ? session.map((entry) => entry.endedAt!).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null
+      : null;
+    return { date: localDateISO(new Date(start)), start, end };
+  }), [alcoholEntries]);
+  const trackerReconstructedDates = useMemo(() => new Set(importedAlcoholHistory.map(({ date }) => date)), [importedAlcoholHistory]);
+  const trackerPending = trackerSignal === "alcohol" ? alcoholLoading : medicationTrackerLoad === "loading";
+  const trackerShowingData = trackerSignal === "alcohol" ? showAlcoholTotals : !trackerPending || trackerDays.size > 0;
   const bacWindowModel = useMemo(() => {
     const nowMs = bacClockMs || clientNowMs;
     return {
@@ -11009,42 +10844,27 @@ reasons: attentionReasons(task),
                 </div>
               </div>
             ) : (
-              <div className="mt-6 min-w-0 max-w-full space-y-5 sm:space-y-6">
-                {medicationTrackerSubstances.length ? (
-                  <div className="min-w-0 max-w-full space-y-4 sm:space-y-5">
-                    {medicationTrackerSubstances.map((substance) => (
-                      <React.Fragment key={substance.key}>
-                        <div className="block min-w-0 max-w-full sm:hidden">
-                          <MedsTrackerGrid substance={substance} dates={medicationTrackerMobileDates} mobile />
-                        </div>
-                        <div className="hidden sm:block">
-                          <MedsTrackerGrid substance={substance} dates={medicationTrackerDates} />
-                        </div>
-                      </React.Fragment>
-                    ))}
+              <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
+                <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
+                  setTrackerSignal(signal);
+                  localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
+                }} />
+                {trackerPending ? <p role="status" className="text-xs text-slate-500">
+                  {trackerSignal === "alcohol" ? "Loading alcohol activity…" : "Loading signal activity…"}
+                </p> : null}
+                {trackerShowingData ? (
+                  <div key={trackerSignal} className="min-w-0 space-y-4" aria-busy={trackerPending}>
+                    <div className="block min-w-0 max-w-full sm:hidden">
+                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerMobileDates} mobile />
+                    </div>
+                    <div className="hidden sm:block">
+                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerDates} />
+                    </div>
+                    <SignalsTrackerAnalytics signal={trackerSignal} colour={trackerSubstance.color} today={trackerToday}
+                      days={trackerDays} records={trackerRecords} covered={trackerCovered}
+                      alcoholSessions={trackerAlcoholSessions} reconstructedDates={trackerReconstructedDates} />
                   </div>
-                ) : (
-                  <div className="border-y border-dashed border-slate-200 py-6 text-sm text-slate-400">
-                    No medication or caffeine intake logged yet.
-                  </div>
-                )}
-                <div aria-busy={alcoholLoading}>
-                  {alcoholLoading ? <p role="status" className="mb-2 text-xs text-slate-500">Loading alcohol activity…</p> : null}
-                  {showAlcoholTotals ? (
-                    <>
-                      <div className="block min-w-0 max-w-full sm:hidden">
-                        <MedsTrackerGrid substance={alcoholTrackerSubstance} dates={medicationTrackerMobileDates} mobile />
-                      </div>
-                      <div className="hidden sm:block">
-                        <MedsTrackerGrid
-                          substance={alcoholTrackerSubstance}
-                          dates={medicationTrackerDates}
-                          renderSelectedDetail={(date) => <AlcoholNightTimeline date={date} entries={alcoholEntriesBySessionDate.get(date) ?? []} />}
-                        />
-                      </div>
-                    </>
-                  ) : null}
-                </div>
+                ) : null}
               </div>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { readSignalsPages } from "./readSignalsPages";
 import {
   isValidAlcoholEntryUuid,
   normalizeAlcoholEntry,
@@ -42,7 +43,8 @@ export async function loadAlcoholEntries(syncCode: string) {
     return { ok: false, entries: [] as AlcoholEntry[] };
   }
 
-  const { data, error } = await supabase
+  const client = supabase;
+  const { data, error } = await readSignalsPages((from, to) => client
     .from("signal_entries")
     .select(
       [
@@ -60,7 +62,9 @@ export async function loadAlcoholEntries(syncCode: string) {
     )
     .eq("sync_code", syncCode)
     .eq("signal_type", "alcohol")
-    .order("started_at", { ascending: false });
+    .order("started_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, to));
 
   if (error) {
     console.warn("Failed to load alcohol entries from Supabase:", error);

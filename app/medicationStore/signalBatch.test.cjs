@@ -25,6 +25,7 @@ function loadModule(name, dependencies = {}) {
   return exports;
 }
 const types = loadModule("medicationTypes.ts");
+const signalsPages = loadModule("../signalEntryStore/readSignalsPages.ts");
 const batchApi = loadModule("signalBatch.ts", { "./medicationTypes": types });
 const timestamp = "2026-11-19T13:20:00.123Z";
 const create = (selected, grams = 5, coffee = null) => batchApi.createSignalBatch(timestamp, selected, grams, coffee);
@@ -49,13 +50,15 @@ function transport() {
         let scope;
         return { eq(column, value) {
           assert.equal(column, "sync_code"); scope = value;
-          return { async order() { return { data: [...rows.values()].filter((row) => row.sync_code === scope), error: null }; } };
+          return { order() { return this; }, async range(from, to) {
+            return { data: [...rows.values()].filter((row) => row.sync_code === scope).slice(from, to + 1), error: null };
+          } };
         } };
       },
     };
   } };
   const store = loadModule("supabaseMedicationStore.ts", {
-    "@/lib/supabase": { supabase }, "./medicationTypes": types,
+    "@/lib/supabase": { supabase }, "./medicationTypes": types, "../signalEntryStore/readSignalsPages": signalsPages,
   });
   return { rows, calls, outcomes, save: (entry) => store.saveMedicationEntry(entry, "TEST-SCOPE"), load: () => store.loadMedicationEntries("TEST-SCOPE") };
 }

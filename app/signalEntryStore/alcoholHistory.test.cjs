@@ -48,7 +48,4 @@ test("Tracker gives imported days precedence and preserves date-only and unknown
   assert.equal(days.get(second).detail, "10.0 UK units · Session date uncertain");
   assert.equal(days.get(third).knownUnits, 3);
   assert.equal(days.get(fourth).detail, "Units unknown");
-  assert.equal(days.get(fourth).intensity, 1);
-  assert.equal(days.get(second).intensity, 4);
-  assert(days.get(third).intensity <= days.get(first).intensity);
 });
