@@ -5337,6 +5337,7 @@ export default function MinimalTaskTracker() {
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [medicationEntries, setMedicationEntries] = useState<MedicationEntry[]>([]);
   const [alcoholEntries, setAlcoholEntries] = useState<AlcoholEntry[]>([]);
+  const [alcoholEntriesLoading, setAlcoholEntriesLoading] = useState(!isDemoMode);
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
   const [tasksLoaded, setTasksLoaded] = useState(false);
@@ -5761,7 +5762,9 @@ useEffect(() => {
     setFeelingTime(timeInputFromTimestamp(new Date().toISOString()));
     const params = new URLSearchParams(window.location.search);
     const requestedTab = storedTabToMode(params.get("tab"));
-    if (requestedTab === "meds" && params.get("signalsView") === "history") setMedsView("history");
+    const storedSignalsView = localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`);
+    const signalsView = requestedTab === "meds" && params.get("signalsView") === "history" ? "history" : storedSignalsView;
+    if (signalsView === "history" || signalsView === "tracker") setMedsView(signalsView);
     const googleCalendarStatus = params.get("googleCalendar");
     setMode(params.has("tab") ? requestedTab : storedTabToMode(localStorage.getItem(ACTIVE_TAB_STORAGE_KEY)));
     if (googleCalendarStatus === "connected") {
@@ -5849,14 +5852,16 @@ useEffect(() => {
     })();
 
     void (async () => {
-      const remoteAlcoholEntries = await loadAlcoholEntries(SYNC_CODE);
-
-      if (remoteAlcoholEntries.ok) {
-        setAlcoholEntries(remoteAlcoholEntries.entries);
-        return;
+      try {
+        const remoteAlcoholEntries = await loadAlcoholEntries(SYNC_CODE);
+        if (remoteAlcoholEntries.ok) {
+          setAlcoholEntries(remoteAlcoholEntries.entries);
+        } else {
+          console.warn("Supabase alcohol entry load failed. Preserving current Alcohol state.");
+        }
+      } finally {
+        setAlcoholEntriesLoading(false);
       }
-
-      console.warn("Supabase alcohol entry load failed. Preserving current Alcohol state.");
     })();
   });
 }, []);
@@ -6424,22 +6429,48 @@ useEffect(() => {
     .slice(0, 3);
   const [importedAlcoholHistory, setImportedAlcoholHistory] = useState<AlcoholHistoryTotal[]>([]);
   const [alcoholHistoryUnpaired, setAlcoholHistoryUnpaired] = useState(false);
+  const [alcoholHistoryLoading, setAlcoholHistoryLoading] = useState(!isDemoMode);
+  const alcoholLoading = alcoholHistoryLoading || alcoholEntriesLoading;
+  const showAlcoholTotals = !alcoholLoading || importedAlcoholHistory.length > 0;
+  const historyIncludesAlcohol = visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol";
   const [alcoholHistoryRefresh, setAlcoholHistoryRefresh] = useState(0);
+  useEffect(() => {
+    if (hasMounted && mode === "meds") localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`, medsView);
+  }, [hasMounted, medsView, mode]);
   useEffect(() => {
     if ((medsView !== "history" && medsView !== "tracker") || mode !== "meds" || isDemoMode) return;
     const controller = new AbortController();
-    void (async () => {
+    let loading = false;
+    const load = async () => {
+      if (loading) return;
+      loading = true;
+      setAlcoholHistoryLoading(true);
       try {
-        const response = await fetch("/api/signals/alcohol-history", { signal: controller.signal, cache: "no-store" });
+        const response = await fetch("/api/signals/alcohol-history", {
+          signal: controller.signal, cache: "no-store", credentials: "same-origin",
+        });
         const totals = response.ok ? (await response.json()).totals as AlcoholHistoryTotal[] : [];
         if (controller.signal.aborted) return;
         setAlcoholHistoryUnpaired(response.status === 401);
         setImportedAlcoholHistory(totals);
       } catch {
         if (!controller.signal.aborted) setImportedAlcoholHistory([]);
+      } finally {
+        loading = false;
+        if (!controller.signal.aborted) setAlcoholHistoryLoading(false);
       }
-    })();
-    return () => controller.abort();
+    };
+    const revalidate = () => { if (document.visibilityState === "visible") void load(); };
+    void load();
+    document.addEventListener("visibilitychange", revalidate);
+    window.addEventListener("pageshow", revalidate);
+    window.addEventListener("online", revalidate);
+    return () => {
+      controller.abort();
+      document.removeEventListener("visibilitychange", revalidate);
+      window.removeEventListener("pageshow", revalidate);
+      window.removeEventListener("online", revalidate);
+    };
   }, [alcoholHistoryRefresh, medsView, mode]);
 
   const alcoholEntriesBySessionDate = useMemo(() => {
@@ -10855,7 +10886,10 @@ reasons: attentionReasons(task),
                   </div>
                 </div>
 
-                {alcoholHistoryUnpaired && (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol") ? (
+                {historyIncludesAlcohol && alcoholLoading ? (
+                  <p role="status" className="text-xs text-slate-500">Loading alcohol history…</p>
+                ) : null}
+                {alcoholHistoryUnpaired && historyIncludesAlcohol ? (
                   <AlcoholHistoryPairing onPaired={() => setAlcoholHistoryRefresh((value) => value + 1)} />
                 ) : null}
                 <div className="space-y-5">
@@ -10869,7 +10903,7 @@ reasons: attentionReasons(task),
                             {formatMedicationDate(`${date}T12:00:00`)}
                           </div>
                         </div>
-                        {alcoholTotal ? (
+                        {showAlcoholTotals && alcoholTotal ? (
                           <div className="mt-2 flex items-center gap-2 px-1 py-1 text-sm">
                             <span
                               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
@@ -10884,7 +10918,7 @@ reasons: attentionReasons(task),
                             </span>
                           </div>
                         ) : null}
-                        {alcoholTotal?.uncertaintyFlags?.length ? (
+                        {showAlcoholTotals && alcoholTotal?.uncertaintyFlags?.length ? (
                           <p className="px-1 text-xs text-slate-500">
                             {alcoholTotal.uncertaintyFlags.map((flag) => ALCOHOL_HISTORY_UNCERTAINTIES[flag] ?? flag).join(" · ")}
                           </p>
@@ -10967,7 +11001,7 @@ reasons: attentionReasons(task),
                       </div>
                       );
                     })
-                  ) : (
+                  ) : historyIncludesAlcohol && alcoholLoading ? null : (
                     <div className="border-y border-dashed border-slate-200 px-1 py-5 text-sm text-slate-400">
                       No Signals history for this filter.
                     </div>
@@ -10994,15 +11028,22 @@ reasons: attentionReasons(task),
                     No medication or caffeine intake logged yet.
                   </div>
                 )}
-                <div className="block min-w-0 max-w-full sm:hidden">
-                  <MedsTrackerGrid substance={alcoholTrackerSubstance} dates={medicationTrackerMobileDates} mobile />
-                </div>
-                <div className="hidden sm:block">
-                  <MedsTrackerGrid
-                    substance={alcoholTrackerSubstance}
-                    dates={medicationTrackerDates}
-                    renderSelectedDetail={(date) => <AlcoholNightTimeline date={date} entries={alcoholEntriesBySessionDate.get(date) ?? []} />}
-                  />
+                <div aria-busy={alcoholLoading}>
+                  {alcoholLoading ? <p role="status" className="mb-2 text-xs text-slate-500">Loading alcohol activity…</p> : null}
+                  {showAlcoholTotals ? (
+                    <>
+                      <div className="block min-w-0 max-w-full sm:hidden">
+                        <MedsTrackerGrid substance={alcoholTrackerSubstance} dates={medicationTrackerMobileDates} mobile />
+                      </div>
+                      <div className="hidden sm:block">
+                        <MedsTrackerGrid
+                          substance={alcoholTrackerSubstance}
+                          dates={medicationTrackerDates}
+                          renderSelectedDetail={(date) => <AlcoholNightTimeline date={date} entries={alcoholEntriesBySessionDate.get(date) ?? []} />}
+                        />
+                      </div>
+                    </>
+                  ) : null}
                 </div>
               </div>
             )}
