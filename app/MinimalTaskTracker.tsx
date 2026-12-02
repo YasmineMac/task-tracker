@@ -30,7 +30,6 @@ import {
   Clock,
   Clock3,
   CalendarDays,
-  CalendarClock,
   ChartNoAxesColumnIncreasing,
   SlidersHorizontal,
   Settings,
@@ -4209,16 +4208,12 @@ function daysBetweenISODates(startISO: string, endISO: string) {
   return Math.max(0, Math.floor((end - start) / DAY_MS));
 }
 
-function attentionReasons(task: Task) {
- return [task.due ? "Deadline pressure" : task.deadlineMode === "vision" ? "Relative deadline" : null, task.priority === "high" ? "High priority" : null, task.durationHrs && task.durationHrs > 0 ? "Estimated duration" : null].filter(Boolean).slice(0,2) as string[];
-}
-
-function urgencyColour(score: number) {
-  if (score >= 85) return "bg-rose-500";
-  if (score >= 70) return "bg-orange-400";
-  if (score >= 55) return "bg-amber-300";
-  if (score >= 35) return "bg-lime-300";
-  return "bg-emerald-100";
+function dashboardScoreColour(score: number) {
+  if (score >= 85) return "text-rose-700";
+  if (score >= 70) return "text-orange-700";
+  if (score >= 55) return "text-amber-700";
+  if (score >= 35) return "text-lime-800";
+  return "text-emerald-800";
 }
 
 function visualAttentionLevel(score: number) {
@@ -5362,7 +5357,11 @@ export default function MinimalTaskTracker() {
 
   const [attentionCategoryMenuOpen, setAttentionCategoryMenuOpen] = useState(false);
   const [attentionCategoryExcludedIds, setAttentionCategoryExcludedIds] = useState<string[]>([]);
-  const [expandedDashboardCategoryIds, setExpandedDashboardCategoryIds] = useState<string[]>([]);
+  const [dashboardView, setDashboardView] = useState<"attention" | "categories">("attention");
+  const [dashboardCategoryId, setDashboardCategoryId] = useState<string | null>(null);
+  useEffect(() => {
+    if (localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:dashboard-view`) === "categories") setDashboardView("categories");
+  }, []);
 
 const [weights, setWeights] = useState(() => {
   if (typeof window === "undefined") {
@@ -5508,8 +5507,6 @@ async function unsubscribeFromPushNotifications() {
   const [query, setQuery] = useState("");
   const [courseFilter, setCourseFilter] = useState<string>("all");
   const [dashboardTaskFilter, setDashboardTaskFilter] = useState<DashboardTaskFilter | null>(null);
-  const [dashboardCompletionSaving, setDashboardCompletionSaving] = useState<string | null>(null);
-  const [dashboardCompletionError, setDashboardCompletionError] = useState<string | null>(null);
   const [dashboardSettingsOpen, setDashboardSettingsOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>(fallbackCategories);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
@@ -7077,70 +7074,62 @@ useEffect(() => {
     setMedsModalMode(null);
   }
 
-  const byCourse = useMemo(() => {
-    const map: Record<string, Task[]> = Object.fromEntries(activeCategories.map((c) => [c.id, []]));
-    for (const t of filtered.filter((task) => task.status !== "completed")) {
-      const key = t.courseId || firstCategoryId;
-      if (!map[key]) map[key] = [];
-      map[key].push(t);
+  const dashboardRankedTasks = useMemo(() => activeTasks
+    .filter((task) => task.status !== "completed" && task.status !== "frozen")
+    .map((task) => ({ task, total: urgencyScore(task, weights) }))
+    .sort((a, b) => b.total - a.total ||
+      (a.task.due || "9999-12-31").localeCompare(b.task.due || "9999-12-31") ||
+      priorityRank(a.task.priority) - priorityRank(b.task.priority) ||
+      (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0)), [activeTasks, weights]);
+
+  const dashboardAttentionTasks = useMemo(() => {
+    const visible = new Set(filtered.map(({ id }) => id));
+    return dashboardRankedTasks.filter(({ task }) => visible.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
+  }, [dashboardRankedTasks, filtered, attentionIncludedCategoryIdSet]);
+
+  const dashboardCategories = useMemo(() => {
+    const byId = new Map(activeCategories.map((category) => [category.id, {
+      category, rows: [] as typeof dashboardRankedTasks, total: 0,
+    }]));
+    for (const row of dashboardRankedTasks) {
+      const group = byId.get(row.task.courseId || firstCategoryId);
+      if (!group) continue;
+      group.rows.push(row);
+      group.total += row.total;
     }
+    return [...byId.values()].sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || b.total - a.total);
+  }, [activeCategories, dashboardRankedTasks, firstCategoryId]);
 
-    for (const key of Object.keys(map)) {
-      map[key].sort((a, b) => {
-        const aDays = a.due ? daysLeftFromISO(a.due) : null;
-        const bDays = b.due ? daysLeftFromISO(b.due) : null;
+  function renderDashboardRows(rows: typeof dashboardRankedTasks) {
+    if (!rows.length) return <p className="py-5 text-sm text-slate-500">No tasks to show.</p>;
+    const colours = visualAttentionScores(rows.map(({ total }) => total));
+    return (
+      <ol className="divide-y divide-slate-200/70">
+        {rows.map(({ task, total }, index) => {
+          const category = activeCategories.find(({ id }) => id === (task.courseId || firstCategoryId));
+          const Icon = category ? CATEGORY_EMOJI_ICON_MAP[categoryHeaderEmoji(category)] ?? Shapes : Shapes;
+          return (
+            <li key={task.id}>
+              <button type="button" onClick={() => openEdit(task)}
+                className="grid min-h-14 w-full grid-cols-[2ch_1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-1 py-2 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3">
+                <span className="text-right text-xs tabular-nums text-slate-500">{index + 1}</span>
+                <span className={`grid h-7 w-7 place-items-center rounded-full ${categoryHeaderColourClass(category?.colour)} ${category?.colour === "navy" ? "text-white" : "text-slate-950"}`}>
+                  <Icon className="h-3.5 w-3.5" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block break-words text-sm font-semibold text-slate-950">{task.title}</span>
+                  <span className="block break-words text-xs text-slate-600">{category ? categoryHeaderName(category) : courseLabel(task.courseId)}</span>
+                </span>
+                <span className={`text-base font-semibold tabular-nums ${dashboardScoreColour(colours[index].visualAttentionScore)}`} aria-label={`Attention score ${Math.round(total)}`}>{Math.round(total)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
 
-        const aBucket = aDays === null ? 3 : aDays < 0 ? 0 : aDays <= 2 ? 1 : 2;
-        const bBucket = bDays === null ? 3 : bDays < 0 ? 0 : bDays <= 2 ? 1 : 2;
-
-        if (aBucket !== bBucket) return aBucket - bBucket;
-
-        const ad = a.due || "9999-12-31";
-        const bd = b.due || "9999-12-31";
-        if (ad !== bd) return ad.localeCompare(bd);
-
-        const pr = priorityRank(a.priority) - priorityRank(b.priority);
-        if (pr !== 0) return pr;
-
-        return (b.createdAt ?? 0) - (a.createdAt ?? 0);
-      });
-    }
-
-    return map;
-  }, [activeCategories, filtered, firstCategoryId]);
-
-  const scoredTasks = useMemo(() => {
-    if (attentionIncludedCategoryIds.length === 0) return [];
-
-    const scored = filtered
-      .filter((task) => task.status !== "frozen")
-      .filter((task) => attentionIncludedCategoryIdSet.has(task.courseId))
-      .map((task) => {
-const score = urgencyScore(task, weights);
-        return {
-          task,
-total: score,
-reasons: attentionReasons(task),
-        };
-      });
-
-    scored.sort((a, b) => {
-      if (b.total !== a.total) return b.total - a.total;
-      const ad = a.task.due || "9999-12-31";
-      const bd = b.task.due || "9999-12-31";
-      if (ad !== bd) return ad.localeCompare(bd);
-      const pr = priorityRank(a.task.priority) - priorityRank(b.task.priority);
-      if (pr !== 0) return pr;
-      return (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0);
-    });
-
-    const visualScores = visualAttentionScores(scored.map((item) => item.total));
-    return scored.map((item, index) => ({
-      ...item,
-      ...visualScores[index],
-    }));
-  }, [attentionIncludedCategoryIdSet, attentionIncludedCategoryIds.length, filtered, weights]);
-
+  const selectedDashboardCategory = dashboardCategories.find(({ category }) => category.id === dashboardCategoryId);
 
   const plannerAnchor = isValidISODate(plannerAnchorDate)
     ? plannerAnchorDate
@@ -9697,30 +9686,6 @@ reasons: attentionReasons(task),
   }
 
   const pageTitle = modeLabel(mode);
-  function openDashboardTasks(filter: DashboardTaskFilter | null = null, category = "all") {
-    setDashboardTaskFilter(filter);
-    setCourseFilter(category);
-    setQuery("");
-    setStatusFilters([]);
-    setPriorityFilters([]);
-    setDifficultyFilters([]);
-    setTimeLeftFilter(null);
-    setMode("list");
-  }
-
-  async function completeDashboardTask(task: Task) {
-    if (dashboardCompletionSaving || taskSubmitLock.current) return;
-    setDashboardCompletionSaving(task.id);
-    setDashboardCompletionError(null);
-    const next = applyTaskStatus(task, "completed");
-    try {
-      if (!(await confirmTaskSave(next))) {
-        setDashboardCompletionError("Could not complete task. Please try again.");
-        return;
-      }
-      setTasks(prev => prev.map(item => item.id === next.id ? next : item));
-    } finally { setDashboardCompletionSaving(null); }
-  }
   const pageSubtitle = modeSubtitle(mode);
   const plannerMobileHours = Array.from(
     { length: PLANNER_MOBILE_END_HOUR - PLANNER_MOBILE_START_HOUR + 1 },
@@ -10409,12 +10374,12 @@ reasons: attentionReasons(task),
       <main className={`min-h-screen pb-24 transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#f4f5f9]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <div className={`mx-auto max-w-[1440px] px-4 pb-5 ${mode === "meds" && medsView === "today" ? "pt-[calc(env(safe-area-inset-top)+0.5rem)]" : "pt-[calc(env(safe-area-inset-top)+1rem)]"} sm:px-6 sm:py-5 lg:px-8`}>
           {mode === "meds" ? null : (
-          <div className="border-b border-slate-200/70 pb-4">
+          <div className={mode === "board" ? "" : "border-b border-slate-200/70 pb-4"}>
             <div className={mode === "board" ? "flex flex-wrap items-center justify-between gap-3" : "space-y-1"}>
               <div className={`text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400 ${mode === "board" ? "hidden" : ""}`}>
                 {isDemoMode ? "Task Tracker Playground" : "Yasmine's Tracker"}
               </div>
-              <h1 className="text-xl font-semibold tracking-tight text-slate-950">{pageTitle}</h1>
+              <h1 className={`font-semibold tracking-tight text-slate-950 ${mode === "board" ? "text-2xl" : "text-xl"}`}>{pageTitle}</h1>
               <p className={`max-w-xl text-sm text-slate-500 ${mode === "board" || mode === "logger" ? "hidden" : mode === "planner" ? "hidden md:block" : ""}`}>{pageSubtitle}</p>
 {mode === "board" ? <div className="flex items-center gap-2"><button type="button" onClick={()=>setDashboardSettingsOpen(true)} title="Settings" aria-label="Settings" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><Settings className="h-4 w-4" /></button><button type="button" onClick={()=>setNewOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white"><Plus className="h-3.5 w-3.5" />New task</button></div> : null}
             </div>
@@ -12715,183 +12680,94 @@ reasons: attentionReasons(task),
             </div>
           </div>
         ) : (
-          <div className="mt-5 grid min-w-0 gap-7">
-            <div className="grid grid-cols-3 gap-2 sm:gap-4">
-              {([{id:"correspondence",label:"Correspondence"},{id:"due7",label:"Due in 7 days"},{id:"due30",label:"Due in 30 days"}] as const).map(metric => <button type="button" key={metric.id} onClick={()=>openDashboardTasks(metric.id)} className="min-w-0 rounded-lg border border-slate-200/70 bg-white p-3 text-left transition-colors hover:bg-slate-50 sm:p-4">
-<div className="flex min-h-8 flex-wrap items-center gap-1.5 whitespace-normal text-xs font-medium leading-4 text-slate-500 sm:min-h-0">{metric.id === "correspondence" ? <Mail className="h-3.5 w-3.5 shrink-0" /> : metric.id === "due7" ? <CalendarClock className="h-3.5 w-3.5 shrink-0" /> : <CalendarDays className="h-3.5 w-3.5 shrink-0" />}{metric.label}</div>
-                <div className="mt-2 text-2xl font-semibold tabular-nums text-slate-950">{activeTasks.filter(task=>matchesDashboardTaskFilter(task,metric.id,clientToday||todayISO())).length}</div>
-              </button>)}
+          <div className="mt-3 min-w-0">
+            <div className="grid max-w-sm grid-cols-2 rounded-full bg-slate-200/80 p-1" role="group" aria-label="Dashboard view">
+              {(["attention", "categories"] as const).map((view) => (
+                <button key={view} type="button" aria-pressed={dashboardView === view}
+                  onClick={() => {
+                    setDashboardView(view);
+                    setDashboardCategoryId(null);
+                    localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:dashboard-view`, view);
+                  }}
+                  className={`min-h-9 rounded-full px-3 text-sm font-medium capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500 ${dashboardView === view ? "bg-slate-900 text-white" : "text-slate-700"}`}>
+                  {view}
+                </button>
+              ))}
             </div>
-            <section>
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
-<h2 className="text-sm font-semibold text-slate-900">Attention</h2>
-                <div className="flex items-start gap-4">
+
+            {dashboardView === "attention" ? (
+              <section className="mt-3 max-w-3xl" aria-label="Ranked attention list">
+                <div className="flex items-center justify-between border-b border-slate-200/70 pb-1">
+                  <span className="text-xs font-medium text-slate-600">Priority order</span>
                   <AttentionWeightsPopover weights={weights} onChange={setWeights} />
-                  <button type="button" onClick={()=>openDashboardTasks()} className="text-xs text-slate-500 hover:text-slate-900">View all</button>
                 </div>
-              </div>
-              {dashboardCompletionError ? <p role="alert" className="py-2 text-xs text-rose-600">{dashboardCompletionError}</p> : null}
-              <div className="grid overflow-hidden rounded-[18px] border border-slate-200/70 bg-white lg:grid-cols-3">{scoredTasks.map(({task,total,visualAttentionScore},index)=><button type="button" key={task.id} onClick={()=>openEdit(task)} className="min-w-0 border-b border-slate-100 p-3 text-left transition-colors hover:bg-slate-50/70 lg:border-r">
-                <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 gap-2"><span className="pt-0.5 text-xs tabular-nums text-slate-300">{index+1}</span><span className="min-w-0"><span className="block break-words text-sm font-medium text-slate-900">{task.title}</span><span className="mt-1 block text-[11px] text-slate-500">{renderCategoryIdentity(task.courseId)}</span></span></div><span className="shrink-0 text-xs font-semibold tabular-nums text-slate-700">{Math.round(total)}</span></div>
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100"><div className={`h-2 rounded-full transition-all duration-500 ${urgencyColour(visualAttentionScore)}`} style={{width:`${visualAttentionScore}%`}} /></div>
-              </button>)}</div>
-              {!scoredTasks.length ? <p className="py-5 text-sm text-slate-400">No tasks to show.</p> : null}
-            </section>
-            {/* Category columns */}
-            <div className="order-2 grid gap-4 lg:grid-cols-3">
-              {activeCategories.map((c) => {
-                const categoryTasks = byCourse[c.id] ?? [];
-                const isExpanded = expandedDashboardCategoryIds.includes(c.id);
-                const visibleTasks = isExpanded ? categoryTasks : categoryTasks.slice(0, 4);
-
-                return (
-                <div key={c.id} className="self-start rounded-[18px] border border-slate-200/70 bg-white">
-                  <div className="border-b border-slate-100/80 px-4 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 text-sm font-semibold tracking-tight text-slate-900">
-                        <CategoryIdentity category={c} />
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEditCategory(c)}
-                          className="rounded-full border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
-                        >
-                          Edit
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 px-4 py-4">
-                    {categoryTasks.length ? (
-                      visibleTasks.map((t) => {
-                        const deadlineLabel = compactDeadlineLabel(t);
-                        const activityLabel = activityTypeLabel(t.activityType);
-
-                        return (
-                          <div
-                            key={t.id}
-                            onClick={() => openEdit(t)}
-                            className={`cursor-pointer rounded-2xl border border-slate-200/60 bg-white px-3 py-2.5 transition-colors hover:bg-slate-50/70 ${frozenTaskClass(t)}`}
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") openEdit(t);
-                            }}
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className={`break-words text-sm font-medium ${frozenTitleClass(t)}`}>{t.title}</div>
-                                <TaskProgress estimate={t.durationHrs} logged={loggedHoursByTask[t.id] ?? 0} />
-                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                  {deadlineLabel ? (
-                                    <TaskMetaPill className={`${deadlinePillTone(t)} bg-opacity-60`}>
-                                      <Clock className="h-3 w-3" aria-hidden="true" />
-                                      {deadlineLabel}
-                                    </TaskMetaPill>
-                                  ) : null}
-                                  {t.activityType && activityLabel ? (
-                                    <TaskMetaPill className={`${activityPillTone(t.activityType)} bg-opacity-60`}>
-                                      <ActivityTypeIcon activityType={t.activityType} />
-                                      {activityLabel}
-                                    </TaskMetaPill>
-                                  ) : null}
-                                </div>
-                              </div>
-
-                              <button
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void completeDashboardTask(t);
-                                }}
-                                aria-label="Mark completed"
-                              >
-                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <div
-                        className="cursor-pointer rounded-2xl border border-dashed border-slate-200 p-3 text-sm text-slate-400 hover:bg-slate-50"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => openNewTaskForCourse(c.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") openNewTaskForCourse(c.id);
-                        }}
-                      >
-                        Empty
-                      </div>
-                    )}
-                    {categoryTasks.length > 4 ? (
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => setExpandedDashboardCategoryIds(ids =>
-                          ids.includes(c.id) ? ids.filter(id => id !== c.id) : [...ids, c.id]
-                        )}
-                        className="inline-flex items-center gap-1 py-1 text-xs text-slate-400 hover:text-slate-700"
-                      >
-                        {isExpanded ? "Show less" : `Show all (${categoryTasks.length})`}
-                        <ChevronRight className={`h-3 w-3 transition-transform ${isExpanded ? "-rotate-90" : "rotate-90"}`} aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </div>
+                {renderDashboardRows(dashboardAttentionTasks)}
+              </section>
+            ) : selectedDashboardCategory ? (
+              <section className="mt-4 max-w-3xl" aria-label="Ranked category tasks">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2">
+                  <button type="button" onClick={() => setDashboardCategoryId(null)}
+                    className="flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-800">
+                    <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden />
+                    <span className="break-words">{categoryHeaderName(selectedDashboardCategory.category)}</span>
+                  </button>
+                  <button type="button" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-slate-100"
+                    aria-label="New task in this category" onClick={() => openNewTaskForCourse(selectedDashboardCategory.category.id)}>
+                    <Plus className="h-4 w-4" aria-hidden />
+                  </button>
                 </div>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={openAddCategory}
-                className="min-h-[150px] rounded-[20px] border border-dashed border-slate-300 bg-white p-4 text-left hover:bg-slate-50"
-              >
-                <div className="text-sm font-semibold text-slate-700">+ Add category</div>
-                <div className="mt-1 text-xs text-slate-400">
-                  Create a new category card
-                </div>
-              </button>
-
-              {archivedCategories.length ? (
-                <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 md:col-span-2 xl:col-span-3 2xl:col-span-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <div className="text-sm font-semibold">Archived categories</div>
-                      <div className="mt-1 text-xs text-slate-400">
-                        Hidden from normal use, still safe for existing tasks
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {archivedCategories.map((category) => (
-                      <div
-                        key={category.id}
-                        className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600"
-                      >
-                        <CategoryIdentity category={category} compact />
-                        <button
-                          type="button"
-                          onClick={() => restoreCategory(category)}
-                          className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-100"
-                        >
-                          Restore
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
+                {renderDashboardRows(selectedDashboardCategory.rows)}
+              </section>
+            ) : (
+              <section className="mt-4 grid auto-rows-fr grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4" aria-label="Active categories">
+                {dashboardCategories.map(({ category, rows, total }) => {
+                  const Icon = CATEGORY_EMOJI_ICON_MAP[categoryHeaderEmoji(category)] ?? Shapes;
+                  return (
+                    <button key={category.id} type="button" onClick={() => setDashboardCategoryId(category.id)}
+                      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-3 rounded-[18px] p-3 text-left hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 sm:min-h-[120px] sm:p-4 ${categoryHeaderColourClass(category.colour)} ${category.colour === "navy" ? "text-white" : "text-slate-950"}`}>
+                      <span className="flex min-w-0 items-start gap-2">
+                        <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
+                        <span className="min-w-0 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-base">{categoryHeaderName(category)}</span>
+                      </span>
+                      <span className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1 text-[11px] font-medium tabular-nums sm:text-xs">
+                        <span>{rows.length} {rows.length === 1 ? "task" : "tasks"}</span>
+                        <span className="inline-flex items-center gap-1" aria-label={`Combined attention score ${Math.round(total)}`}>
+                          <Activity className="h-3.5 w-3.5" aria-hidden />{Math.round(total)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+                {!dashboardCategories.length ? <p className="col-span-2 py-4 text-sm text-slate-500">No active categories.</p> : null}
+              </section>
+            )}
           </div>
         )}
 
-        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}>{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
+        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}>{mode === "board" ? (
+          <details className="mb-3 rounded-xl bg-slate-50 p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-800">Category management</summary>
+            <button type="button" onClick={() => { setDashboardSettingsOpen(false); openAddCategory(); }}
+              className="mt-3 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white">New category</button>
+            <ul className="mt-2 divide-y divide-slate-200">
+              {activeCategories.map((category) => <li key={category.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                <CategoryIdentity category={category} compact wrap />
+                <button type="button" aria-label={`Edit ${categoryHeaderName(category)}`} onClick={() => { setDashboardSettingsOpen(false); openEditCategory(category); }}
+                  className="rounded-lg px-2 py-1 text-xs text-slate-700 hover:bg-slate-200">Edit</button>
+              </li>)}
+            </ul>
+            {archivedCategories.length ? <div className="mt-3">
+              <h3 className="text-xs font-semibold text-slate-700">Archived categories</h3>
+              <ul className="mt-1 divide-y divide-slate-200">
+                {archivedCategories.map((category) => <li key={category.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                  <CategoryIdentity category={category} compact wrap />
+                  <button type="button" aria-label={`Restore ${categoryHeaderName(category)}`} onClick={() => restoreCategory(category)}
+                    className="rounded-lg px-2 py-1 text-xs text-slate-700 hover:bg-slate-200">Restore</button>
+                </li>)}
+              </ul>
+            </div> : null}
+          </details>
+        ) : null}{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
         {mode !== "meds" ? (
         <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
