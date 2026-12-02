@@ -260,7 +260,7 @@ test("six-hour sessions use recorded end, cross midnight and leave missing times
 
 test("median clock times span midnight and the heaviest occasion beats separate sessions on one date", () => {
   const localTime = (time) => new Date("2035-02-01T" + time).valueOf();
-  const local = (start, end, units) => ({ date: "2035-02-01", start: localTime(start), end: localTime(end), units, partial: false, drinks: [] });
+  const local = (start, end, units) => ({ date: "2035-02-01", start: localTime(start), end: localTime(end), units, partial: false, drinks: [{ endedAt: new Date(localTime(end)).toISOString() }] });
   const sessions = [local("23:00", "23:30", 5), local("01:00", "00:30", 5), local("00:00", "00:00", 9)];
   const summary = model.alcoholSessionSummary(sessions);
   assert.equal(summary.start, "00:00");
@@ -319,4 +319,42 @@ test("seasonal preferences compare quantities and UK units independently and gro
   assert.equal(results[0].unitCategory, "Spirits and spirit-based drinks");
   assert.equal(results[0].quantityDrink, "Wine");
   assert.equal(results[0].unitDrink, "Cocktail");
+});
+
+
+test("completed week denominators require seven known days and exclude the current week", () => {
+  const values = new Map(Array.from({ length: 14 }, (_, i) => [
+    `2035-01-${String(i + 1).padStart(2, "0")}`, day(i === 5 ? 7 : i === 12 ? 18 : 0),
+  ]));
+  const stats = model.alcoholConsumptionInsights(values, "2035-01-15");
+  assert.equal(stats.eligibleWeeks, 2);
+  assert.equal(stats.withinGuideline, 1);
+  assert.equal(stats.weekendShare, 100);
+  values.delete("2035-01-02");
+  assert.equal(model.alcoholConsumptionInsights(values, "2035-01-15").eligibleWeeks, 1);
+  assert.equal(model.alcoholConsumptionInsights(values, "2035-01-12").eligibleWeeks, 0);
+});
+
+test("incomplete completed months compare known subtotals without inferring intensity", () => {
+  const dates = new Map([["2035-08-25", day(1)], ["2035-09-10", day(10)], ["2035-10-12", day(15, true)]]);
+  const insight = model.alcoholConsumptionInsights(dates, "2035-11-02");
+  assert.equal(insight.monthly.percent, 50);
+  assert.equal(insight.monthly.partial, true);
+  assert.equal(insight.monthly.intensity, null);
+  assert.equal(insight.eligibleWeeks, 0);
+});
+
+test("occasion metrics use recorded ends and exclude partial totals from heavy-session denominators", () => {
+  const report = model.identifyAlcoholSessions([
+    { startedAt: "2035-02-01T22:00:00Z", endedAt: "2035-02-02T02:00:00Z", alcoholUnits: 8 },
+    { startedAt: "2035-02-02T22:00:00Z", alcoholUnits: null },
+    { startedAt: "2035-02-03T22:00:00Z", alcoholUnits: 4 },
+  ], date => date.toISOString().slice(0, 10));
+  assert.equal(model.observedSessionFinish(report.sessions[1]), null);
+  const values = model.alcoholOccasionInsights(report.sessions);
+  assert.equal(values.count, 2);
+  assert.equal(values.heavy, 1);
+  assert.equal(values.average, 6);
+  assert.equal(values.duration, 240);
+  assert.equal(values.durationCount, 1);
 });

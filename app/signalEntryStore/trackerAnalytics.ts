@@ -252,7 +252,7 @@ export function trackerShotEquivalents(mg: number) {
 export const ALCOHOL_SESSION_GAP_HOURS = 6;
 const DAY_MS = 86_400_000;
 
-export type TimedTrackerDrink = { startedAt: string | null; endedAt?: string | null; alcoholUnits?: number | null };
+export type TimedTrackerDrink = { drinkType?: string; startedAt: string | null; endedAt?: string | null; alcoholUnits?: number | null };
 
 export function identifyAlcoholSessions<T extends TimedTrackerDrink>(records: readonly T[], localDate: (date: Date) => string) {
   const unassigned: T[] = [];
@@ -281,6 +281,10 @@ export function identifyAlcoholSessions<T extends TimedTrackerDrink>(records: re
   return { sessions, unassigned };
 }
 
+export function observedSessionFinish(session: ReturnType<typeof identifyAlcoholSessions>["sessions"][number]) {
+  return session.drinks.some(({ endedAt }) => endedAt && Date.parse(endedAt) === session.end) ? session.end : null;
+}
+
 export function alcoholSessionSummary(sessions: readonly ReturnType<typeof identifyAlcoholSessions>["sessions"][number][]) {
   // Evening and early-morning times occupy the same night on a noon-to-noon clock.
   const typical = (instants: number[]) => {
@@ -294,7 +298,7 @@ export function alcoholSessionSummary(sessions: readonly ReturnType<typeof ident
   };
   return {
     start: typical(sessions.map(({ start }) => start)),
-    finish: typical(sessions.map(({ end }) => end)),
+    finish: typical(sessions.flatMap((session) => observedSessionFinish(session) ?? [])),
     heaviest: sessions.reduce<(typeof sessions)[number] | null>((best, session) =>
       session.units !== null && (best?.units == null || session.units > best.units) ? session : best, null),
   };
@@ -327,7 +331,7 @@ const ALCOHOL_ANALYTICS_NAMES: Readonly<Record<string, string>> = {
   "white wine small glass": "White wine",
 };
 
-export function rankAlcoholDrinks(records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units") {
+export function rankAlcoholDrinks(records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units" | "logs") {
   return rankTrackerDrinks(records.map((record) => {
     const name = record.label?.trim().replace(/[-/]/g, " ").replace(/&/g, " and ").replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
     return { ...record, label: name ? ALCOHOL_ANALYTICS_NAMES[name.toLowerCase()] ?? name : record.label };
@@ -351,6 +355,7 @@ export function alcoholPreferences(records: TrackerRecord[], today: string) {
   const leader = (shares: typeof quantities) => shares.find(({ value }) => value !== null && value > 0)?.label;
   return { quantities, units, quantityCategory: leader(quantities), unitCategory: leader(units),
     quantityDrink: leader(trackerDrinkShares(rankAlcoholDrinks(records, range, today, "quantity")).shares),
+    frequentDrink: leader(trackerDrinkShares(rankAlcoholDrinks(records, range, today, "logs")).shares),
     unitDrink: leader(trackerDrinkShares(rankAlcoholDrinks(records, range, today, "units")).shares) };
 }
 
@@ -363,7 +368,7 @@ export function alcoholSeason(date: string) {
   };
 }
 
-export function alcoholSeasonalPreferences(records: TrackerRecord[], today: string) {
+export function alcoholSeasonalPreferences(records: TrackerRecord[], today: string, days?: ReadonlyMap<string, TrackerDay>) {
   const groups = new Map<string, TrackerRecord[]>();
   for (const record of records) {
     if (record.date > today) continue;
@@ -375,5 +380,102 @@ export function alcoholSeasonalPreferences(records: TrackerRecord[], today: stri
   }
   return [...groups].filter(([, group]) => new Set(group.filter(({ quantity }) => typeof quantity === "number" && quantity > 0).map(({ date }) => date)).size >= 2)
     .sort(([, a], [, b]) => a.map(({ date }) => date).sort()[0].localeCompare(b.map(({ date }) => date).sort()[0]))
-    .map(([label, group]) => ({ label, ...alcoholPreferences(group, today) }));
+    .map(([label, group]) => {
+      const { name, year } = alcoholSeason(group[0].date);
+      const month = { Spring: "03", Summer: "06", Autumn: "09", Winter: "12" }[name];
+      const start = `${year}-${month}-01`;
+      const end = trackerRange(start, "month", 2).end;
+      let complete = end <= today;
+      for (let date = start; complete && date <= end; date = shiftDate(date, 1)) {
+        const day = days?.get(date);
+        complete = !!day && day.amount !== null && !day.unknown;
+      }
+      return { label, complete, ...alcoholPreferences(group, today) };
+    });
+}
+
+export function alcoholConsumptionInsights(days: ReadonlyMap<string, TrackerDay>, today: string) {
+  const logged = [...days].filter(([date]) => date <= today).sort(([a], [b]) => a.localeCompare(b));
+  const first = logged[0]?.[0];
+  const last = logged.at(-1)?.[0];
+  const currentWeek = trackerRange(today, "week", 0).start;
+  const window = (start: string, end: string) => {
+    const sample: TrackerDay[] = [];
+    let count = 0;
+    for (let date = start; date <= end; date = shiftDate(date, 1)) {
+      count++;
+      const day = days.get(date);
+      if (day) sample.push(day);
+    }
+    const drinking = sample.filter(({ amount, unknown }) => (amount ?? 0) > 0 || unknown).length;
+    return { units: sample.length ? sumAmounts(sample) : null, drinking,
+      complete: sample.length === count && sample.every(({ amount, unknown }) => amount !== null && !unknown) };
+  };
+  const change = (a: number, b: number) => b > 0 ? 100 * (a - b) / b : null;
+  const compare = (recent: TrackerRange, previous: TrackerRange) => {
+    if (!first || !last || previous.start < first || recent.start > last) return null;
+    const a = window(recent.start, recent.end);
+    const b = window(previous.start, previous.end);
+    if (a.units === null || b.units === null) return null;
+    return { recent: a, previous: b, percent: change(a.units, b.units), partial: !(a.complete && b.complete),
+      intensity: a.complete && b.complete && a.drinking && b.drinking
+        ? change(a.units / a.drinking, b.units / b.drinking) : null };
+  };
+
+  let eligibleWeeks = 0;
+  let withinGuideline = 0;
+  if (first) for (let start = trackerRange(first, "week", 0).start; start < currentWeek; start = shiftDate(start, 7)) {
+    const week = window(start, shiftDate(start, 6));
+    if (week.complete && week.units !== null) {
+      eligibleWeeks++;
+      if (week.units <= 14) withinGuideline++;
+    }
+  }
+  const weekdays = [0, 0, 0, 0, 0, 0, 0];
+  let total = 0;
+  let weekend = 0;
+  for (const [date, day] of logged) {
+    const index = weekday(date);
+    if ((day.amount ?? 0) > 0 || day.unknown) weekdays[index]++;
+    total += day.amount ?? 0;
+    if (index >= 5) weekend += day.amount ?? 0;
+  }
+  const largest = Math.max(...weekdays);
+  const weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  return {
+    monthly: compare(trackerRange(today, "month", -1), trackerRange(today, "month", -2)),
+    rolling: compare({ start: shiftDate(currentWeek, -28), end: shiftDate(currentWeek, -1) },
+      { start: shiftDate(currentWeek, -56), end: shiftDate(currentWeek, -29) }),
+    eligibleWeeks, withinGuideline,
+    commonDays: largest ? weekdayNames.filter((_, index) => weekdays[index] === largest) : [],
+    commonCount: largest,
+    weekendShare: total > 0 ? 100 * weekend / total : null,
+  };
+}
+
+export const HEAVY_ALCOHOL_SESSION_UNITS = 8;
+
+export function alcoholOccasionInsights(sessions: Parameters<typeof alcoholSessionSummary>[0]) {
+  const complete = sessions.filter(({ partial, units }) => !partial && units !== null);
+  const durations = sessions.flatMap((session) => {
+    const finish = observedSessionFinish(session);
+    return finish === null ? [] : [(finish - session.start) / 60_000];
+  }).sort((a, b) => a - b);
+  const average = (values: typeof complete) => values.length ? values.reduce((sum, { units }) => sum + units!, 0) / values.length : null;
+  const distinctDrinks = ({ drinks }: (typeof complete)[number]) => {
+    const labels = drinks.map((drink) => drink.drinkType?.trim()).filter(Boolean);
+    if (labels.length !== drinks.length) return null;
+    const ranked = rankAlcoholDrinks(labels.map((label) => ({ label, date: "2000-01-01", amount: 0, timestamp: null })),
+      { start: "2000-01-01", end: "2000-01-01" }, "2000-01-01", "units");
+    return ranked.length;
+  };
+  const single = complete.filter((session) => distinctDrinks(session) === 1);
+  const mixed = complete.filter((session) => (distinctDrinks(session) ?? 0) > 1);
+  return {
+    average: average(complete), count: complete.length,
+    duration: durations.length ? (durations[Math.floor((durations.length - 1) / 2)] + durations[Math.floor(durations.length / 2)]) / 2 : null,
+    durationCount: durations.length,
+    heavy: complete.filter(({ units }) => units! >= HEAVY_ALCOHOL_SESSION_UNITS).length,
+    mix: single.length >= 2 && mixed.length >= 2 ? { single: average(single)!, mixed: average(mixed)! } : null,
+  };
 }

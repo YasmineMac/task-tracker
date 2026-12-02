@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, CircleHelp, Coffee, CupSoda, Droplet, Leaf, Martini } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleHelp, Coffee, Info, CupSoda, Droplet, Leaf, Martini } from "lucide-react";
 import { alcoholDrinkIcons } from "./alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR } from "./alcoholHistory";
 import {
-  alcoholPreferences, alcoholSeasonalPreferences, alcoholSessionSummary, alcoholWeeklyAverage, rankAlcoholDrinks,
+  alcoholConsumptionInsights, alcoholOccasionInsights, HEAVY_ALCOHOL_SESSION_UNITS, observedSessionFinish, alcoholPreferences, alcoholSeasonalPreferences, alcoholSessionSummary, alcoholWeeklyAverage, rankAlcoholDrinks,
   rankTrackerDrinks, trackerAnalytics, trackerChartTicks, trackerDrinkCategory, trackerDrinkRange, trackerDrinkShares, trackerRange, trackerShotEquivalents, typicalTrackerTime, type TrackerBar, type TrackerDay,
   type TrackerPeriod, type TrackerRecord, type TrackerSignal,
 } from "./trackerAnalytics";
@@ -46,8 +46,8 @@ function chartPointDescription(bar: TrackerBar, unit: string, shots: boolean) {
   return `${bar.label}: ${value}${bar.partial ? " (partial data)" : ""}`;
 }
 
-function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shots = false, weeklyAlcohol = false }: {
-  title: string; bars: TrackerBar[]; colour: string; unit: string; threshold?: number; axis?: ChartAxis; shots?: boolean; weeklyAlcohol?: boolean;
+function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shots = false, weeklyAlcohol = false, compact = false }: {
+  title: string; bars: TrackerBar[]; colour: string; unit: string; threshold?: number; axis?: ChartAxis; shots?: boolean; weeklyAlcohol?: boolean; compact?: boolean;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -78,7 +78,7 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
               const description = chartPointDescription(bar, unit, shots);
               const selected = picked === bar.key;
               return (
-                <button key={bar.key} type="button" aria-label={description} aria-pressed={selected}
+                <button key={bar.key} type="button" aria-label={description} title={compact ? description : undefined} aria-pressed={selected}
                   data-chart-slot={bar.key} data-chart-state={bar.future ? "future" : bar.value === null ? bar.incomplete ? "unknown" : "unavailable" : bar.partial ? "partial" : bar.value === 0 ? "zero" : "recorded"}
                   onClick={() => setPicked(selected ? null : bar.key)}
                   onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(bar.key); }}
@@ -108,9 +108,9 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
         </div>
       </div> : null}
       <p aria-live="polite" className="min-h-4 text-[11px] text-slate-600">
-        {active ? chartPointDescription(active, unit, shots) : "Select a date or period for details."}
+        {active ? chartPointDescription(active, unit, shots) : !compact && !weeklyAlcohol ? "Select a date or period for details." : null}
       </p>
-      {!weeklyAlcohol && (hasUnknown || hasPartial) ? <p className="mt-0.5 text-[10px] text-slate-500">
+      {!compact && !weeklyAlcohol && (hasUnknown || hasPartial) ? <p className="mt-0.5 text-[10px] text-slate-500">
         {hasUnknown ? "Dots mark unavailable values." : ""}{hasUnknown && hasPartial ? " " : ""}{hasPartial ? "Muted bars show partial totals." : ""}
       </p> : null}
     </section>
@@ -250,7 +250,7 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
   const inBreakdownRange = (date: string) => date >= breakdownRange.start && date <= breakdownRange.end && date <= today;
   const detailsUnavailable = signal === "alcohol" && (!covered || [...(missingDetailDates ?? [])].some(inBreakdownRange));
   const sessions = alcoholSessions.filter((session) => inRange(session.date));
-  const metrics: [string, string][] = [];
+  const metrics: [string, string, string?][] = [];
   if (signal === "alcohol") {
     const weekly = alcoholWeeklyAverage(days, today, covered);
     const summary = alcoholSessionSummary(sessions);
@@ -258,12 +258,12 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
     const finishDate = heaviest ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(heaviest.end) : "";
     const crossesDate = heaviest && new Date(heaviest.start).toDateString() !== new Date(heaviest.end).toDateString();
     metrics.push(
-      ["Average UK units per week", weekly.value === null ? "Unavailable" : `${fmt(weekly.value, "UK units")}${weekly.partial ? " · incomplete" : ""}`],
-      ["Typical session start", summary.start ?? "Unavailable"],
-      ["Typical session finish", summary.finish ?? "Unavailable"],
-      ["Heaviest drinking session", heaviest
-        ? `${periodLabel(heaviest.date, "week")} · ${sessionTime.format(heaviest.start)}–${sessionTime.format(heaviest.end)}${crossesDate ? ` (${finishDate})` : ""} · ${fmt(heaviest.units, "UK units")}${heaviest.partial ? " known" : ""}`
-        : "Unavailable"],
+      ...(weekly.value === null ? [] : [["Average UK units per week", fmt(weekly.value, "units/week"),
+        `Known units across ${weekly.weeks} calendar weeks, including weeks without a recorded drink.${weekly.partial ? " Some records or units are missing, so the actual average may be higher." : ""}`] as [string, string, string]]),
+      ...(summary.start ? [["Typical session start", summary.start] as [string, string]] : []),
+      ...(summary.finish ? [["Typical session finish", summary.finish] as [string, string]] : []),
+      ...(heaviest ? [["Heaviest observed session",
+        `${periodLabel(heaviest.date, "week")} · ${sessionTime.format(heaviest.start)}–${sessionTime.format(heaviest.end)}${crossesDate ? ` (${finishDate})` : ""}${observedSessionFinish(heaviest) === null ? " last log" : ""} · ${fmt(heaviest.units, "UK units")}${heaviest.partial ? " known" : ""}`] as [string, string]] : []),
     );
   } else if (signal === "caffeine") {
     metrics.push(["Average daily consumption", fmt(model.average, unit)], ["Highest daily consumption", fmt(model.highest, unit) + (model.highest !== null && model.partial ? " known" : "")],
@@ -302,8 +302,8 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
       {!covered ? <p className="text-xs text-slate-500">Some history is unavailable. Showing recorded data only.</p> : null}
       {!model.elapsedDays ? <p className="text-xs text-slate-500">No tracking data for this period.</p> : null}
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {metrics.map(([label, value]) => <div key={label} className="min-w-0 rounded-2xl border border-slate-200/70 bg-white px-3 py-2.5">
-          <dt className="text-[11px] text-slate-600">{label}</dt>
+        {metrics.map(([label, value, note]) => <div key={label} className="min-w-0 rounded-2xl border border-slate-200/70 bg-white px-3 py-2.5">
+          <dt className="flex items-center gap-1 text-[11px] text-slate-600">{label}{note ? <AlcoholInfo text={note} /> : null}</dt>
           <dd className="mt-1 break-words text-base font-semibold tabular-nums text-slate-950" style={{ borderLeft: `2px solid ${colour}`, paddingLeft: 7 }}>{value}</dd>
         </div>)}
       </dl>
@@ -311,7 +311,7 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
         <div className={`min-w-0 ${consumption ? "md:col-span-2" : ""}`}>
           <BarChart key={`main-${period}-${range.start}`} title={frequency ? "Logging frequency" : "Consumption over time"}
             bars={model.bars(dayOrMonth, frequency ? "days" : "amount")} colour={colour}
-            unit={frequency ? "days" : unit} axis={period} shots={signal === "caffeine"} />
+            unit={frequency ? "days" : unit} axis={period} shots={signal === "caffeine"} compact={signal === "alcohol"} />
         </div>
         {period === "month" && signal !== "alcohol" ? (
           <BarChart key={`weekly-${range.start}`} title={frequency ? "Weekly logging frequency" : "Weekly consumption"}
@@ -319,7 +319,7 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
         ) : null}
         {consumption ? <BarChart key={`weekday-${range.start}`} title={signal === "alcohol" ? "Weekday drinking patterns" : "Weekday consumption"}
           bars={model.bars("weekday", signal === "alcohol" ? "days" : "amount")} colour={colour}
-          unit={signal === "alcohol" ? "drinking days" : unit} shots={signal === "caffeine"} /> : null}
+          unit={signal === "alcohol" ? "drinking days" : unit} shots={signal === "caffeine"} compact={signal === "alcohol"} /> : null}
         {signal === "alcohol" ? (
           <BarChart key={`guideline-${period}-${range.start}`} title="Weekly alcohol consumption"
             bars={model.guideline} colour={colour} unit={unit} threshold={14} weeklyAlcohol />
@@ -330,74 +330,144 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
         <DrinkDoughnut title="Alcohol breakdown" bars={rankAlcoholDrinks(records, breakdownRange, today, drinkMetric)}
           basis={drinkMetric} alcohol onMetric={setDrinkMetric} />
       ) : null}
-      {signal === "alcohol" ? <AlcoholPreferenceInsights records={records} rangeRecords={records.filter(({ date }) => inBreakdownRange(date))} today={today} /> : null}
+      {signal === "alcohol" ? <AlcoholPreferenceInsights records={records} rangeRecords={records.filter(({ date }) => inBreakdownRange(date))} today={today} days={days} covered={covered} sessions={sessions} /> : null}
       {signal === "alcohol" && selectedRecords.some(({ timestamp }) => !timestamp) ? <p className="text-xs text-slate-500">Drinks without reliable timing are unassigned to sessions.</p> : null}
       {detailsUnavailable ? <p className="text-xs text-slate-500">Drink details are unavailable for part or all of this period.</p> : null}
     </section>
   );
 }
 
-function AlcoholPreferenceInsights({ records, rangeRecords, today }: {
+const alcoholCategories = [
+  ["Wine", "#742446"],
+  ["Spirits and spirit-based drinks", "#A63D60"],
+  ["Beer", "#BB6687"],
+  ["Cider", "#D38EAA"],
+  ["Other / unknown", "#EBD0DB"],
+] as const;
+
+const categoryLabel = (label: string) => label === "Spirits and spirit-based drinks" ? "Spirits & cocktails" : label;
+
+function AlcoholInfo({ text }: { text: string }) {
+  return (
+    <details className="relative">
+      <summary className="cursor-pointer list-none rounded-full focus-visible:outline focus-visible:outline-slate-500" aria-label="About this number">
+        <Info size={13} aria-hidden />
+      </summary>
+      <span className="absolute left-0 top-full z-20 mt-1 w-44 rounded-lg border border-slate-200 bg-white p-2 text-xs font-normal shadow-sm">{text}</span>
+    </details>
+  );
+}
+
+function AlcoholPreferenceInsights({ records, rangeRecords, today, days, covered, sessions }: {
   records: TrackerRecord[]; rangeRecords: TrackerRecord[]; today: string;
+  days: ReadonlyMap<string, TrackerDay>; covered: boolean; sessions: Session[];
 }) {
+  const [basis, setBasis] = useState<"quantity" | "units">("quantity");
   const preferences = alcoholPreferences(rangeRecords, today);
-  const seasons = alcoholSeasonalPreferences(records, today);
-  const changes = seasons.flatMap((season, index) => {
-    const previous = seasons[index - 1];
-    if (!previous?.quantityCategory || !season.quantityCategory || previous.quantityCategory === season.quantityCategory) return [];
-    return [`${previous.label}: ${previous.quantityCategory} → ${season.label}: ${season.quantityCategory}`];
-  });
-  const categories = ["Wine", "Spirits and spirit-based drinks", "Beer", "Cider", "Other / unknown"];
-  const share = (values: typeof preferences.units, category: string) => {
-    const row = values.find(({ label }) => label === category);
-    if (!row) return "—";
-    if (row.displayPercentage === null) return row.value === null ? "Unknown" : "—";
-    return `${number.format(row.displayPercentage)}%${row.partial ? " known" : ""}`;
-  };
+  const overall = alcoholPreferences(records, today);
+  const seasons = alcoholSeasonalPreferences(records, today, days);
+  const recorded = basis === "units" ? preferences.units : preferences.quantities;
+  const summary = alcoholConsumptionInsights(days, today);
+  const weekly = alcoholWeeklyAverage(days, today, covered);
+  const occasions = alcoholOccasionInsights(sessions);
+  const leadingCategory = overall.units.find(({ value }) => (value ?? 0) > 0);
+  const firstSeason = seasons[0];
+  const lastSeason = seasons.at(-1);
+  const comparison = firstSeason && lastSeason && firstSeason !== lastSeason && firstSeason.quantityCategory && lastSeason.quantityCategory
+    ? firstSeason.quantityCategory === lastSeason.quantityCategory
+      ? `${categoryLabel(firstSeason.quantityCategory)} led the recorded quantities in both ${firstSeason.label} and ${lastSeason.label}.`
+      : `${categoryLabel(firstSeason.quantityCategory)} led in ${firstSeason.label}; ${categoryLabel(lastSeason.quantityCategory)} led in ${lastSeason.label}.`
+    : null;
+  const periodChange = (data: typeof summary.monthly) => data?.percent === null || !data
+    ? "Percentage change unavailable" : `${data.percent > 0 ? "+" : ""}${number.format(data.percent)}%`;
+  const monthLabel = (offset: number) => periodLabel(trackerRange(today, "month", offset).start, "month");
   return (
     <>
-      <section aria-label="Drink category insights" className="rounded-2xl border border-slate-200/70 bg-white p-3">
-        <h3 className="text-sm font-semibold">Drink category insights</h3>
-        <table className="mt-2 w-full text-left text-xs">
-          <thead><tr><th scope="col">Category</th><th scope="col" className="text-right">Quantity</th><th scope="col" className="text-right">UK units</th></tr></thead>
-          <tbody>{categories.map((category) => <tr key={category} className="border-t border-slate-100">
-            <th scope="row" className="py-1.5 pr-2 font-normal">{category}</th>
-            <td className="text-right tabular-nums">{share(preferences.quantities, category)}</td>
-            <td className="text-right tabular-nums">{share(preferences.units, category)}</td>
-          </tr>)}</tbody>
-        </table>
-        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-          {([
-            ["Top category by recorded quantity", preferences.quantityCategory],
-            ["Top category by known units", preferences.unitCategory],
-            ["Most popular drink", preferences.quantityDrink],
-            ["Top drink by known units", preferences.unitDrink],
-          ] as const).map(([label, value]) => <div key={label}>
-            <dt className="text-slate-600">{label}</dt><dd className="font-medium">{value ?? "Unavailable"}</dd>
-          </div>)}
+      <section aria-label="Drink category breakdown" className="rounded-2xl border border-slate-200/70 bg-white p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Drink category breakdown</h3>
+          <div className="flex rounded-full bg-slate-100 p-0.5 text-xs" role="group" aria-label="Category measure">
+            {([["quantity", "Quantity"], ["units", "UK units"]] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={basis === id} onClick={() => setBasis(id)}
+                className={`rounded-full px-3 py-1.5 ${basis === id ? "bg-slate-900 text-white" : "text-slate-600"}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <ul className="mt-3 space-y-2.5">
+          {alcoholCategories.map(([category, colour]) => {
+            const row = recorded.find(({ label }) => label === category);
+            const share = row?.displayPercentage;
+            const label = share == null ? row?.partial ? "Unknown" : "—" : `${number.format(share)}%`;
+            return <li key={category} className="text-xs">
+              <div className="flex justify-between gap-2">
+                <span>{categoryLabel(category)}</span>
+                <span className="tabular-nums" title={row?.partial ? "Known values only; some amounts are missing." : undefined}>{label}{row?.partial && share != null ? "*" : ""}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                <div className="h-full rounded-full" style={{ width: `${row?.percentage ?? 0}%`, backgroundColor: colour }} />
+              </div>
+            </li>;
+          })}
+        </ul>
+        <div className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+          {recorded.some(({ partial }) => partial) ? <>* Known values only. <AlcoholInfo text="Missing amounts are excluded from the percentages." /></> : null}
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">
+          {([["Most frequently recorded drink", preferences.frequentDrink], ["Drink contributing the most UK units", preferences.unitDrink]] as const)
+            .filter(([, value]) => value).map(([label, value]) => <div key={label}>
+              <dt className="text-slate-600">{label}</dt><dd className="font-semibold">{value}</dd>
+            </div>)}
         </dl>
       </section>
       <section aria-label="Seasonal preferences" className="rounded-2xl border border-slate-200/70 bg-white p-3">
         <h3 className="text-sm font-semibold">Seasonal preferences</h3>
-        {seasons.length < 2 ? <p className="mt-2 text-xs text-slate-600">Seasonal comparisons need recorded quantities on at least two dates in each of two seasons.</p> : (
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {changes.length ? <ul className="space-y-1 text-xs text-slate-600 sm:col-span-2" aria-label="Changes in leading category by recorded quantity">
-              {changes.map((change) => <li key={change}>{change}</li>)}
-            </ul> : null}
-            {seasons.map((season) => <div key={season.label} className="rounded-lg border border-slate-100 p-2 text-xs">
-              <h4 className="font-semibold">{season.label}</h4>
-              <p className="mt-1">Most popular: {season.quantityDrink ?? "Unavailable"}</p>
-              <table className="mt-2 w-full text-left">
-                <thead><tr><th scope="col">Category</th><th scope="col" className="text-right">Quantity</th><th scope="col" className="text-right">UK units</th></tr></thead>
-                <tbody>{categories.map((category) => <tr key={category}>
-                  <th scope="row" className="py-0.5 pr-2 font-normal">{category}</th>
-                  <td className="text-right tabular-nums">{share(season.quantities, category)}</td>
-                  <td className="text-right tabular-nums">{share(season.units, category)}</td>
-                </tr>)}</tbody>
-              </table>
+        {seasons.length ? <>
+          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Category colours">
+            {alcoholCategories.map(([category, colour]) => <li key={category} className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: colour }} aria-hidden />{categoryLabel(category)}
+            </li>)}
+          </ul>
+          <div className="mt-3 space-y-3">
+            {seasons.map((season) => <div key={season.label} className="text-xs">
+              <div className="mb-1 flex justify-between gap-2">
+                <h4 className="font-semibold">{season.label}</h4>
+                <span className="text-slate-600">{season.complete && covered ? "Complete recorded coverage" : "Partial coverage"}</span>
+              </div>
+              <div className="flex h-3 overflow-hidden rounded-full bg-slate-100" aria-label={`Recorded quantity share, ${season.label}`}>
+                {alcoholCategories.map(([category, colour]) => {
+                  const row = season.quantities.find(({ label }) => label === category);
+                  return row?.percentage ? <span key={category} className="h-full" role="img"
+                    title={`${categoryLabel(category)} · ${row.displayPercentage}%`}
+                    aria-label={`${categoryLabel(category)}, ${row.displayPercentage}%`}
+                    style={{ width: `${row.percentage}%`, backgroundColor: colour }} /> : null;
+                })}
+              </div>
+              <p className="mt-1 text-slate-600">Most frequently recorded: <strong>{season.frequentDrink}</strong></p>
             </div>)}
           </div>
-        )}
+          {comparison ? <p className="mt-3 text-xs text-slate-600">{comparison} This compares the recorded seasons only.</p> : null}
+        </> : <p className="mt-2 text-xs text-slate-600">A season needs recorded quantities on at least two dates.</p>}
+      </section>
+      <section aria-label="Alcohol insights" className="rounded-2xl border border-slate-200/70 bg-white p-3">
+        <h3 className="text-sm font-semibold">Insights</h3>
+        <ul className="mt-2 space-y-2 text-xs text-slate-700">
+          {summary.monthly ? <li><strong>{periodChange(summary.monthly)}</strong> in known units from {monthLabel(-2)} to {monthLabel(-1)}
+            {summary.monthly.partial || !covered ? " · partial records" : ""}. Recorded drinking days: {summary.monthly.previous.drinking} → {summary.monthly.recent.drinking}.
+            {covered && summary.monthly.intensity !== null ? ` Units per drinking day changed ${number.format(summary.monthly.intensity)}%.` : ""}</li> : null}
+          {weekly.value !== null ? <li>The weekly average is <strong>{weekly.value > 14 ? "above" : weekly.value === 14 ? "at" : "below"}</strong> the 14-unit guideline
+            {weekly.partial ? " based on known units" : ""}.</li> : null}
+          {summary.eligibleWeeks && covered ? <li><strong>{number.format(100 * summary.withinGuideline / summary.eligibleWeeks)}%</strong> within the guideline
+            ({summary.withinGuideline} of {summary.eligibleWeeks} completed weeks with seven known days).</li> : <li>Guideline share unavailable · no adequately recorded completed weeks.</li>}
+          {summary.rolling ? <li><strong>{periodChange(summary.rolling)}</strong> in the latest four completed weeks versus the previous four
+            {summary.rolling.partial || !covered ? " · known units only" : ""}.</li> : null}
+          {summary.commonDays.length ? <li>Most recorded drinking {summary.commonDays.length === 1 ? "day" : "days"}: <strong>{summary.commonDays.join(", ")}</strong> ({summary.commonCount}{summary.commonDays.length > 1 ? " each" : " dates"}).</li> : null}
+          {summary.weekendShare !== null ? <li><strong>{number.format(summary.weekendShare)}%</strong> of known units were attributed to Saturday or Sunday.</li> : null}
+          {leadingCategory ? <li><strong>{categoryLabel(leadingCategory.label)}</strong> contributed the most known units ({leadingCategory.displayPercentage}%).</li> : null}
+          {occasions.average !== null ? <li><strong>{fmt(occasions.average, "UK units")}</strong> per timed occasion with known total. {occasions.heavy} of {occasions.count} reached {HEAVY_ALCOHOL_SESSION_UNITS} units or more
+            <AlcoholInfo text={`For this comparison, a heavy occasion means at least ${HEAVY_ALCOHOL_SESSION_UNITS} recorded UK units. Date-only drinks are not counted as sessions.`} /></li> : null}
+          {occasions.duration !== null ? <li><strong>{fmt(occasions.duration, "min")}</strong> median duration across {occasions.durationCount} occasions with a recorded finish.</li> : null}
+          {occasions.mix ? <li>Timed occasions averaged <strong>{fmt(occasions.mix.mixed, "units")}</strong> with multiple drink types and <strong>{fmt(occasions.mix.single, "units")}</strong> with one type.</li> : null}
+        </ul>
       </section>
     </>
   );
