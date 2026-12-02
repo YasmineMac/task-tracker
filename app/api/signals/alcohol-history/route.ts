@@ -43,12 +43,40 @@ export async function GET(request: NextRequest) {
       .order("session_start_date", { ascending: false });
 
     if (error) return reply({ error: "History unavailable" }, 503);
-    return reply({ totals: data.map((row) => ({
+    const details = await database.from("alcohol_history_drinks")
+      .select("source_id,source_row,session_start_date,drink_name,drink_category,quantity,estimated_uk_units,uncertainty_flags")
+      .eq("sync_code", syncCode)
+      .eq("source_id", "reconstructed_20260825_20261129_v1")
+      .order("session_start_date", { ascending: false })
+      .order("source_row", { ascending: true })
+      .limit(94);
+
+    const archiveDates = new Set(data.map((row) => row.session_start_date));
+    const detailsAvailable = !details.error && (details.data?.length ?? 0) <= 93;
+    const drinks = detailsAvailable ? (details.data ?? []).filter((row) => archiveDates.has(row.session_start_date)).map((row) => ({
+      id: `${row.session_start_date}:${row.source_row}`,
       date: row.session_start_date,
-      knownUnits: row.known_uk_units === null ? null : Number(row.known_uk_units),
-      unknownCount: row.unknown_count,
+      name: row.drink_name,
+      category: row.drink_category,
+      quantity: row.quantity === null ? null : Number(row.quantity),
+      knownUnits: row.estimated_uk_units === null ? null : Number(row.estimated_uk_units),
       uncertaintyFlags: row.uncertainty_flags,
-    })) });
+    })) : [];
+
+    return reply({
+      totals: data.map((row) => ({
+        date: row.session_start_date,
+        knownUnits: row.known_uk_units === null ? null : Number(row.known_uk_units),
+        unknownCount: row.unknown_count,
+        uncertaintyFlags: row.uncertainty_flags,
+      })),
+      drinks,
+      coverage: {
+        detailsAvailable,
+        detailedDates: [...new Set(drinks.map(({ date }) => date))],
+        exactLinksAvailable: false,
+      },
+    });
   } catch {
     return reply({ error: "History unavailable" }, 503);
   }

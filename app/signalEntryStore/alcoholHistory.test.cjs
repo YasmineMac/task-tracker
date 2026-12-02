@@ -49,3 +49,13 @@ test("Tracker gives imported days precedence and preserves date-only and unknown
   assert.equal(days.get(third).knownUnits, 3);
   assert.equal(days.get(fourth).detail, "Units unknown");
 });
+
+test("archive detail counts only canonical rows and retains ambiguous timed originals", () => {
+  const archive = new Set(["2026-09-04"]);
+  const canonical = [{ id: "archive", knownUnits: 8.6 }];
+  const timed = [{ id: "unresolved", knownUnits: 4 }];
+  const select = exportsForTest.archiveAlcoholDetail("2026-09-04", archive, canonical, timed);
+  assert.equal(select.records, canonical);
+  assert.equal(select.originals, timed);
+  assert.equal(exportsForTest.archiveAlcoholDetail("2026-09-05", archive, [], timed).records, timed);
+});

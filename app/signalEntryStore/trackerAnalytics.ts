@@ -1,9 +1,10 @@
 export const trackerSignals = ["caffeine", "vyvanse", "prozac", "creatine", "alcohol"] as const;
 export type TrackerSignal = typeof trackerSignals[number];
 export type TrackerPeriod = "week" | "month" | "year";
-export type TrackerRecord = { date: string; amount: number | null; timestamp: string; label?: string; quantity?: number };
+export type TrackerRecord = { date: string; amount: number | null; timestamp: string | null; category?: TrackerDrinkCategory; label?: string; quantity?: number };
 export type TrackerDay = { amount: number | null; count: number; unknown: boolean; detail?: string };
-export type TrackerBar = { key: string; label: string; value: number | null; partial?: boolean; future?: boolean; incomplete?: boolean };
+export type TrackerDrinkCategory = "wine" | "beer" | "cider" | "cocktail" | "spirit" | "vermouth" | "other";
+export type TrackerBar = { key: string; category?: TrackerDrinkCategory; label: string; value: number | null; partial?: boolean; future?: boolean; incomplete?: boolean };
 export type TrackerRange = { start: string; end: string };
 
 export function readTrackerSignal(value: string | null): TrackerSignal {
@@ -166,8 +167,9 @@ export function trackerAnalytics(days: ReadonlyMap<string, TrackerDay>, range: T
   };
 }
 
-export function typicalTrackerTime(timestamps: string[]) {
+export function typicalTrackerTime(timestamps: (string | null)[]) {
   const minutes = timestamps.flatMap((timestamp) => {
+    if (!timestamp) return [];
     const date = new Date(timestamp);
     return Number.isFinite(date.getTime()) ? [date.getHours() * 60 + date.getMinutes()] : [];
   });
@@ -191,13 +193,16 @@ export function trackerDrinkCategory(label: string) {
   return "other";
 }
 
-export function rankTrackerDrinks(records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units") {
+export function rankTrackerDrinks(
+  records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units",
+  unspecifiedLabel = "Drink type unspecified",
+) {
   const totals = new Map<string, TrackerBar>();
   for (const record of records) {
     if (record.date < range.start || record.date > range.end || record.date > today) continue;
-    const label = record.label?.trim() || "Drink type unspecified";
+    const label = record.label?.trim() || unspecifiedLabel;
     const key = label.toLocaleLowerCase();
-    const bar = totals.get(key) ?? { key, label, value: null };
+    const bar = totals.get(key) ?? { key, label, value: null, category: record.category };
     const value = metric === "quantity" ? record.quantity : record.amount;
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0) bar.partial = true;
     else bar.value = (bar.value ?? 0) + value;
@@ -206,33 +211,24 @@ export function rankTrackerDrinks(records: TrackerRecord[], range: TrackerRange,
   return [...totals.values()].sort((a, b) => ((b.value ?? -1) - (a.value ?? -1)) || a.label.localeCompare(b.label));
 }
 
-export function trackerCoffeeShares(records: TrackerRecord[]): { basis: "servings" | "logs"; bars: TrackerBar[] } {
-  // Shot counts describe how a drink was made, and are deliberately absent here.
-  const hasServings = records.length > 0 && records.every(({ quantity }) =>
-    typeof quantity === "number" && Number.isFinite(quantity) && quantity > 0);
-  const drinks = new Map<string, TrackerBar>();
-  for (const record of records) {
-    const label = record.label?.trim() || "Coffee type unspecified";
-    const key = label.toLowerCase();
-    const bar = drinks.get(key) ?? { key, label, value: 0 };
-    bar.value = (bar.value ?? 0) + (hasServings ? record.quantity! : 1);
-    drinks.set(key, bar);
-  }
-  return {
-    basis: hasServings ? "servings" : "logs",
-    bars: [...drinks.values()].sort((a, b) => ((b.value ?? 0) - (a.value ?? 0)) || a.label.localeCompare(b.label)),
-  };
-}
-
 export function trackerDrinkShares(bars: TrackerBar[]) {
   const total = bars.reduce((sum, { value }) => sum + (value ?? 0), 0);
-  return {
-    total,
-    shares: bars.map((bar) => ({
-      ...bar,
-      percentage: bar.value !== null && total > 0 ? 100 * bar.value / total : null,
-    })),
-  };
+  const shares = bars.map((bar) => ({
+    ...bar,
+    percentage: bar.value !== null && total > 0 ? 100 * bar.value / total : null,
+    displayPercentage: null as number | null,
+  }));
+  // Round the legend to tenths while retaining exact proportions for the slices.
+  const rounding = shares.flatMap((share) => {
+    if (share.percentage === null) return [];
+    const tenths = share.percentage * 10;
+    const floor = Math.floor(tenths);
+    share.displayPercentage = floor / 10;
+    return [{ share, floor, fraction: tenths - floor }];
+  }).sort((a, b) => b.fraction - a.fraction);
+  const remaining = 1000 - rounding.reduce((sum, item) => sum + item.floor, 0);
+  for (const { share, floor } of rounding.slice(0, remaining)) share.displayPercentage = (floor + 1) / 10;
+  return { total, shares };
 }
 
 export function trackerShotEquivalents(mg: number) {

@@ -150,18 +150,18 @@ test("chart ticks use a zero baseline and put the weekly reference inside the nu
   assert(model.trackerChartTicks([{ key: "a", label: "a", value: 39 }], 14).at(-1) >= 39);
 });
 
-test("coffee shares use recorded servings only when all entries have them", () => {
-  const record = (label, amount, quantity, shots) => ({ date: "2035-02-01", timestamp: "2035-02-01T10:00:00Z", label, amount, quantity, shots });
-  const servings = model.trackerCoffeeShares([record("Homemade coffee", 250, 2), record("Matcha latte", 70, 1)]);
-  assert.equal(servings.basis, "servings");
-  assert.deepEqual(Array.from(servings.bars, (entry) => [entry.label, entry.value]), [["Homemade coffee", 2], ["Matcha latte", 1]]);
-  const logs = model.trackerCoffeeShares([
-    record("Espresso", 325, undefined, 5), record("Latte", 65, undefined, 1), record("Latte", 130, 2),
-    record(undefined, 20),
-  ]);
-  assert.equal(logs.basis, "logs");
-  assert.deepEqual(Array.from(model.trackerDrinkShares(logs.bars).shares, (entry) => [entry.label, entry.percentage]),
-    [["Latte", 50], ["Coffee type unspecified", 25], ["Espresso", 25]]);
+test("coffee percentages use recorded servings and preserve unknown quantities", () => {
+  const date = "2035-02-01";
+  const records = [
+    { date, label: "Espresso", shots: 5, amount: 325 },
+    { date, label: "Latte", quantity: 2, amount: 130 },
+    { date, label: "Latte", shots: 1, amount: 65 },
+    { date, label: "Matcha", quantity: 1, amount: 70 },
+    { date, amount: 20 },
+  ];
+  const ranks = model.rankTrackerDrinks(records, model.trackerRange(date, "month", 0), date, "quantity", "Coffee type unspecified");
+  assert.deepEqual(Array.from(model.trackerDrinkShares(ranks).shares, (entry) => [entry.label, entry.displayPercentage, !!entry.partial]),
+    [["Latte", 66.7, true], ["Matcha", 33.3, false], ["Coffee type unspecified", null, true], ["Espresso", null, true]]);
 });
 
 test("drink percentages exclude unknown amounts and leave all-unknown distributions undefined", () => {
@@ -180,4 +180,31 @@ test("shot equivalents retain precision and leave the underlying values in mg", 
   assert.equal(model.trackerShotEquivalents(65), 1);
   assert.equal(model.trackerShotEquivalents(bar.value), 190 / 65);
   assert.equal(bar.value, 190);
+});
+
+test("all drink categories contribute to period percentages in both metrics", () => {
+  const date = "2035-02-04";
+  const range = model.trackerRange(date, "month", 0);
+  const records = Array.from({ length: 12 }, (_, i) => ({
+    date, label: `Drink ${i + 1}`, amount: i + 1, quantity: 12 - i,
+  }));
+  records.push(
+    { date, label: "Unknown quantity", amount: 2, quantity: null },
+    { date, label: "Unknown units", amount: null, quantity: 3 },
+    { date, label: "Drink 12", amount: null, quantity: null },
+    { date: "2035-02-05", label: "Future", amount: 1000, quantity: 1000 },
+    { date: "2035-01-30", label: "Previous month", amount: 1000, quantity: 1000 },
+  );
+  for (const metric of ["units", "quantity"]) {
+    const ranked = model.rankTrackerDrinks(records, range, date, metric);
+    assert.equal(ranked.length, 14);
+    assert.equal(ranked[0].label, metric === "units" ? "Drink 12" : "Drink 1");
+    assert.equal(ranked.at(-1).label, metric === "units" ? "Unknown units" : "Unknown quantity");
+    const { total, shares } = model.trackerDrinkShares(ranked);
+    assert.equal(total, metric === "units" ? 80 : 81);
+    assert.equal(shares.at(-1).percentage, null);
+    assert(Math.abs(shares.reduce((sum, share) => sum + (share.percentage ?? 0), 0) - 100) < 1e-10);
+    assert.equal(shares.reduce((sum, share) => sum + Math.round((share.displayPercentage ?? 0) * 10), 0), 1000);
+  }
+  assert.equal(records.length, 17);
 });

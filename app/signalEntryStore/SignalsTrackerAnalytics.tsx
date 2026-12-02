@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Amphora, Apple, Beer, ChevronLeft, ChevronRight, CupSoda, GlassWater, Martini, Wine } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleHelp, Coffee, CupSoda, Droplet, Leaf, Martini } from "lucide-react";
+import { alcoholDrinkIcons } from "./alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR } from "./alcoholHistory";
 import {
-  rankTrackerDrinks, trackerAnalytics, trackerChartTicks, trackerCoffeeShares, trackerDrinkCategory, trackerDrinkShares, trackerRange, trackerShotEquivalents, typicalTrackerTime, type TrackerBar, type TrackerDay,
+  rankTrackerDrinks, trackerAnalytics, trackerChartTicks, trackerDrinkCategory, trackerDrinkShares, trackerRange, trackerShotEquivalents, typicalTrackerTime, type TrackerBar, type TrackerDay,
   type TrackerPeriod, type TrackerRecord, type TrackerSignal,
 } from "./trackerAnalytics";
 
@@ -16,7 +17,7 @@ type Props = {
   days: Map<string, TrackerDay>;
   records: TrackerRecord[];
   alcoholSessions?: Session[];
-  reconstructedDates?: ReadonlySet<string>;
+  missingDetailDates?: ReadonlySet<string>;
   covered: boolean;
 };
 
@@ -59,7 +60,6 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
   return (
     <section aria-label={title} className="min-w-0 rounded-2xl border border-slate-200/70 bg-white p-3">
       <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      <p className="text-xs text-slate-500">{shots ? "Shot equivalents" : threshold === undefined ? unit : `${unit} · dashed line at ${threshold}`}</p>
       <div className="mt-3 flex items-start gap-1">
         <div className="relative h-24 min-w-7 shrink-0 text-right text-[9px] tabular-nums text-slate-600">
           {ticks.map((tick) => <span key={tick} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${100 - 100 * tick / max}%` }}>{(shots ? shotNumber : chartNumber).format(tick)}</span>)}
@@ -111,21 +111,26 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
   );
 }
 
-const COFFEE_PIE_COLOURS = ["#c87616", "#a04059", "#287e78", "#6252a3", "#94603e", "#475d87", "#858033", "#b3522e"];
-const ALCOHOL_PIE_COLOURS = [ALCOHOL_HISTORY_COLOUR, "#642340", "#d1819c", "#913052", "#edb5c5", "#b65f80", "#763e60", "#ca4972"];
-const drinkIcons = { wine: Wine, beer: Beer, cider: Apple, cocktail: Martini, spirit: GlassWater, vermouth: Amphora, other: CupSoda };
+const ALCOHOL_DOUGHNUT_COLOURS = [ALCOHOL_HISTORY_COLOUR, "#642340", "#d1819c", "#913052", "#edb5c5", "#b65f80", "#763e60", "#ca4972", "#ac6985", "#4c1a32"];
 
-function DrinkPie({ title, bars, basis, alcohol = false, onMetric }: {
-  title: string; bars: TrackerBar[]; basis: "servings" | "logs" | "quantity" | "units"; alcohol?: boolean;
+function coffeeLegendIcon(label: string) {
+  if (/martini/i.test(label)) return Martini;
+  if (/matcha/i.test(label)) return Leaf;
+  if (/iced/i.test(label)) return CupSoda;
+  if (/latte/i.test(label)) return Droplet;
+  return Coffee;
+}
+
+function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
+  title: string; bars: TrackerBar[]; basis: "quantity" | "units"; alcohol?: boolean;
   onMetric?: (value: "quantity" | "units") => void;
 }) {
   const { shares, total } = trackerDrinkShares(bars);
-  const palette = alcohol ? ALCOHOL_PIE_COLOURS : COFFEE_PIE_COLOURS;
   const keys = shares.map(({ key }) => key).sort();
   const paletteFor = (key: string) => {
     const index = keys.indexOf(key);
-    return palette[index] ?? (alcohol ? `hsl(${326 + (index * 13) % 35} 42% ${34 + (index * 11) % 44}%)`
-      : `hsl(${(index * 137.5) % 360} 45% 44%)`);
+    return alcohol ? ALCOHOL_DOUGHNUT_COLOURS[index] ?? `hsl(338 47% ${28 + 43 * ((index * 0.61803398875) % 1)}%)`
+      : `hsl(32 74% ${keys.length === 1 ? 44 : 26 + 51 * index / (keys.length - 1)}%)`;
   };
   let start = 0;
   const stops = shares.flatMap(({ key, percentage }) => {
@@ -134,10 +139,7 @@ function DrinkPie({ title, bars, basis, alcohol = false, onMetric }: {
     start += percentage;
     return [stop];
   });
-  const incomplete = bars.some((bar) => bar.partial);
-  const subtitle = basis === "units" ? "Share of known UK units"
-    : basis === "quantity" ? "Share of recorded drink quantity"
-    : basis === "servings" ? "Share of recorded servings" : "Share of coffee and caffeine logs";
+  const hasPartial = shares.some(({ partial, value }) => partial && value !== null);
   return (
     <section className="min-w-0 rounded-2xl border border-slate-200/70 bg-white p-3" aria-label={title}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -151,27 +153,31 @@ function DrinkPie({ title, bars, basis, alcohol = false, onMetric }: {
       </div>
       {bars.length ? (
         <>
-          <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
-          <div className={`mt-3 grid items-start gap-3 ${total > 0 ? "grid-cols-[72px_minmax(0,1fr)] sm:grid-cols-[100px_minmax(0,1fr)]" : ""}`}>
-            {total > 0 ? <div className="aspect-square w-full rounded-full" aria-hidden
-              style={{ background: stops.length === 1 ? paletteFor(shares.find(({ percentage }) => percentage)!.key) : `conic-gradient(${stops.join(", ")})` }} /> : null}
+          <div className={`mx-auto mt-4 grid max-w-lg items-center gap-4 sm:gap-6 ${total > 0 ? alcohol ? "grid-cols-[minmax(84px,1fr)_minmax(0,2fr)]" : "grid-cols-[minmax(112px,2fr)_minmax(0,3fr)] sm:grid-cols-[minmax(144px,2fr)_minmax(0,3fr)]" : ""}`}>
+            {total > 0 ? <div className="relative grid aspect-square w-full max-w-[190px] place-items-center justify-self-center rounded-full" data-drink-doughnut aria-hidden
+              style={{ background: stops.length === 1 ? paletteFor(shares.find(({ percentage }) => percentage)!.key) : `conic-gradient(${stops.join(", ")})` }}>
+              <div className="aspect-square w-[58%] rounded-full bg-white" data-drink-doughnut-hole />
+            </div> : null}
             <ul className="grid min-w-0 gap-1.5">
               {shares.map((share) => {
-                const Icon = drinkIcons[trackerDrinkCategory(share.label)];
-                const value = share.percentage === null ? share.value === null ? "Unknown" : "—" : `${number.format(share.percentage)}%`;
+                const Icon = alcohol ? alcoholDrinkIcons[share.category ?? trackerDrinkCategory(share.label)] : coffeeLegendIcon(share.label);
+                const value = share.displayPercentage === null ? share.value === null ? "Unknown" : "—" : `${number.format(share.displayPercentage)}%`;
                 return (
                   <li key={share.key} className="flex min-w-0 items-center gap-1.5 text-xs">
-                    <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: paletteFor(share.key) }} />
-                    {alcohol ? <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: ALCOHOL_HISTORY_COLOUR }} aria-hidden /> : null}
+                    <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: paletteFor(share.key) }} aria-hidden />
                     <span className="min-w-0 flex-1 break-words text-slate-800">{share.label}</span>
-                    <span className="shrink-0 text-right tabular-nums text-slate-600">{value}{share.partial && share.percentage !== null ? " known" : ""}</span>
+                    <span className="shrink-0 text-right tabular-nums text-slate-600">{value}</span>
                   </li>
                 );
               })}
+              {hasPartial ? (
+                <li className="flex items-center gap-1.5 text-xs text-slate-600">
+                  <CircleHelp className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span>Unknown amounts</span>
+                </li>
+              ) : null}
             </ul>
           </div>
-          {basis === "logs" ? <p className="mt-2 text-[11px] text-slate-500">Serving counts are incomplete for this period. Each log counts once.</p> : null}
-          {incomplete ? <p className="mt-2 text-[11px] text-slate-500">Unknown amounts are excluded from the percentages.</p> : null}
           {!total ? <p className="mt-2 text-[11px] text-slate-500">No positive known values to chart.</p> : null}
         </>
       ) : <p className="mt-1 text-xs text-slate-500">No detailed entries in this period.</p>}
@@ -179,14 +185,14 @@ function DrinkPie({ title, bars, basis, alcohol = false, onMetric }: {
   );
 }
 
-export default function SignalsTrackerAnalytics({ signal, colour, today, days, records, alcoholSessions = [], reconstructedDates, covered }: Props) {
+export default function SignalsTrackerAnalytics({ signal, colour, today, days, records, alcoholSessions = [], missingDetailDates, covered }: Props) {
   const [period, setPeriod] = useState<TrackerPeriod>("week");
   const [offset, setOffset] = useState(0);
   const [drinkMetric, setDrinkMetric] = useState<"quantity" | "units">("units");
   const range = trackerRange(today, period, offset);
   const model = trackerAnalytics(days, range, today, signal, covered);
   const inRange = (date: string) => date >= range.start && date <= range.end && date <= today;
-  const selectedRecords = records.filter((record) => inRange(record.date)).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const selectedRecords = records.filter((record) => inRange(record.date)).sort((a, b) => Date.parse(a.timestamp ?? "") - Date.parse(b.timestamp ?? ""));
   const unit = signal === "alcohol" ? "UK units" : signal === "creatine" ? "g" : "mg";
   const consumption = signal === "alcohol" || signal === "caffeine";
   const entriesByDay = new Map<string, TrackerRecord[]>();
@@ -196,16 +202,16 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
     entriesByDay.set(record.date, group);
   }
 
-  const detailsUnavailable = signal === "alcohol" && (!covered || [...(reconstructedDates ?? [])].some(inRange));
+  const detailsUnavailable = signal === "alcohol" && (!covered || [...(missingDetailDates ?? [])].some(inRange));
   const sessions = alcoholSessions.filter((session) => inRange(session.date));
   const metrics: [string, string][] = [];
   if (signal === "alcohol") {
     metrics.push(["Total UK units consumed", fmt(model.total, unit) + (model.total !== null && model.partial ? " known" : "")],
       ["Average per drinking day", fmt(model.average, unit)], ["Drinking days", fmt(model.activeDays)],
       ["Alcohol-free days", fmt(model.inactiveDays)], ["Longest alcohol-free streak", fmt(model.longest, "days")]);
-    if (!detailsUnavailable) metrics.push(
-      ["Typical session start", typicalTrackerTime(sessions.map((session) => session.start)) ?? "—"],
-      ["Typical session finish", typicalTrackerTime(sessions.flatMap((session) => session.end ? [session.end] : [])) ?? "—"],
+    metrics.push(
+      ["Typical session start", typicalTrackerTime(sessions.map((session) => session.start)) ?? "Unavailable"],
+      ["Typical session finish", typicalTrackerTime(sessions.flatMap((session) => session.end ? [session.end] : [])) ?? "Unavailable"],
     );
   } else if (signal === "caffeine") {
     metrics.push(["Average daily consumption", fmt(model.average, unit)], ["Highest daily consumption", fmt(model.highest, unit) + (model.highest !== null && model.partial ? " known" : "")],
@@ -222,7 +228,7 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
       ["Typical intake time", typicalTrackerTime(selectedRecords.map((record) => record.timestamp)) ?? "—"], ["Longest logging streak", fmt(model.longest, "days")]);
   }
 
-  const coffee = signal === "caffeine" ? trackerCoffeeShares(selectedRecords) : null;
+  const coffee = signal === "caffeine" ? rankTrackerDrinks(selectedRecords, range, today, "quantity", "Coffee type unspecified") : null;
   const dayOrMonth = period === "year" ? "month" : "day";
   const frequency = !consumption && signal !== "creatine";
   return (
@@ -267,12 +273,12 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
             bars={model.guideline} colour={colour} unit={unit} threshold={14} />
         ) : null}
       </div>
-      {coffee ? <DrinkPie title="Coffee type breakdown" bars={coffee.bars} basis={coffee.basis} /> : null}
-      {signal === "alcohol" && !detailsUnavailable ? (
-        <DrinkPie title="Most popular drinks" bars={rankTrackerDrinks(records, range, today, drinkMetric)}
+      {coffee ? <DrinkDoughnut title="Coffee type breakdown" bars={coffee} basis="quantity" /> : null}
+      {signal === "alcohol" && (selectedRecords.length || !detailsUnavailable) ? (
+        <DrinkDoughnut title="Alcohol breakdown" bars={rankTrackerDrinks(records, range, today, drinkMetric)}
           basis={drinkMetric} alcohol onMetric={setDrinkMetric} />
       ) : null}
-      {detailsUnavailable ? <p className="text-xs text-slate-500">Drink types, quantities and typical session times need detailed records for this period.</p> : null}
+      {detailsUnavailable ? <p className="text-xs text-slate-500">Drink details are unavailable for part or all of this period.</p> : null}
     </section>
   );
 }

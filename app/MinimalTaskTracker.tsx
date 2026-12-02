@@ -183,8 +183,9 @@ import {
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
 import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
-import { readTrackerSignal, trackerAmount, trackerDailyRecords, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
-import { ALCOHOL_HISTORY_COLOUR, ALCOHOL_HISTORY_UNCERTAINTIES, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
+import { readTrackerSignal, trackerAmount, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
+import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
+import { ALCOHOL_HISTORY_COLOUR, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
   loadReminderPreference,
   resetReminderPreference,
@@ -6298,6 +6299,8 @@ useEffect(() => {
     .filter((id) => id !== "custom" && SELECTABLE_CAFFEINE_DRINKS.some((drink) => drink.id === id))))
     .slice(0, 3);
   const [importedAlcoholHistory, setImportedAlcoholHistory] = useState<AlcoholHistoryTotal[]>([]);
+  const [archiveDrinks, setArchiveDrinks] = useState<AlcoholHistoryResponse["drinks"]>([]);
+  const [alcoholHistoryMode, setAlcoholHistoryMode] = useState<"individual" | "grouped">("individual");
   const [alcoholHistoryUnpaired, setAlcoholHistoryUnpaired] = useState(false);
   const [importedAlcoholCovered, setImportedAlcoholCovered] = useState(isDemoMode);
   const [alcoholHistoryLoading, setAlcoholHistoryLoading] = useState(!isDemoMode);
@@ -6320,16 +6323,20 @@ useEffect(() => {
         const response = await fetch("/api/signals/alcohol-history", {
           signal: controller.signal, cache: "no-store", credentials: "same-origin",
         });
-        const totals = response.ok ? (await response.json()).totals as AlcoholHistoryTotal[] : [];
+        const history = response.ok ? await response.json() as AlcoholHistoryResponse : null;
         if (controller.signal.aborted) return;
         setAlcoholHistoryUnpaired(response.status === 401);
-        setImportedAlcoholCovered(response.ok);
-        setImportedAlcoholHistory(totals);
-      } catch {
-        if (!controller.signal.aborted) {
-          setImportedAlcoholHistory([]);
+        if (history) {
+          setImportedAlcoholCovered(true);
+          setImportedAlcoholHistory(history.totals);
+          setArchiveDrinks(history.drinks ?? []);
+        } else if (response.status === 401) {
           setImportedAlcoholCovered(false);
+          setImportedAlcoholHistory([]);
+          setArchiveDrinks([]);
         }
+      } catch {
+        // Keep the last authenticated data during a transient refresh failure.
       } finally {
         loading = false;
         if (!controller.signal.aborted) setAlcoholHistoryLoading(false);
@@ -6348,14 +6355,25 @@ useEffect(() => {
     };
   }, [alcoholHistoryRefresh, medsView, mode]);
 
+  const archiveDates = useMemo(() => new Set(importedAlcoholHistory.map(({ date }) => date)), [importedAlcoholHistory]);
+  const archiveDrinksByDate = useMemo(() => {
+    const groups = new Map<string, AlcoholHistoryResponse["drinks"]>();
+    for (const drink of archiveDrinks) {
+      const group = groups.get(drink.date) ?? [];
+      group.push(drink);
+      groups.set(drink.date, group);
+    }
+    return groups;
+  }, [archiveDrinks]);
+  const timedAlcoholSessions = useMemo(() => groupAlcoholSessions(alcoholEntries), [alcoholEntries]);
   const alcoholEntriesBySessionDate = useMemo(() => {
     const groups = new Map<string, AlcoholEntry[]>();
-    for (const session of groupAlcoholSessions(alcoholEntries)) {
+    for (const session of timedAlcoholSessions) {
       const date = localDateISO(new Date(session[0].startedAt));
       groups.set(date, [...(groups.get(date) ?? []), ...session]);
     }
     return groups;
-  }, [alcoholEntries]);
+  }, [timedAlcoholSessions]);
 
   const medsHistoryItems = useMemo(() => {
     const medicationItems = medicationHistoryEntries.map((entry) => ({
@@ -6402,10 +6420,17 @@ useEffect(() => {
   const trackerToday = isValidISODate(clientToday) ? clientToday : todayISO();
   const trackerRecords = useMemo<TrackerRecord[]>(() => {
     if (trackerSignal === "alcohol") {
-      return [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map((entry) => ({
-        date, timestamp: entry.startedAt, label: entry.drinkType, quantity: entry.quantity,
-        amount: typeof entry.alcoholUnits === "number" && Number.isFinite(entry.alcoholUnits) && entry.alcoholUnits >= 0 ? entry.alcoholUnits : null,
-      })));
+      const dates = new Set([...archiveDates, ...alcoholEntriesBySessionDate.keys()]);
+      return [...dates].flatMap((date) => archiveAlcoholDetail<TrackerRecord>(date, archiveDates,
+        (archiveDrinksByDate.get(date) ?? []).map((drink) => ({
+          date, timestamp: null, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
+          amount: drink.knownUnits,
+        })),
+        (alcoholEntriesBySessionDate.get(date) ?? []).map((entry) => ({
+          date, timestamp: entry.startedAt, label: entry.drinkType, quantity: entry.quantity,
+          amount: typeof entry.alcoholUnits === "number" && Number.isFinite(entry.alcoholUnits) && entry.alcoholUnits >= 0 ? entry.alcoholUnits : null,
+        })),
+      ).records);
     }
     const unit = trackerSignal === "creatine" ? "g" : "mg";
     return sortedMedicationEntries.filter((entry) => medicationTrackerIdentity(entry) === trackerSignal).flatMap((entry) => {
@@ -6420,7 +6445,7 @@ useEffect(() => {
           : undefined,
       }];
     });
-  }, [alcoholEntriesBySessionDate, sortedMedicationEntries, trackerSignal]);
+  }, [alcoholEntriesBySessionDate, archiveDates, archiveDrinksByDate, sortedMedicationEntries, trackerSignal]);
 
   const trackerDays = useMemo((): Map<string, TrackerDay> => {
     if (trackerSignal !== "alcohol") return trackerDailyRecords(trackerRecords.filter(({ date }) => date <= trackerToday));
@@ -6464,14 +6489,15 @@ useEffect(() => {
     const dayCount = Math.round((Date.parse(trackerToday) - Date.parse(start)) / 86400000) + 1;
     return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
   }, [trackerToday]);
-  const trackerAlcoholSessions = useMemo(() => groupAlcoholSessions(alcoholEntries).map((session) => {
+  const trackerAlcoholSessions = useMemo(() => timedAlcoholSessions.flatMap((session) => {
     const start = session[0].startedAt;
     const end = session.every((entry) => entry.endedAt)
       ? session.map((entry) => entry.endedAt!).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null
       : null;
-    return { date: localDateISO(new Date(start)), start, end };
-  }), [alcoholEntries]);
-  const trackerReconstructedDates = useMemo(() => new Set(importedAlcoholHistory.map(({ date }) => date)), [importedAlcoholHistory]);
+    const date = localDateISO(new Date(start));
+    return archiveDates.has(date) ? [] : [{ date, start, end }];
+  }), [archiveDates, timedAlcoholSessions]);
+  const trackerMissingDetailDates = useMemo(() => new Set([...archiveDates].filter((date) => !archiveDrinksByDate.has(date))), [archiveDates, archiveDrinksByDate]);
   const trackerPending = trackerSignal === "alcohol" ? alcoholLoading : medicationTrackerLoad === "loading";
   const trackerShowingData = trackerSignal === "alcohol" ? showAlcoholTotals : !trackerPending || trackerDays.size > 0;
   const bacWindowModel = useMemo(() => {
@@ -10723,6 +10749,15 @@ reasons: attentionReasons(task),
                   </div>
                 </div>
 
+                {historyIncludesAlcohol ? (
+                  <div className="inline-flex rounded-full bg-slate-100 p-0.5 text-xs" role="group" aria-label="Alcohol history layout">
+                    {(["individual", "grouped"] as const).map((view) => (
+                      <button key={view} type="button" aria-pressed={alcoholHistoryMode === view}
+                        className={`rounded-full px-3 py-1.5 capitalize ${alcoholHistoryMode === view ? "bg-white font-medium text-slate-900" : "text-slate-600"}`}
+                        onClick={() => setAlcoholHistoryMode(view)}>{view}</button>
+                    ))}
+                  </div>
+                ) : null}
                 {historyIncludesAlcohol && alcoholLoading ? (
                   <p role="status" className="text-xs text-slate-500">Loading alcohol history…</p>
                 ) : null}
@@ -10733,6 +10768,31 @@ reasons: attentionReasons(task),
                   {medsHistoryDays.length ? (
                     medsHistoryDays.map(({ date, items, alcoholTotal }) => {
                       const orderedItems = items.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+                      const archived = archiveDates.has(date);
+                      const drinks = archiveDrinksByDate.get(date) ?? [];
+                      const timed = orderedItems.flatMap((item) => item.kind === "alcohol" ? [item.entry] : []);
+                      const renderDrink = (DrinkIcon: typeof Wine, name: string) => (
+                        <>
+                          <DrinkIcon data-drink-icon className="h-4 w-4 shrink-0" style={{ color: ALCOHOL_HISTORY_COLOUR }} aria-hidden />
+                          <span className="min-w-0 break-words font-medium">{name}</span>
+                        </>
+                      );
+                      const renderTimedDrink = (entry: AlcoholEntry) => {
+                        const DrinkIcon = alcoholDrinkIcons[trackerDrinkCategory(entry.drinkType)];
+                        return (
+                          <button key={entry.id} type="button" onClick={() => openAlcoholEntryEditor(entry)}
+                            className="flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left text-sm hover:bg-slate-50/80">
+                            {renderDrink(DrinkIcon, entry.drinkType)}
+                          </button>
+                        );
+                      };
+                      const timedDetail = alcoholHistoryMode === "individual" ? timed.map(renderTimedDrink)
+                        : timedAlcoholSessions.filter((session) => localDateISO(new Date(session[0].startedAt)) === date).map((session) => (
+                          <details key={session[0].id} className="border-t border-slate-200/60 py-2 text-sm">
+                            <summary className="cursor-pointer">Timed session · {session.length} {session.length === 1 ? "entry" : "entries"}</summary>
+                            {session.map(renderTimedDrink)}
+                          </details>
+                        ));
                       return (
                       <div key={date}>
                         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -10749,48 +10809,28 @@ reasons: attentionReasons(task),
                               <Wine className="h-4 w-4" aria-hidden />
                             </span>
                             <span className="font-medium" style={{ color: ALCOHOL_HISTORY_COLOUR }}>Alcohol</span>
-                            <span className="ml-auto text-right text-xs tabular-nums text-slate-600">
-                              {alcoholTotal.knownUnits === null ? "Units unknown" : `${(Math.round(alcoholTotal.knownUnits * 10) / 10).toFixed(1)} UK units`}
-                              {alcoholTotal.knownUnits !== null && alcoholTotal.unknownCount > 0 ? " + unknown" : ""}
-                            </span>
                           </div>
                         ) : null}
-                        {showAlcoholTotals && alcoholTotal?.uncertaintyFlags?.length ? (
-                          <p className="px-1 text-xs text-slate-500">
-                            {alcoholTotal.uncertaintyFlags.map((flag) => ALCOHOL_HISTORY_UNCERTAINTIES[flag] ?? flag).join(" · ")}
-                          </p>
-                        ) : null}
+                        {archived && drinks.length ? (
+                          <ul className="mt-2 divide-y divide-slate-200/60 border-t border-slate-200/60">
+                            {drinks.map((drink) => (
+                              <li key={drink.id} className="flex items-center gap-2 px-1 py-2 text-sm">
+                                {renderDrink(alcoholDrinkIcons[drink.category] ?? Wine, drink.name)}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : archived && !alcoholLoading ? <p className="text-xs text-slate-500">Historical drink details unavailable.</p> : null}
+                        {archived && timed.length ? (
+                          <details className="mt-2 rounded-lg bg-slate-50 px-2 py-1.5 text-xs text-slate-600">
+                            <summary className="cursor-pointer">Timed records</summary>
+                            {timedDetail}
+                          </details>
+                        ) : !archived && alcoholHistoryMode === "grouped" && timed.length ? timedDetail : null}
                         {orderedItems.length ? <div className="mt-2 divide-y divide-slate-200/60 border-t border-slate-200/60">
                           {orderedItems.map((item) => {
                               if (item.kind === "alcohol") {
-                                const entry = item.entry;
-                                const drinkOption = ALCOHOL_DRINK_TYPES.find((option) => option.id === entry.drinkType);
-                                const DrinkIcon = drinkOption?.Icon ?? Wine;
-                                return (
-                                  <button
-                                    key={entry.id}
-                                    type="button"
-                                    onClick={() => openAlcoholEntryEditor(entry)}
-                                    className="grid w-full grid-cols-[48px_1fr] items-center gap-3 rounded-lg px-1 py-2 text-left text-sm transition-colors hover:bg-slate-50/80"
-                                  >
-                                    <div className="tabular-nums text-[12px] text-slate-400">
-                                      {formatMedicationTime(entry.startedAt)}
-                                    </div>
-                                    <div className="flex min-w-0 items-center gap-2" style={{ color: ALCOHOL_HISTORY_COLOUR }}>
-                                      <DrinkIcon className="h-4 w-4 shrink-0" aria-hidden />
-                                      <div className="min-w-0">
-                                        <div className="truncate font-medium">{entry.drinkType}</div>
-                                        <div className="truncate text-[11px] text-slate-500">
-                                          {entry.quantity} {entry.quantity === 1 ? "drink" : "drinks"}
-                                          {entry.alcoholUnits !== null && entry.alcoholUnits !== undefined
-                                            ? ` · ${entry.alcoholUnits.toFixed(1)} units`
-                                            : ""}
-                                          {entry.endedAt ? ` · ${formatMedicationTime(entry.startedAt)}–${formatMedicationTime(entry.endedAt)}` : ""}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </button>
-                                );
+                                if (archiveDates.has(date) || alcoholHistoryMode === "grouped") return null;
+                                return renderTimedDrink(item.entry);
                               }
 
                               const entry = item.entry;
@@ -10864,7 +10904,7 @@ reasons: attentionReasons(task),
                     </div>
                     <SignalsTrackerAnalytics signal={trackerSignal} colour={trackerSubstance.color} today={trackerToday}
                       days={trackerDays} records={trackerRecords} covered={trackerCovered}
-                      alcoholSessions={trackerAlcoholSessions} reconstructedDates={trackerReconstructedDates} />
+                      alcoholSessions={trackerAlcoholSessions} missingDetailDates={trackerMissingDetailDates} />
                   </div>
                 ) : null}
               </div>

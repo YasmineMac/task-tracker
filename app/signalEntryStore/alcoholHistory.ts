@@ -33,6 +33,7 @@ export function resolveAlcoholHistoryTotal(
 export const ALCOHOL_HISTORY_UNCERTAINTIES: Record<string, string> = {
   date_uncertain: "Session date uncertain",
   drink_recall_uncertain: "One drink recalled with uncertainty",
+  serving_abv_estimated: "Serving and ABV estimated",
   quantity_unknown: "Drink quantity unknown",
 };
 
@@ -53,4 +54,26 @@ export function buildAlcoholTrackerDays(
     const flags = (day.uncertaintyFlags ?? []).map((flag) => ALCOHOL_HISTORY_UNCERTAINTIES[flag] ?? flag);
     return [day.date, { ...day, detail: [units, ...flags].join(" · ") }];
   }));
+}
+
+export type AlcoholHistoryDrink = {
+  id: string;
+  date: string;
+  name: string;
+  category: "wine" | "beer" | "cider" | "cocktail" | "spirit" | "vermouth" | "other";
+  quantity: number | null;
+  knownUnits: number | null;
+  uncertaintyFlags: string[];
+};
+
+export type AlcoholHistoryResponse = {
+  totals: AlcoholHistoryTotal[];
+  drinks: AlcoholHistoryDrink[];
+  coverage: { detailsAvailable: boolean; detailedDates: string[]; exactLinksAvailable: false };
+};
+
+export function archiveAlcoholDetail<T>(date: string, archive: ReadonlySet<string>, canonical: T[], timed: T[]) {
+  // Archive totals and detail have an approved source. Legacy records can still be
+  // inspected separately, because day-level reconciliation proves no row-level links.
+  return archive.has(date) ? { records: canonical, originals: timed } : { records: timed, originals: [] };
 }

@@ -15,7 +15,7 @@ const source = ts.transpileModule(readFileSync(require("node:path").join(__dirna
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function harness() {
+function harness(detailsError = false) {
   const device = {
     id: "device", sync_code: "scope", pairing_hash: hash(token), paired_at: null,
     revoked_at: null, pairing_expires_at: new Date(Date.now() + 60000).toISOString(),
@@ -30,6 +30,27 @@ function harness() {
         unknown_count: 1, uncertainty_flags: ["quantity_unknown"] }] }; } };
     }
     let update;
+    if (table === "alcohol_history_drinks") {
+      reads++;
+      return {
+        select(fields) { assert.match(fields, /estimated_uk_units/); return this; },
+        eq(key, value) {
+          assert.equal(value, key === "sync_code" ? "scope" : "reconstructed_20260825_20261129_v1");
+          return this;
+        },
+        order() { return this; },
+        limit(limit) {
+          assert.equal(limit, 94);
+          if (detailsError) return { error: { code: "fixture error" } };
+          return { data: Array.from({ length: 93 }, (_, index) => ({
+            source_row: index + 1, session_start_date: "2035-02-15",
+            drink_name: "Fixture wine", drink_category: "wine",
+            quantity: index === 0 ? null : "1", estimated_uk_units: index === 0 ? null : "2.50",
+            uncertainty_flags: index === 0 ? ["quantity_unknown", "date_uncertain", "drink_recall_uncertain"] : [],
+          })) };
+        },
+      };
+    }
     const filters = [];
     return {
       select() { return this; },
@@ -76,7 +97,7 @@ test("unpaired, forged and revoked devices cannot query alcohol history", async 
   app.device.revoked_at = null;
   app.device.session_expires_at = new Date(0).toISOString();
   assert.equal((await app.get(cookie)).status, 401);
-  assert.equal(app.reads(), 1);
+  assert.equal(app.reads(), 2);
 });
 
 test("pairing is same-origin, one-use, expiring and sets a persistent host-only cookie", async () => {
@@ -97,4 +118,31 @@ test("pairing is same-origin, one-use, expiring and sets a persistent host-only 
   const expired = harness();
   expired.device.pairing_expires_at = new Date(0).toISOString();
   assert.equal((await expired.post()).status, 401);
+});
+
+
+test("authorized device receives 93 date-only drinks alongside authoritative totals", async () => {
+  const app = harness();
+  const cookie = (await app.post()).headers.get("set-cookie").split(";")[0];
+  const response = await app.get(cookie);
+  const history = await response.json();
+  assert.equal(response.headers.get("vary"), "Cookie");
+  assert.equal(history.drinks.length, 93);
+  assert.equal(history.totals[0].knownUnits, 6.5);
+  assert.deepEqual(history.coverage, { detailsAvailable: true, detailedDates: ["2035-02-15"], exactLinksAvailable: false });
+  assert.equal(history.drinks[0].quantity, null);
+  assert.equal(history.drinks[0].knownUnits, null);
+  assert.deepEqual(history.drinks[0].uncertaintyFlags, ["quantity_unknown", "date_uncertain", "drink_recall_uncertain"]);
+  assert.equal(Object.keys(history.drinks[0]).some(key => /time|scope|source/i.test(key)), false);
+});
+
+test("drink lookup errors preserve authenticated daily totals with limited coverage", async () => {
+  const app = harness(true);
+  const cookie = (await app.post()).headers.get("set-cookie").split(";")[0];
+  const response = await app.get(cookie);
+  assert.equal(response.status, 200);
+  const history = await response.json();
+  assert.equal(history.totals[0].knownUnits, 6.5);
+  assert.deepEqual(history.drinks, []);
+  assert.equal(history.coverage.detailsAvailable, false);
 });
