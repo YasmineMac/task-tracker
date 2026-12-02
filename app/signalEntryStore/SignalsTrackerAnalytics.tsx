@@ -5,11 +5,12 @@ import { ChevronLeft, ChevronRight, CircleHelp, Coffee, CupSoda, Droplet, Leaf, 
 import { alcoholDrinkIcons } from "./alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR } from "./alcoholHistory";
 import {
+  alcoholPreferences, alcoholSeasonalPreferences, alcoholSessionSummary, alcoholWeeklyAverage, rankAlcoholDrinks,
   rankTrackerDrinks, trackerAnalytics, trackerChartTicks, trackerDrinkCategory, trackerDrinkRange, trackerDrinkShares, trackerRange, trackerShotEquivalents, typicalTrackerTime, type TrackerBar, type TrackerDay,
   type TrackerPeriod, type TrackerRecord, type TrackerSignal,
 } from "./trackerAnalytics";
 
-type Session = { date: string; start: string; end: string | null };
+type Session = Parameters<typeof alcoholSessionSummary>[0][number];
 type Props = {
   signal: TrackerSignal;
   colour: string;
@@ -33,6 +34,7 @@ const periodLabel = (date: string, period: TrackerPeriod) => new Intl.DateTimeFo
 const chartNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 12 });
 const shotNumber = new Intl.NumberFormat("en", { maximumSignificantDigits: 3 });
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const sessionTime = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 type ChartAxis = "week" | "month" | "year" | "buckets";
 
 function chartPointDescription(bar: TrackerBar, unit: string, shots: boolean) {
@@ -44,25 +46,27 @@ function chartPointDescription(bar: TrackerBar, unit: string, shots: boolean) {
   return `${bar.label}: ${value}${bar.partial ? " (partial data)" : ""}`;
 }
 
-function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shots = false }: {
-  title: string; bars: TrackerBar[]; colour: string; unit: string; threshold?: number; axis?: ChartAxis; shots?: boolean;
+function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shots = false, weeklyAlcohol = false }: {
+  title: string; bars: TrackerBar[]; colour: string; unit: string; threshold?: number; axis?: ChartAxis; shots?: boolean; weeklyAlcohol?: boolean;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
-  if (!bars.length) return null;
+  if (!bars.length && !weeklyAlcohol) return null;
   const plotAmount = shots ? trackerShotEquivalents : (amount: number) => amount;
   const ticks = trackerChartTicks(shots ? bars.map((bar) => ({ ...bar, value: bar.value === null ? null : plotAmount(bar.value) })) : bars, threshold);
   const max = ticks.at(-1)!;
   const active = bars.find((bar) => bar.key === (hovered ?? picked));
   const dense = axis === "month";
   const sparseLabels = axis === "buckets" && bars.length > 8;
-  const columns = `repeat(${bars.length}, minmax(${sparseLabels ? 16 : 0}px, 1fr))`;
+  const columns = `repeat(${bars.length}, minmax(${sparseLabels && !weeklyAlcohol ? 16 : 0}px, 1fr))`;
   const hasUnknown = bars.some((bar) => !bar.future && bar.value === null);
   const hasPartial = bars.some((bar) => bar.value !== null && bar.partial);
   return (
     <section aria-label={title} className="min-w-0 rounded-2xl border border-slate-200/70 bg-white p-3">
       <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      <div className="mt-3 flex items-start gap-1">
+      {weeklyAlcohol ? <p className="mt-1 flex items-center gap-2 text-xs text-slate-600"><span className="w-5 border-t border-dashed border-slate-600" aria-hidden />UK low-risk guideline: 14 units/week</p> : null}
+      {!bars.length ? <p className="mt-2 text-xs text-slate-600">No weekly records in this period.</p> : null}
+      {bars.length ? <div className="mt-3 flex items-start gap-1">
         <div className="relative h-24 min-w-7 shrink-0 text-right text-[9px] tabular-nums text-slate-600">
           {ticks.map((tick) => <span key={tick} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${100 - 100 * tick / max}%` }}>{(shots ? shotNumber : chartNumber).format(tick)}</span>)}
         </div>
@@ -81,7 +85,7 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
                   onPointerLeave={() => setHovered(null)}
                   onFocus={() => setHovered(bar.key)} onBlur={() => setHovered(null)}
                   className={`relative flex h-full min-w-0 items-end justify-center rounded-t-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-600 ${selected || hovered === bar.key ? "bg-slate-100/70" : ""}`}>
-                  {bar.future ? null : bar.value === null ? (
+                  {bar.future || (weeklyAlcohol && bar.value === null) ? null : bar.value === null ? (
                     <span aria-hidden className={`mb-1 h-1.5 w-1.5 shrink-0 rounded-full border ${bar.incomplete ? "border-dashed border-slate-500" : "border-slate-300"}`} />
                   ) : (
                     <span data-chart-bar aria-hidden className="w-3/5 max-w-[22px] rounded-t-sm"
@@ -95,18 +99,18 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
             {bars.map((bar, index) => {
               const label = axis === "week" ? WEEKDAYS[index] : dense ? Number(bar.key.slice(-2)) : bar.label;
               return <span key={bar.key} className="relative min-w-0 text-[9px] tabular-nums text-slate-600">
-                {!sparseLabels || index % Math.ceil(bars.length / 7) === 0
+                {!sparseLabels || index % Math.ceil(bars.length / (weeklyAlcohol ? 4 : 7)) === 0
                   ? <span className={`absolute whitespace-nowrap ${sparseLabels ? "left-0" : "left-1/2 -translate-x-1/2"} ${dense && index % 2 ? "top-3" : "top-0.5"}`}>{label}</span>
                   : null}
               </span>;
             })}
           </div>
         </div>
-      </div>
+      </div> : null}
       <p aria-live="polite" className="min-h-4 text-[11px] text-slate-600">
         {active ? chartPointDescription(active, unit, shots) : "Select a date or period for details."}
       </p>
-      {hasUnknown || hasPartial ? <p className="mt-0.5 text-[10px] text-slate-500">
+      {!weeklyAlcohol && (hasUnknown || hasPartial) ? <p className="mt-0.5 text-[10px] text-slate-500">
         {hasUnknown ? "Dots mark unavailable values." : ""}{hasUnknown && hasPartial ? " " : ""}{hasPartial ? "Muted bars show partial totals." : ""}
       </p> : null}
     </section>
@@ -128,6 +132,9 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
   onMetric?: (value: "quantity" | "units") => void;
 }) {
   const { shares, total } = trackerDrinkShares(bars);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const active = shares.find(({ key }) => key === (hovered ?? picked));
   const keys = shares.map(({ key }) => key).sort();
   const paletteFor = (key: string) => {
     const index = keys.indexOf(key);
@@ -140,6 +147,14 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
     const stop = `${paletteFor(key)} ${start}% ${start + percentage}%`;
     start += percentage;
     return [stop];
+  });
+  let rotation = 0;
+  const segments = shares.flatMap((share) => {
+    if (!share.percentage) return [];
+    const angle = share.percentage * 3.6;
+    const segment = { ...share, angle, rotation };
+    rotation += angle;
+    return [segment];
   });
   const hasPartial = shares.some(({ partial, value }) => partial && value !== null);
   return (
@@ -156,12 +171,36 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
       {bars.length ? (
         <>
           <div className={`mx-auto mt-4 grid max-w-lg items-center gap-4 sm:gap-6 ${total > 0 ? alcohol ? "grid-cols-[minmax(84px,1fr)_minmax(0,2fr)]" : "grid-cols-[minmax(112px,2fr)_minmax(0,3fr)] sm:grid-cols-[minmax(144px,2fr)_minmax(0,3fr)]" : ""}`}>
-            {total > 0 ? <div className="relative grid aspect-square w-full max-w-[190px] place-items-center justify-self-center rounded-full" data-drink-doughnut aria-hidden
+            {total > 0 ? alcohol ? (
+              <svg viewBox="0 0 100 100" className="w-full max-w-[190px] overflow-visible justify-self-center" role="group" aria-label="Alcohol breakdown segments">
+                {segments.map((segment) => {
+                  const description = `${segment.label}: ${fmt(segment.value, basis === "units" ? "UK units" : "drinks")}, ${segment.displayPercentage}%`;
+                  return (
+                    <circle key={segment.key} cx="50" cy="50" r="37" pathLength="360" fill="none"
+                      stroke={paletteFor(segment.key)} strokeWidth={active?.key === segment.key ? 26 : 20}
+                      strokeDasharray={`${segment.angle} ${360 - segment.angle}`} transform={`rotate(${segment.rotation - 90} 50 50)`}
+                      opacity={active && active.key !== segment.key ? 0.6 : 1}
+                      data-alcohol-segment={segment.key} role="button" tabIndex={0} aria-label={description}
+                      aria-pressed={picked === segment.key} className="cursor-pointer"
+                      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(segment.key); }}
+                      onPointerLeave={() => setHovered(null)}
+                      onFocus={() => setHovered(segment.key)} onBlur={() => setHovered(null)}
+                      onClick={() => setPicked(picked === segment.key ? null : segment.key)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setPicked(picked === segment.key ? null : segment.key);
+                        }
+                      }} />
+                  );
+                })}
+              </svg>
+            ) : <div className="relative grid aspect-square w-full max-w-[190px] place-items-center justify-self-center rounded-full" data-drink-doughnut aria-hidden
               style={{ background: stops.length === 1 ? paletteFor(shares.find(({ percentage }) => percentage)!.key) : `conic-gradient(${stops.join(", ")})` }}>
               <div className="aspect-square w-[58%] rounded-full bg-white" data-drink-doughnut-hole />
             </div> : null}
             <ul className="grid min-w-0 gap-1.5">
-              {shares.map((share) => {
+              {(alcohol ? shares.slice(0, 10) : shares).map((share) => {
                 const Icon = alcohol ? alcoholDrinkIcons[share.category ?? trackerDrinkCategory(share.label)] : coffeeLegendIcon(share.label);
                 const value = share.displayPercentage === null ? share.value === null ? "Unknown" : "—" : `${number.format(share.displayPercentage)}%`;
                 return (
@@ -172,14 +211,17 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
                   </li>
                 );
               })}
-              {hasPartial ? (
-                <li className="flex items-center gap-1.5 text-xs text-slate-600">
-                  <CircleHelp className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span>Unknown amounts</span>
-                </li>
-              ) : null}
             </ul>
           </div>
+          {hasPartial || (alcohol && shares.slice(10).some(({ value }) => value === null)) ? (
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-600">
+              <CircleHelp className="h-3.5 w-3.5 shrink-0" aria-hidden /> Unknown amounts
+            </p>
+          ) : null}
+          {alcohol && active ? <p role="status" className="mt-2 text-xs text-slate-700">
+            {active.label} · {active.value === 1 && basis === "quantity" ? "1 drink" : fmt(active.value, basis === "units" ? "UK units" : "drinks")} · {active.displayPercentage}%
+            {active.partial ? " · incomplete" : ""}
+          </p> : null}
           {!total ? <p className="mt-2 text-[11px] text-slate-500">No positive known values to chart.</p> : null}
         </>
       ) : <p className="mt-1 text-xs text-slate-500">No detailed entries in this period.</p>}
@@ -210,12 +252,18 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
   const sessions = alcoholSessions.filter((session) => inRange(session.date));
   const metrics: [string, string][] = [];
   if (signal === "alcohol") {
-    metrics.push(["Total UK units consumed", fmt(model.total, unit) + (model.total !== null && model.partial ? " known" : "")],
-      ["Average per drinking day", fmt(model.average, unit)], ["Drinking days", fmt(model.activeDays)],
-      ["Alcohol-free days", fmt(model.inactiveDays)], ["Longest alcohol-free streak", fmt(model.longest, "days")]);
+    const weekly = alcoholWeeklyAverage(days, today, covered);
+    const summary = alcoholSessionSummary(sessions);
+    const heaviest = summary.heaviest;
+    const finishDate = heaviest ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(heaviest.end) : "";
+    const crossesDate = heaviest && new Date(heaviest.start).toDateString() !== new Date(heaviest.end).toDateString();
     metrics.push(
-      ["Typical session start", typicalTrackerTime(sessions.map((session) => session.start)) ?? "Unavailable"],
-      ["Typical session finish", typicalTrackerTime(sessions.flatMap((session) => session.end ? [session.end] : [])) ?? "Unavailable"],
+      ["Average UK units per week", weekly.value === null ? "Unavailable" : `${fmt(weekly.value, "UK units")}${weekly.partial ? " · incomplete" : ""}`],
+      ["Typical session start", summary.start ?? "Unavailable"],
+      ["Typical session finish", summary.finish ?? "Unavailable"],
+      ["Heaviest drinking session", heaviest
+        ? `${periodLabel(heaviest.date, "week")} · ${sessionTime.format(heaviest.start)}–${sessionTime.format(heaviest.end)}${crossesDate ? ` (${finishDate})` : ""} · ${fmt(heaviest.units, "UK units")}${heaviest.partial ? " known" : ""}`
+        : "Unavailable"],
     );
   } else if (signal === "caffeine") {
     metrics.push(["Average daily consumption", fmt(model.average, unit)], ["Highest daily consumption", fmt(model.highest, unit) + (model.highest !== null && model.partial ? " known" : "")],
@@ -267,22 +315,90 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
         </div>
         {period === "month" && signal !== "alcohol" ? (
           <BarChart key={`weekly-${range.start}`} title={frequency ? "Weekly logging frequency" : "Weekly consumption"}
-            bars={model.bars("week", frequency ? "days" : "amount")} colour={colour} unit={frequency ? "days" : unit} />
+            bars={model.bars("week", frequency ? "days" : "amount")} colour={colour} unit={frequency ? "days" : unit} shots={signal === "caffeine"} />
         ) : null}
         {consumption ? <BarChart key={`weekday-${range.start}`} title={signal === "alcohol" ? "Weekday drinking patterns" : "Weekday consumption"}
           bars={model.bars("weekday", signal === "alcohol" ? "days" : "amount")} colour={colour}
           unit={signal === "alcohol" ? "drinking days" : unit} shots={signal === "caffeine"} /> : null}
         {signal === "alcohol" ? (
-          <BarChart key={`guideline-${period}-${range.start}`} title="Weekly consumption vs UK 14-unit guideline"
-            bars={model.guideline} colour={colour} unit={unit} threshold={14} />
+          <BarChart key={`guideline-${period}-${range.start}`} title="Weekly alcohol consumption"
+            bars={model.guideline} colour={colour} unit={unit} threshold={14} weeklyAlcohol />
         ) : null}
       </div>
       {coffee ? <DrinkDoughnut title="Coffee type breakdown" bars={coffee} basis="quantity" /> : null}
       {signal === "alcohol" && (records.some(({ date }) => inBreakdownRange(date)) || !detailsUnavailable) ? (
-        <DrinkDoughnut title="Alcohol breakdown" bars={rankTrackerDrinks(records, breakdownRange, today, drinkMetric)}
+        <DrinkDoughnut title="Alcohol breakdown" bars={rankAlcoholDrinks(records, breakdownRange, today, drinkMetric)}
           basis={drinkMetric} alcohol onMetric={setDrinkMetric} />
       ) : null}
+      {signal === "alcohol" ? <AlcoholPreferenceInsights records={records} rangeRecords={records.filter(({ date }) => inBreakdownRange(date))} today={today} /> : null}
+      {signal === "alcohol" && selectedRecords.some(({ timestamp }) => !timestamp) ? <p className="text-xs text-slate-500">Drinks without reliable timing are unassigned to sessions.</p> : null}
       {detailsUnavailable ? <p className="text-xs text-slate-500">Drink details are unavailable for part or all of this period.</p> : null}
     </section>
+  );
+}
+
+function AlcoholPreferenceInsights({ records, rangeRecords, today }: {
+  records: TrackerRecord[]; rangeRecords: TrackerRecord[]; today: string;
+}) {
+  const preferences = alcoholPreferences(rangeRecords, today);
+  const seasons = alcoholSeasonalPreferences(records, today);
+  const changes = seasons.flatMap((season, index) => {
+    const previous = seasons[index - 1];
+    if (!previous?.quantityCategory || !season.quantityCategory || previous.quantityCategory === season.quantityCategory) return [];
+    return [`${previous.label}: ${previous.quantityCategory} → ${season.label}: ${season.quantityCategory}`];
+  });
+  const categories = ["Wine", "Spirits and spirit-based drinks", "Beer", "Cider", "Other / unknown"];
+  const share = (values: typeof preferences.units, category: string) => {
+    const row = values.find(({ label }) => label === category);
+    if (!row) return "—";
+    if (row.displayPercentage === null) return row.value === null ? "Unknown" : "—";
+    return `${number.format(row.displayPercentage)}%${row.partial ? " known" : ""}`;
+  };
+  return (
+    <>
+      <section aria-label="Drink category insights" className="rounded-2xl border border-slate-200/70 bg-white p-3">
+        <h3 className="text-sm font-semibold">Drink category insights</h3>
+        <table className="mt-2 w-full text-left text-xs">
+          <thead><tr><th scope="col">Category</th><th scope="col" className="text-right">Quantity</th><th scope="col" className="text-right">UK units</th></tr></thead>
+          <tbody>{categories.map((category) => <tr key={category} className="border-t border-slate-100">
+            <th scope="row" className="py-1.5 pr-2 font-normal">{category}</th>
+            <td className="text-right tabular-nums">{share(preferences.quantities, category)}</td>
+            <td className="text-right tabular-nums">{share(preferences.units, category)}</td>
+          </tr>)}</tbody>
+        </table>
+        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+          {([
+            ["Top category by recorded quantity", preferences.quantityCategory],
+            ["Top category by known units", preferences.unitCategory],
+            ["Most popular drink", preferences.quantityDrink],
+            ["Top drink by known units", preferences.unitDrink],
+          ] as const).map(([label, value]) => <div key={label}>
+            <dt className="text-slate-600">{label}</dt><dd className="font-medium">{value ?? "Unavailable"}</dd>
+          </div>)}
+        </dl>
+      </section>
+      <section aria-label="Seasonal preferences" className="rounded-2xl border border-slate-200/70 bg-white p-3">
+        <h3 className="text-sm font-semibold">Seasonal preferences</h3>
+        {seasons.length < 2 ? <p className="mt-2 text-xs text-slate-600">Seasonal comparisons need recorded quantities on at least two dates in each of two seasons.</p> : (
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {changes.length ? <ul className="space-y-1 text-xs text-slate-600 sm:col-span-2" aria-label="Changes in leading category by recorded quantity">
+              {changes.map((change) => <li key={change}>{change}</li>)}
+            </ul> : null}
+            {seasons.map((season) => <div key={season.label} className="rounded-lg border border-slate-100 p-2 text-xs">
+              <h4 className="font-semibold">{season.label}</h4>
+              <p className="mt-1">Most popular: {season.quantityDrink ?? "Unavailable"}</p>
+              <table className="mt-2 w-full text-left">
+                <thead><tr><th scope="col">Category</th><th scope="col" className="text-right">Quantity</th><th scope="col" className="text-right">UK units</th></tr></thead>
+                <tbody>{categories.map((category) => <tr key={category}>
+                  <th scope="row" className="py-0.5 pr-2 font-normal">{category}</th>
+                  <td className="text-right tabular-nums">{share(season.quantities, category)}</td>
+                  <td className="text-right tabular-nums">{share(season.units, category)}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>)}
+          </div>
+        )}
+      </section>
+    </>
   );
 }

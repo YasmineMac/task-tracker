@@ -183,7 +183,7 @@ import {
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
 import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
-import { readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
+import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
@@ -6425,15 +6425,29 @@ useEffect(() => {
   }, [importedAlcoholHistory, medsHistoryItems, visibleHistoryFilter]);
 
   const trackerToday = isValidISODate(clientToday) ? clientToday : todayISO();
+  const trackerAlcoholSessions = useMemo(() => identifyAlcoholSessions(
+    [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => archiveDates.has(date) ? [] : entries),
+    (date) => localDateISO(date),
+  ).sessions, [alcoholEntriesBySessionDate, archiveDates]);
+  const trackerTimedDrinksByDate = useMemo(() => {
+    const dates = new Map<string, AlcoholEntry[]>();
+    for (const session of trackerAlcoholSessions) {
+      if (archiveDates.has(session.date)) continue;
+      const drinks = dates.get(session.date) ?? [];
+      drinks.push(...session.drinks);
+      dates.set(session.date, drinks);
+    }
+    return dates;
+  }, [trackerAlcoholSessions, archiveDates]);
   const trackerRecords = useMemo<TrackerRecord[]>(() => {
     if (trackerSignal === "alcohol") {
-      const dates = new Set([...archiveDates, ...alcoholEntriesBySessionDate.keys()]);
+      const dates = new Set([...archiveDates, ...trackerTimedDrinksByDate.keys()]);
       return [...dates].flatMap((date) => archiveAlcoholDetail<TrackerRecord>(date, archiveDates,
         (archiveDrinksByDate.get(date) ?? []).map((drink) => ({
           date, timestamp: null, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
           amount: drink.knownUnits,
         })),
-        (alcoholEntriesBySessionDate.get(date) ?? []).map((entry) => ({
+        (trackerTimedDrinksByDate.get(date) ?? []).map((entry) => ({
           date, timestamp: entry.startedAt, label: entry.drinkType, quantity: entry.quantity,
           amount: typeof entry.alcoholUnits === "number" && Number.isFinite(entry.alcoholUnits) && entry.alcoholUnits >= 0 ? entry.alcoholUnits : null,
         })),
@@ -6451,17 +6465,17 @@ useEffect(() => {
           : undefined,
       }];
     });
-  }, [alcoholEntriesBySessionDate, archiveDates, archiveDrinksByDate, sortedMedicationEntries, trackerSignal]);
+  }, [trackerTimedDrinksByDate, archiveDates, archiveDrinksByDate, sortedMedicationEntries, trackerSignal]);
 
   const trackerDays = useMemo((): Map<string, TrackerDay> => {
     if (trackerSignal !== "alcohol") return trackerDailyRecords(trackerRecords.filter(({ date }) => date <= trackerToday));
-    const dates = new Set([...alcoholEntriesBySessionDate.keys(), ...importedAlcoholHistory.map(({ date }) => date)]);
-    const alcoholDays = buildAlcoholTrackerDays(importedAlcoholHistory, alcoholEntriesBySessionDate, new Set([...dates].filter((date) => date <= trackerToday)));
+    const dates = new Set([...trackerTimedDrinksByDate.keys(), ...importedAlcoholHistory.map(({ date }) => date)]);
+    const alcoholDays = buildAlcoholTrackerDays(importedAlcoholHistory, trackerTimedDrinksByDate, new Set([...dates].filter((date) => date <= trackerToday)));
     return new Map([...alcoholDays].map(([date, day]) => [date, {
-      amount: day.knownUnits, count: alcoholEntriesBySessionDate.get(date)?.length ?? 0,
+      amount: day.knownUnits, count: trackerTimedDrinksByDate.get(date)?.length ?? 0,
       unknown: day.unknownCount > 0, detail: day.detail,
     }]));
-  }, [alcoholEntriesBySessionDate, importedAlcoholHistory, trackerRecords, trackerSignal, trackerToday]);
+  }, [trackerTimedDrinksByDate, importedAlcoholHistory, trackerRecords, trackerSignal, trackerToday]);
 
   const trackerCovered = trackerSignal === "alcohol" ? importedAlcoholCovered && alcoholEntriesCovered : medicationTrackerLoad === "ready";
   const trackerSubstance = useMemo<MedicationTrackerSubstance>(() => {
@@ -6495,14 +6509,6 @@ useEffect(() => {
     const dayCount = Math.round((Date.parse(trackerToday) - Date.parse(start)) / 86400000) + 1;
     return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
   }, [trackerToday]);
-  const trackerAlcoholSessions = useMemo(() => timedAlcoholSessions.flatMap((session) => {
-    const start = session[0].startedAt;
-    const end = session.every((entry) => entry.endedAt)
-      ? session.map((entry) => entry.endedAt!).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null
-      : null;
-    const date = localDateISO(new Date(start));
-    return archiveDates.has(date) ? [] : [{ date, start, end }];
-  }), [archiveDates, timedAlcoholSessions]);
   const trackerMissingDetailDates = useMemo(() => new Set([...archiveDates].filter((date) => !archiveDrinksByDate.has(date))), [archiveDates, archiveDrinksByDate]);
   const trackerPending = trackerSignal === "alcohol" ? alcoholLoading : medicationTrackerLoad === "loading";
   const trackerShowingData = trackerSignal === "alcohol" ? showAlcoholTotals : !trackerPending || trackerDays.size > 0;

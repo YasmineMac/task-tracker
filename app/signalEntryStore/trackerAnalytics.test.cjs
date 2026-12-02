@@ -56,7 +56,8 @@ test("missing amounts and incomplete sources stay distinct from genuine zero", (
   assert.equal(trackerAnalytics(unknown, range, range.end, "vyvanse", true).activeDays, 1);
   const partial = trackerAnalytics(new Map([["2035-01-01", day(5)]]), range, range.end, "alcohol", false);
   assert.equal(partial.inactiveDays, null);
-  assert.equal(partial.guideline[0].value, null);
+  assert.equal(partial.guideline[0].value, 5);
+  assert.equal(partial.guideline[0].partial, true);
   assert.equal(partial.bars("day", "amount")[1].value, null);
   assert.equal(trackerAnalytics(new Map([["2035-01-01", day(0)]]), range, range.end, "caffeine", true).total, 0);
   assert.equal(trackerAnalytics(new Map(), range, range.end, "caffeine", true).total, null);
@@ -235,4 +236,87 @@ test("all drink categories contribute to period percentages in both metrics", ()
     assert.equal(shares.reduce((sum, share) => sum + Math.round((share.displayPercentage ?? 0) * 10), 0), 1000);
   }
   assert.equal(records.length, 17);
+});
+
+test("six-hour sessions use recorded end, cross midnight and leave missing timestamps unassigned", () => {
+  const localDate = (date) => date.toISOString().slice(0, 10);
+  const drink = (startedAt, endedAt, alcoholUnits) => ({ startedAt, endedAt, alcoholUnits });
+  const result = model.identifyAlcoholSessions([
+    drink("2035-02-02T23:00:00Z", null, 2),
+    drink("2035-02-01T21:00:00Z", null, 3),
+    drink("2035-02-01T23:00:00Z", "2035-02-02T00:00:00Z", 4),
+    drink("2035-02-02T06:00:00Z", null, null),
+    drink("2035-02-02T12:00:01Z", null, 1),
+    drink(null, null, 100),
+    drink("2035-02-03T02:00:00Z", "2035-02-03T03:00:00Z", 5),
+  ], localDate);
+  assert.deepEqual(Array.from(result.sessions, (s) => [s.date, s.drinks.length, s.units, s.partial]), [
+    ["2035-02-01", 3, 7, true], ["2035-02-02", 1, 1, false], ["2035-02-02", 2, 7, false],
+  ]);
+  assert.equal(result.sessions[2].end, Date.parse("2035-02-03T03:00:00Z"));
+  assert.equal(result.unassigned.length, 1);
+  assert.equal(model.alcoholSessionSummary(result.sessions).heaviest, result.sessions[0]);
+});
+
+test("median clock times span midnight and the heaviest occasion beats separate sessions on one date", () => {
+  const localTime = (time) => new Date("2035-02-01T" + time).valueOf();
+  const local = (start, end, units) => ({ date: "2035-02-01", start: localTime(start), end: localTime(end), units, partial: false, drinks: [] });
+  const sessions = [local("23:00", "23:30", 5), local("01:00", "00:30", 5), local("00:00", "00:00", 9)];
+  const summary = model.alcoholSessionSummary(sessions);
+  assert.equal(summary.start, "00:00");
+  assert.equal(summary.finish, "00:00");
+  assert.equal(summary.heaviest.units, 9);
+  assert.equal(model.alcoholSessionSummary([]).finish, null);
+});
+
+test("weekly average spans all inclusive calendar weeks and discloses missing units", () => {
+  const days = new Map([["2035-02-02", day(6)], ["2035-02-19", day(9, true)], ["2035-02-26", day(30)]]);
+  const average = model.alcoholWeeklyAverage(days, "2035-02-20", true);
+  assert.equal(average.weeks, 4);
+  assert.equal(average.value, 3.75);
+  assert.equal(average.partial, true);
+  const weeks = trackerAnalytics(days, trackerRange("2035-02-20", "month", 0), "2035-02-20", "alcohol", true).guideline;
+  assert.deepEqual(Array.from(weeks, ({ value }) => value), [6, null, null, 9]);
+});
+
+test("alcohol analytics consolidates clear variants and keeps every distinct drink in the breakdown", () => {
+  const date = "2035-02-01";
+  const records = Array.from({ length: 12 }, (_, i) => ({ date, label: `Drink ${i}`, quantity: 1, amount: 2 }));
+  records.push(
+    { date, label: "White wine small glass", quantity: 2, amount: 1.5 },
+    { date, label: "White wine", quantity: 3, amount: 5.4 },
+    { date, label: "Gin & tonic", quantity: 1, amount: 2 },
+    { date, label: "Gin and tonic", quantity: 1, amount: null },
+    { date, label: "Espresso martini", quantity: 1, amount: 2 },
+    { date, label: "Espresso martini shot", quantity: 1, amount: 1 },
+  );
+  for (const [metric, total, wine] of [["quantity", 21, 5], ["units", 35.9, 6.9]]) {
+    const bars = model.rankAlcoholDrinks(records, { start: date, end: date }, date, metric);
+    const result = model.trackerDrinkShares(bars);
+    assert.equal(result.shares.length, 16);
+    assert.equal(result.shares[0].label, "White wine");
+    assert.equal(result.shares[0].value, wine);
+    assert(Math.abs(result.total - total) < 1e-10);
+    assert.equal(result.shares.reduce((sum, row) => sum + Math.round(row.displayPercentage * 10), 0), 1000);
+  }
+  assert.equal(records[12].label, "White wine small glass");
+});
+
+test("seasonal preferences compare quantities and UK units independently and group winter across years", () => {
+  const drink = (date, label, category, quantity, amount) => ({ date, label, category, quantity, amount });
+  const drinks = [
+    drink("2034-12-31", "Wine", "wine", 3, 2),
+    drink("2035-01-03", "Cocktail", "cocktail", 1, 10),
+    drink("2035-03-01", "Lager", "beer", 2, null),
+    drink("2035-04-04", "Cider", "cider", 1, 4),
+    drink("2035-06-01", "Wine", "wine", 1, 2),
+  ];
+  assert.equal(model.alcoholSeason("2035-02-28").year, 2034);
+  assert.equal(model.alcoholSeason("2035-09-01").name, "Autumn");
+  const results = model.alcoholSeasonalPreferences(drinks, "2035-12-31");
+  assert.deepEqual(Array.from(results, ({ label }) => label), ["Winter 2034–2035", "Spring 2035"]);
+  assert.equal(results[0].quantityCategory, "Wine");
+  assert.equal(results[0].unitCategory, "Spirits and spirit-based drinks");
+  assert.equal(results[0].quantityDrink, "Wine");
+  assert.equal(results[0].unitDrink, "Cocktail");
 });

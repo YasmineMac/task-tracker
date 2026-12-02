@@ -138,22 +138,21 @@ export function trackerAnalytics(days: ReadonlyMap<string, TrackerDay>, range: T
     });
   };
 
-  const guideline = signal === "alcohol" ? bars("week", "amount").map((bar) => {
+  const guideline = signal === "alcohol" ? bars("week", "amount").filter((bar) => !bar.future).flatMap((bar) => {
     const week = trackerRange(bar.key, "week", 0);
-    // Compare the entire Monday–Sunday week, even when the period cuts through it.
-    if (!first || !covered || week.end < first || bar.future) return { ...bar, value: null, partial: false };
+    if (!first || week.end < first) return [];
     const allDays: TrackerDay[] = [];
     for (let date = week.start; date <= week.end && date <= today; date = shiftDate(date, 1)) {
       const day = days.get(date);
       if (day) allDays.push(day);
     }
     const incomplete = allDays.some((day) => day.unknown);
-    return {
+    return [{
       ...bar,
-      value: sumAmounts(allDays),
+      value: allDays.length ? sumAmounts(allDays) : null,
       incomplete,
-      partial: week.end > today || week.start < first || incomplete,
-    };
+      partial: !covered || week.end > today || week.start < first || incomplete,
+    }];
   }) : [];
   const amounts = logged.flatMap((day) => day.amount === null ? [] : [day.amount]);
   return {
@@ -248,4 +247,133 @@ export function trackerDrinkShares(bars: TrackerBar[]) {
 
 export function trackerShotEquivalents(mg: number) {
   return mg / 65;
+}
+
+export const ALCOHOL_SESSION_GAP_HOURS = 6;
+const DAY_MS = 86_400_000;
+
+export type TimedTrackerDrink = { startedAt: string | null; endedAt?: string | null; alcoholUnits?: number | null };
+
+export function identifyAlcoholSessions<T extends TimedTrackerDrink>(records: readonly T[], localDate: (date: Date) => string) {
+  const unassigned: T[] = [];
+  const timed = records.flatMap((record) => {
+    const start = record.startedAt ? Date.parse(record.startedAt) : NaN;
+    if (!Number.isFinite(start)) {
+      unassigned.push(record);
+      return [];
+    }
+    const end = record.endedAt ? Date.parse(record.endedAt) : NaN;
+    return [{ record, start, end: end >= start ? end : start }];
+  }).sort((a, b) => a.start - b.start);
+  const sessions: { date: string; start: number; end: number; units: number | null; partial: boolean; drinks: T[] }[] = [];
+  for (const drink of timed) {
+    let session = sessions.at(-1);
+    if (!session || drink.start - session.end > ALCOHOL_SESSION_GAP_HOURS * 3_600_000) {
+      session = { date: localDate(new Date(drink.start)), start: drink.start, end: drink.end, units: null, partial: false, drinks: [] };
+      sessions.push(session);
+    }
+    session.drinks.push(drink.record);
+    session.end = Math.max(session.end, drink.end);
+    const units = drink.record.alcoholUnits;
+    if (typeof units === "number" && Number.isFinite(units) && units >= 0) session.units = (session.units ?? 0) + units;
+    else session.partial = true;
+  }
+  return { sessions, unassigned };
+}
+
+export function alcoholSessionSummary(sessions: readonly ReturnType<typeof identifyAlcoholSessions>["sessions"][number][]) {
+  // Evening and early-morning times occupy the same night on a noon-to-noon clock.
+  const typical = (instants: number[]) => {
+    const minutes = instants.map((instant) => {
+      const time = new Date(instant);
+      return (time.getHours() * 60 + time.getMinutes() + 720) % 1440;
+    }).sort((a, b) => a - b);
+    if (!minutes.length) return null;
+    const minute = (Math.round((minutes[Math.floor((minutes.length - 1) / 2)] + minutes[Math.floor(minutes.length / 2)]) / 2) + 720) % 1440;
+    return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  };
+  return {
+    start: typical(sessions.map(({ start }) => start)),
+    finish: typical(sessions.map(({ end }) => end)),
+    heaviest: sessions.reduce<(typeof sessions)[number] | null>((best, session) =>
+      session.units !== null && (best?.units == null || session.units > best.units) ? session : best, null),
+  };
+}
+
+export function alcoholWeeklyAverage(days: ReadonlyMap<string, TrackerDay>, today: string, covered: boolean) {
+  const recorded = [...days].filter(([date, day]) => date <= today && ((day.amount ?? 0) > 0 || day.unknown)).sort(([a], [b]) => a.localeCompare(b));
+  if (!recorded.length) return { value: null, weeks: 0, partial: !covered };
+  const first = trackerRange(recorded[0][0], "week", 0).start;
+  const last = trackerRange(recorded.at(-1)![0], "week", 0).start;
+  const weeks = (Date.parse(last) - Date.parse(first)) / (7 * DAY_MS) + 1;
+  const known = sumAmounts(recorded.map(([, day]) => day));
+  return { value: known === null ? null : known / weeks, weeks, partial: !covered || recorded.some(([, day]) => day.unknown) };
+}
+
+const ALCOHOL_ANALYTICS_NAMES: Readonly<Record<string, string>> = {
+  "cider pint": "Cider",
+  "gin and tonic": "Gin and tonic",
+  "hanami cocktail": "Hanami vodka lychee cocktail",
+  "heineken": "Heineken",
+  "heineken beer": "Heineken",
+  "passion fruit martini": "Passion fruit martini",
+  "gin lime basil cocktail": "Gin lime basil cocktail",
+  "rubabu": "Zuma Rubabu cocktail",
+  "sangria half shared jug": "Sangria",
+  "sweet vermouth small glass": "Sweet vermouth",
+  "verdejo small glass": "Verdejo",
+  "vodka fruit juice double": "Double vodka fruit juice",
+  "vodka shots": "Vodka shot",
+  "white wine small glass": "White wine",
+};
+
+export function rankAlcoholDrinks(records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units") {
+  return rankTrackerDrinks(records.map((record) => {
+    const name = record.label?.trim().replace(/[-/]/g, " ").replace(/&/g, " and ").replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+    return { ...record, label: name ? ALCOHOL_ANALYTICS_NAMES[name.toLowerCase()] ?? name : record.label };
+  }), range, today, metric);
+}
+
+export function alcoholPreferenceCategory(record: TrackerRecord) {
+  const category = record.category ?? trackerDrinkCategory(record.label ?? "");
+  if (category === "wine" || category === "vermouth") return "Wine";
+  if (category === "spirit" || category === "cocktail") return "Spirits and spirit-based drinks";
+  if (category === "beer") return "Beer";
+  if (category === "cider") return "Cider";
+  return "Other / unknown";
+}
+
+export function alcoholPreferences(records: TrackerRecord[], today: string) {
+  const range = { start: "0000-01-01", end: today };
+  const categories = records.map((record) => ({ ...record, label: alcoholPreferenceCategory(record) }));
+  const quantities = trackerDrinkShares(rankTrackerDrinks(categories, range, today, "quantity")).shares;
+  const units = trackerDrinkShares(rankTrackerDrinks(categories, range, today, "units")).shares;
+  const leader = (shares: typeof quantities) => shares.find(({ value }) => value !== null && value > 0)?.label;
+  return { quantities, units, quantityCategory: leader(quantities), unitCategory: leader(units),
+    quantityDrink: leader(trackerDrinkShares(rankAlcoholDrinks(records, range, today, "quantity")).shares),
+    unitDrink: leader(trackerDrinkShares(rankAlcoholDrinks(records, range, today, "units")).shares) };
+}
+
+export function alcoholSeason(date: string) {
+  const month = Number(date.slice(5, 7));
+  const year = Number(date.slice(0, 4));
+  return {
+    name: month >= 3 && month <= 5 ? "Spring" : month >= 6 && month <= 8 ? "Summer" : month >= 9 && month <= 11 ? "Autumn" : "Winter",
+    year: month === 1 || month === 2 ? year - 1 : year,
+  };
+}
+
+export function alcoholSeasonalPreferences(records: TrackerRecord[], today: string) {
+  const groups = new Map<string, TrackerRecord[]>();
+  for (const record of records) {
+    if (record.date > today) continue;
+    const { name, year } = alcoholSeason(record.date);
+    const key = name === "Winter" ? `Winter ${year}–${year + 1}` : `${name} ${year}`;
+    const group = groups.get(key) ?? [];
+    group.push(record);
+    groups.set(key, group);
+  }
+  return [...groups].filter(([, group]) => new Set(group.filter(({ quantity }) => typeof quantity === "number" && quantity > 0).map(({ date }) => date)).size >= 2)
+    .sort(([, a], [, b]) => a.map(({ date }) => date).sort()[0].localeCompare(b.map(({ date }) => date).sort()[0]))
+    .map(([label, group]) => ({ label, ...alcoholPreferences(group, today) }));
 }
