@@ -38,14 +38,14 @@ function harness(detailsError = false) {
           assert.equal(value, key === "sync_code" ? "scope" : "reconstructed_20260825_20261129_v1");
           return this;
         },
-        order() { return this; },
-        limit(limit) {
-          assert.equal(limit, 94);
+        order(column) {
+          if (column === "session_start_date") return this;
+          assert.equal(column, "source_row");
           if (detailsError) return { error: { code: "fixture error" } };
           return { data: Array.from({ length: 93 }, (_, index) => ({
             source_row: index + 1, session_start_date: "2035-02-15",
             drink_name: "Fixture wine", drink_category: "wine",
-            quantity: index === 0 ? null : "1", estimated_uk_units: index === 0 ? null : "2.50",
+            quantity: index === 0 ? null : "3.000", estimated_uk_units: index === 0 ? null : "5.400",
             uncertainty_flags: index === 0 ? ["quantity_unknown", "date_uncertain", "drink_recall_uncertain"] : [],
           })) };
         },
@@ -130,6 +130,8 @@ test("authorized device receives 93 date-only drinks alongside authoritative tot
   assert.equal(history.drinks.length, 93);
   assert.equal(history.totals[0].knownUnits, 6.5);
   assert.deepEqual(history.coverage, { detailsAvailable: true, detailedDates: ["2035-02-15"], exactLinksAvailable: false });
+  assert.equal(history.drinks[1].quantity, 3);
+  assert.equal(history.drinks[1].knownUnits, 5.4);
   assert.equal(history.drinks[0].quantity, null);
   assert.equal(history.drinks[0].knownUnits, null);
   assert.deepEqual(history.drinks[0].uncertaintyFlags, ["quantity_unknown", "date_uncertain", "drink_recall_uncertain"]);

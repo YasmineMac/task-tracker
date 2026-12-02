@@ -150,18 +150,46 @@ test("chart ticks use a zero baseline and put the weekly reference inside the nu
   assert(model.trackerChartTicks([{ key: "a", label: "a", value: 39 }], 14).at(-1) >= 39);
 });
 
-test("coffee percentages use recorded servings and preserve unknown quantities", () => {
+test("coffee logs count once regardless of servings, shots, caffeine amount or missing type", () => {
   const date = "2035-02-01";
   const records = [
     { date, label: "Espresso", shots: 5, amount: 325 },
     { date, label: "Latte", quantity: 2, amount: 130 },
-    { date, label: "Latte", shots: 1, amount: 65 },
+    { date, label: "latte", shots: 1, amount: 65 },
     { date, label: "Matcha", quantity: 1, amount: 70 },
-    { date, amount: 20 },
+    { date, amount: null },
+    { date: "2035-01-31", label: "Outside period", amount: 20 },
   ];
-  const ranks = model.rankTrackerDrinks(records, model.trackerRange(date, "month", 0), date, "quantity", "Coffee type unspecified");
-  assert.deepEqual(Array.from(model.trackerDrinkShares(ranks).shares, (entry) => [entry.label, entry.displayPercentage, !!entry.partial]),
-    [["Latte", 66.7, true], ["Matcha", 33.3, false], ["Coffee type unspecified", null, true], ["Espresso", null, true]]);
+  const ranks = model.rankTrackerDrinks(records, model.trackerRange(date, "month", 0), date, "logs", "Coffee type unspecified");
+  assert.deepEqual(Array.from(model.trackerDrinkShares(ranks).shares, (entry) => [entry.label, entry.displayPercentage]),
+    [["Latte", 40], ["Coffee type unspecified", 20], ["Espresso", 20], ["Matcha", 20]]);
+});
+
+test("coffee type remains available from preset, explicit legacy type, or a recognized medication name", () => {
+  const presets = [{ id: "iced_latte", label: "Iced latte" }, { id: "espresso", label: "Espresso" }];
+  assert.equal(model.trackerCoffeeLabel("", "iced_latte", "Coffee", presets), "Iced latte");
+  assert.equal(model.trackerCoffeeLabel("", "Mocha", "Coffee", presets), "Mocha");
+  assert.equal(model.trackerCoffeeLabel("ESPRESSO", "", "Coffee", presets), "Espresso");
+  assert.equal(model.trackerCoffeeLabel("", "", "Iced latte", presets), "Iced latte");
+  assert.equal(model.trackerCoffeeLabel("", "", "Caffeine", presets), undefined);
+});
+
+test("an Alcohol date selection includes every drink on that date and retains nullable data in both modes", () => {
+  const date = "2026-11-28";
+  const today = "2026-11-30";
+  const month = model.trackerRange(date, "month", 0);
+  const rows = [
+    { date, label: "White wine", quantity: 3, amount: 5.4 },
+    { date, label: "Second drink", quantity: 1, amount: null },
+    { date: "2026-11-27", label: "Other day", quantity: 2, amount: 4 },
+  ];
+  const selection = model.trackerDrinkRange(month, date);
+  const shares = (range, metric) => model.trackerDrinkShares(model.rankTrackerDrinks(rows, range, today, metric));
+  assert.equal(shares(selection, "quantity").total, 4);
+  assert.equal(shares(selection, "quantity").shares[0].displayPercentage, 75);
+  assert.equal(shares(selection, "units").total, 5.4);
+  assert.equal(shares(selection, "units").shares[1].displayPercentage, null);
+  assert.equal(shares(model.trackerDrinkRange(month, null), "quantity").total, 6);
 });
 
 test("drink percentages exclude unknown amounts and leave all-unknown distributions undefined", () => {

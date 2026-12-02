@@ -183,7 +183,7 @@ import {
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
 import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
-import { readTrackerSignal, trackerAmount, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
+import { readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
@@ -3347,7 +3347,8 @@ const TRACKER_SIGNAL_LABELS = { caffeine: "Caffeine", vyvanse: "Vyvanse", prozac
 
 function medicationTrackerIdentity(entry: MedicationEntry): TrackerSignal | null {
   if (entry.entryType !== "input") return null;
-  if (isCaffeineEntry(entry)) return "caffeine";
+  const knownCoffee = trackerCoffeeLabel("", "", entry.medication, CAFFEINE_DRINK_DEFAULTS);
+  if (isCaffeineEntry(entry) || (knownCoffee && knownCoffee !== "Custom")) return "caffeine";
   if (isVyvanseEntry(entry)) return "vyvanse";
   if (isProzacEntry(entry)) return "prozac";
   return entry.medication?.trim().toLowerCase() === "creatine" ? "creatine" : null;
@@ -3395,12 +3396,17 @@ function MedsTrackerGrid({
   substance,
   dates,
   mobile = false,
+  onSelectDate,
+  breakdownDate,
 }: {
   substance: MedicationTrackerSubstance;
   dates: string[];
   mobile?: boolean;
+  onSelectDate?: (date: string) => void;
+  breakdownDate?: string | null;
 }) {
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [inspectedDate, setInspectedDate] = useState<string | null>(null);
+  const selectedDate = onSelectDate ? breakdownDate : inspectedDate;
   const firstWeekday = dates.length ? (new Date(`${dates[0]}T00:00:00`).getDay() + 6) % 7 : 0;
   const weekCount = Math.ceil((dates.length + firstWeekday) / 7);
   const monthLabels = dates.reduce<Array<{ label: string; column: number }>>((labels, date, index) => {
@@ -3456,7 +3462,7 @@ function MedsTrackerGrid({
                   key={date}
                   data-date={date}
                   type="button"
-                  onClick={() => setSelectedDate(date)}
+                  onClick={() => { if (onSelectDate) onSelectDate(date); else setInspectedDate(date); }}
                   title={tooltip(date, day)}
                   aria-label={tooltip(date, day)}
                   className={`${mobile ? "aspect-square h-auto w-full max-w-[18px] justify-self-center" : "h-[11px] w-[11px]"} rounded-[3px] border transition-transform hover:scale-125 focus:outline-none focus:ring-1 focus:ring-slate-500 ${
@@ -5205,6 +5211,7 @@ export default function MinimalTaskTracker() {
   const [alcoholEntriesLoading, setAlcoholEntriesLoading] = useState(!isDemoMode);
   const [alcoholEntriesCovered, setAlcoholEntriesCovered] = useState(isDemoMode);
   const [medicationTrackerLoad, setMedicationTrackerLoad] = useState<"loading" | "ready" | "unavailable">(isDemoMode ? "ready" : "loading");
+  const [alcoholBreakdownDate, setAlcoholBreakdownDate] = useState<string | null>(null);
   const [trackerSignal, setTrackerSignal] = useState<TrackerSignal>("caffeine");
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
@@ -6438,10 +6445,9 @@ useEffect(() => {
       if (!isValidISODate(date)) return [];
       return [{
         date, timestamp: entry.timestamp, amount: trackerAmount(entry.amount, entry.unit, unit),
-        quantity: trackerSignal === "caffeine" && typeof entry.metadata?.servings === "number"
-          ? entry.metadata.servings : undefined,
         label: trackerSignal === "caffeine"
-          ? medicationMetadataValue(entry, "drinkLabel") || CAFFEINE_DRINK_DEFAULTS.find(({ id }) => id === medicationMetadataValue(entry, "drinkType"))?.label
+          ? trackerCoffeeLabel(medicationMetadataValue(entry, "drinkLabel"), medicationMetadataValue(entry, "drinkType"),
+              entry.medication, CAFFEINE_DRINK_DEFAULTS)
           : undefined,
       }];
     });
@@ -10888,6 +10894,7 @@ reasons: attentionReasons(task),
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
                 <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
+                  setAlcoholBreakdownDate(null);
                   setTrackerSignal(signal);
                   localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
                 }} />
@@ -10897,14 +10904,15 @@ reasons: attentionReasons(task),
                 {trackerShowingData ? (
                   <div key={trackerSignal} className="min-w-0 space-y-4" aria-busy={trackerPending}>
                     <div className="block min-w-0 max-w-full sm:hidden">
-                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerMobileDates} mobile />
+                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerMobileDates} mobile breakdownDate={alcoholBreakdownDate} onSelectDate={trackerSignal === "alcohol" ? setAlcoholBreakdownDate : undefined} />
                     </div>
                     <div className="hidden sm:block">
-                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerDates} />
+                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerDates} breakdownDate={alcoholBreakdownDate} onSelectDate={trackerSignal === "alcohol" ? setAlcoholBreakdownDate : undefined} />
                     </div>
                     <SignalsTrackerAnalytics signal={trackerSignal} colour={trackerSubstance.color} today={trackerToday}
                       days={trackerDays} records={trackerRecords} covered={trackerCovered}
-                      alcoholSessions={trackerAlcoholSessions} missingDetailDates={trackerMissingDetailDates} />
+                      alcoholSessions={trackerAlcoholSessions} missingDetailDates={trackerMissingDetailDates}
+                      alcoholBreakdownDate={alcoholBreakdownDate} clearAlcoholBreakdownDate={() => setAlcoholBreakdownDate(null)} />
                   </div>
                 ) : null}
               </div>

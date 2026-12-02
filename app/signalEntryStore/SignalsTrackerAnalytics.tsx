@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, CircleHelp, Coffee, CupSoda, Droplet, Leaf, 
 import { alcoholDrinkIcons } from "./alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR } from "./alcoholHistory";
 import {
-  rankTrackerDrinks, trackerAnalytics, trackerChartTicks, trackerDrinkCategory, trackerDrinkShares, trackerRange, trackerShotEquivalents, typicalTrackerTime, type TrackerBar, type TrackerDay,
+  rankTrackerDrinks, trackerAnalytics, trackerChartTicks, trackerDrinkCategory, trackerDrinkRange, trackerDrinkShares, trackerRange, trackerShotEquivalents, typicalTrackerTime, type TrackerBar, type TrackerDay,
   type TrackerPeriod, type TrackerRecord, type TrackerSignal,
 } from "./trackerAnalytics";
 
@@ -19,6 +19,8 @@ type Props = {
   alcoholSessions?: Session[];
   missingDetailDates?: ReadonlySet<string>;
   covered: boolean;
+  alcoholBreakdownDate?: string | null;
+  clearAlcoholBreakdownDate?: () => void;
 };
 
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
@@ -185,7 +187,7 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
   );
 }
 
-export default function SignalsTrackerAnalytics({ signal, colour, today, days, records, alcoholSessions = [], missingDetailDates, covered }: Props) {
+export default function SignalsTrackerAnalytics({ signal, colour, today, days, records, alcoholSessions = [], missingDetailDates, covered, alcoholBreakdownDate, clearAlcoholBreakdownDate }: Props) {
   const [period, setPeriod] = useState<TrackerPeriod>("week");
   const [offset, setOffset] = useState(0);
   const [drinkMetric, setDrinkMetric] = useState<"quantity" | "units">("units");
@@ -202,7 +204,9 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
     entriesByDay.set(record.date, group);
   }
 
-  const detailsUnavailable = signal === "alcohol" && (!covered || [...(missingDetailDates ?? [])].some(inRange));
+  const breakdownRange = trackerDrinkRange(range, signal === "alcohol" ? alcoholBreakdownDate : null);
+  const inBreakdownRange = (date: string) => date >= breakdownRange.start && date <= breakdownRange.end && date <= today;
+  const detailsUnavailable = signal === "alcohol" && (!covered || [...(missingDetailDates ?? [])].some(inBreakdownRange));
   const sessions = alcoholSessions.filter((session) => inRange(session.date));
   const metrics: [string, string][] = [];
   if (signal === "alcohol") {
@@ -228,7 +232,7 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
       ["Typical intake time", typicalTrackerTime(selectedRecords.map((record) => record.timestamp)) ?? "—"], ["Longest logging streak", fmt(model.longest, "days")]);
   }
 
-  const coffee = signal === "caffeine" ? rankTrackerDrinks(selectedRecords, range, today, "quantity", "Coffee type unspecified") : null;
+  const coffee = signal === "caffeine" ? rankTrackerDrinks(selectedRecords, range, today, "logs", "Coffee type unspecified") : null;
   const dayOrMonth = period === "year" ? "month" : "day";
   const frequency = !consumption && signal !== "creatine";
   return (
@@ -237,15 +241,15 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
         <h2 className="text-sm font-semibold text-slate-950">Analytics</h2>
         <div className="flex rounded-full bg-slate-100 p-0.5" role="group" aria-label="Analytics period">
           {(["week", "month", "year"] as const).map((id) => <button key={id} type="button" aria-pressed={period === id}
-            onClick={() => { setPeriod(id); setOffset(0); }}
+            onClick={() => { clearAlcoholBreakdownDate?.(); setPeriod(id); setOffset(0); }}
             className={`min-h-8 rounded-full px-3 text-xs capitalize ${period === id ? "bg-slate-900 text-white" : "text-slate-600"}`}>{id}</button>)}
         </div>
       </div>
       <div className="flex min-w-0 items-center justify-between gap-1 text-xs">
-        <button type="button" aria-label="Previous period" onClick={() => setOffset(offset - 1)} className="grid h-9 w-9 place-items-center rounded-full border border-slate-200"><ChevronLeft className="h-4 w-4" /></button>
+        <button type="button" aria-label="Previous period" onClick={() => { clearAlcoholBreakdownDate?.(); setOffset(offset - 1); }} className="grid h-9 w-9 place-items-center rounded-full border border-slate-200"><ChevronLeft className="h-4 w-4" /></button>
         <span className="min-w-0 text-center font-medium">{periodLabel(range.start, period)}{period === "week" ? ` – ${periodLabel(range.end, period)}` : ""}</span>
-        <button type="button" aria-label="Current period" onClick={() => setOffset(0)} className="shrink-0 rounded-full bg-slate-100 px-2 py-2">Current</button>
-        <button type="button" aria-label="Next period" disabled={offset >= 0} onClick={() => setOffset(offset + 1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
+        <button type="button" aria-label="Current period" onClick={() => { clearAlcoholBreakdownDate?.(); setOffset(0); }} className="shrink-0 rounded-full bg-slate-100 px-2 py-2">Current</button>
+        <button type="button" aria-label="Next period" disabled={offset >= 0} onClick={() => { clearAlcoholBreakdownDate?.(); setOffset(offset + 1); }} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
       </div>
       {!covered ? <p className="text-xs text-slate-500">Some history is unavailable. Showing recorded data only.</p> : null}
       {!model.elapsedDays ? <p className="text-xs text-slate-500">No tracking data for this period.</p> : null}
@@ -274,8 +278,8 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
         ) : null}
       </div>
       {coffee ? <DrinkDoughnut title="Coffee type breakdown" bars={coffee} basis="quantity" /> : null}
-      {signal === "alcohol" && (selectedRecords.length || !detailsUnavailable) ? (
-        <DrinkDoughnut title="Alcohol breakdown" bars={rankTrackerDrinks(records, range, today, drinkMetric)}
+      {signal === "alcohol" && (records.some(({ date }) => inBreakdownRange(date)) || !detailsUnavailable) ? (
+        <DrinkDoughnut title="Alcohol breakdown" bars={rankTrackerDrinks(records, breakdownRange, today, drinkMetric)}
           basis={drinkMetric} alcohol onMetric={setDrinkMetric} />
       ) : null}
       {detailsUnavailable ? <p className="text-xs text-slate-500">Drink details are unavailable for part or all of this period.</p> : null}

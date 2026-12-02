@@ -193,8 +193,23 @@ export function trackerDrinkCategory(label: string) {
   return "other";
 }
 
+export function trackerCoffeeLabel(
+  label: string, type: string, medication: string | null | undefined,
+  presets: readonly { id: string; label: string }[],
+) {
+  const match = (value: string) => {
+    const key = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    return presets.find((preset) => preset.id === key || preset.label.toLowerCase().replace(/[\s-]+/g, "_") === key)?.label;
+  };
+  return match(label) ?? (label.trim() || match(type) || type.trim() || match(medication ?? ""));
+}
+
+export function trackerDrinkRange(range: TrackerRange, date: string | null | undefined): TrackerRange {
+  return date ? { start: date, end: date } : range;
+}
+
 export function rankTrackerDrinks(
-  records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units",
+  records: TrackerRecord[], range: TrackerRange, today: string, metric: "quantity" | "units" | "logs",
   unspecifiedLabel = "Drink type unspecified",
 ) {
   const totals = new Map<string, TrackerBar>();
@@ -203,7 +218,7 @@ export function rankTrackerDrinks(
     const label = record.label?.trim() || unspecifiedLabel;
     const key = label.toLocaleLowerCase();
     const bar = totals.get(key) ?? { key, label, value: null, category: record.category };
-    const value = metric === "quantity" ? record.quantity : record.amount;
+    const value = metric === "logs" ? 1 : metric === "quantity" ? record.quantity : record.amount;
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0) bar.partial = true;
     else bar.value = (bar.value ?? 0) + value;
     totals.set(key, bar);

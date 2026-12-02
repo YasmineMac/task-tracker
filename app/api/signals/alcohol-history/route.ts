@@ -48,11 +48,10 @@ export async function GET(request: NextRequest) {
       .eq("sync_code", syncCode)
       .eq("source_id", "reconstructed_20260825_20261129_v1")
       .order("session_start_date", { ascending: false })
-      .order("source_row", { ascending: true })
-      .limit(94);
+      .order("source_row", { ascending: true });
 
     const archiveDates = new Set(data.map((row) => row.session_start_date));
-    const detailsAvailable = !details.error && (details.data?.length ?? 0) <= 93;
+    const detailsAvailable = !details.error;
     const drinks = detailsAvailable ? (details.data ?? []).filter((row) => archiveDates.has(row.session_start_date)).map((row) => ({
       id: `${row.session_start_date}:${row.source_row}`,
       date: row.session_start_date,
