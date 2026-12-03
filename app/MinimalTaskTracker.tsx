@@ -12748,11 +12748,20 @@ useEffect(() => {
                 {dashboardCategories.map(({ category, rows, total }) => {
                   const Icon = categoryIcon(category);
                   const appearance = categoryAppearance(category.colour);
+                  const swatch = categoryHeaderColourClass(category.colour).slice(3);
+                  const assignedColour = appearance.style?.backgroundColor ??
+                    (swatch.startsWith("[") ? swatch.slice(1, -1) : `var(--color-${swatch})`);
+                  const isEmpty = rows.length === 0;
+                  const cardStyle = isEmpty
+                    ? { backgroundColor: `color-mix(in srgb, ${assignedColour} 20%, white)` }
+                    : appearance.style;
                   return (
                     <button key={category.id} type="button" onClick={() => setDashboardCategoryId(category.id)}
-                      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-3 rounded-[18px] p-3 text-left hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 sm:min-h-[120px] sm:p-4 ${appearance.className}`} style={appearance.style}>
+                      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-3 rounded-[18px] p-3 text-left hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 sm:min-h-[120px] sm:p-4 ${isEmpty ? "text-slate-600" : appearance.className}`} style={cardStyle}>
                       <span className="flex min-w-0 items-start gap-2">
-                        <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
+                        <span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-white" aria-hidden>
+                          <Icon className="h-3 w-3 [filter:drop-shadow(0_0_0.45px_#334155)]" style={{ color: assignedColour }} />
+                        </span>
                         <span className="min-w-0 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-base">{categoryHeaderName(category)}</span>
                       </span>
                       <span className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1 text-[11px] font-medium tabular-nums sm:text-xs">
