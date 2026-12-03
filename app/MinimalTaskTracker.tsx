@@ -17,6 +17,7 @@ import {
   BriefcaseBusiness,
   Check,
   X,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -71,6 +72,7 @@ import {
   Target,
   Timer,
   TrendingUp,
+  Trash2,
   Utensils,
   UtensilsCrossed,
   UserRound,
@@ -4526,9 +4528,10 @@ function Modal({
   }, [open, onClose]);
 
   if (!open) return null;
+  const taskEditor = ariaLabel === "Edit task" || ariaLabel === "New task";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto px-4 py-4" style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
+    <div className={`fixed inset-0 z-50 flex items-center justify-center px-4 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
       <div
         className={`absolute inset-0 bg-black/30 ${softBackdrop ? "backdrop-blur-sm" : ""}`}
         onClick={onClose}
@@ -4539,7 +4542,7 @@ function Modal({
           <div className="text-sm font-semibold text-slate-900">{title}</div>
           {softBackdrop ? <button type="button" aria-label="Close coffee choices" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
         </div> : null}
-        <div className={`${footer ? "min-h-0 " : ""}min-w-0 overflow-y-auto ${ariaLabel === "Edit task" || ariaLabel === "New task" ? "overscroll-y-contain px-3 sm:px-5" : "px-5"} py-4`}>{children}</div>
+        <div className={`${footer ? "min-h-0 " : ""}min-w-0 overflow-y-auto ${taskEditor ? "overscroll-contain [touch-action:pan-y_pinch-zoom] px-4" : "px-5"} py-4`}>{children}</div>
         {footer ? <div className={`shrink-0 px-5 py-3 ${compact ? "" : "border-t border-slate-100"}`}>{footer}</div> : null}
       </div>
     </div>
@@ -4572,32 +4575,140 @@ function TaskEstimateInputs({ value, onChange }: { value?: number | null; onChan
 }
 
 function TaskEditorFields({ task, categories, onChange, logged, checklistReady, disabled }: { task: Partial<Task>; categories: Category[]; onChange: (changes: Partial<Task>) => void; logged: number; checklistReady: boolean; disabled: boolean }) {
+  const [property, setProperty] = useState<"category" | "duration" | "activity" | "deadline" | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const toggle = (id: typeof property) => setProperty(property === id ? null : id);
+  const category = categories.find(({ id }) => id === task.courseId);
+  const appearance = categoryAppearance(category?.colour);
+  const CategoryIcon = category ? categoryIcon(category) : Shapes;
   const items = task.checklist ?? [];
-  const updateItem = (id: string, changes: Partial<NonNullable<Task["checklist"]>[number]>) => onChange({ checklist: items.map(item => item.id === id ? {...item,...changes} : item) });
-  const move = (index: number, direction: number) => { const next=[...items]; [next[index],next[index+direction]]=[next[index+direction],next[index]]; onChange({checklist:next}); };
-  const pills = (field: "status" | "priority" | "activityType", options: {id: string; label: string}[]) => <div className="flex flex-wrap gap-1.5">{options.map(option => <button type="button" key={option.id} aria-pressed={task[field] === option.id} onClick={() => onChange({[field]:option.id})} className={`rounded-lg px-3 py-2 text-xs ${task[field] === option.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"}`}>{option.label}</button>)}</div>;
-  return <fieldset disabled={disabled} className="grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 [&>div]:min-w-0 [&>div]:grid-cols-[minmax(0,1fr)]">
-    <Field label="Category"><div className="flex max-w-full flex-wrap gap-2 pb-1">{categories.map(category => <button type="button" key={category.id} aria-pressed={task.courseId === category.id} onClick={() => onChange({courseId:category.id})} className={`max-w-full rounded-full border px-3 py-2 text-xs ${task.courseId === category.id ? "border-slate-900 bg-slate-100" : "border-transparent bg-slate-50"}`}><CategoryIdentity category={category} compact wrap /></button>)}</div></Field>
-    <Field label="Task name"><input value={task.title ?? ""} onChange={e=>onChange({title:e.target.value})} className="h-10 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base sm:text-sm" /></Field>
-    <Field label="Status">{pills("status",[{id:"to_do",label:"To do"},{id:"in_progress",label:"Doing"},{id:"completed",label:"Done"},...(task.status === "frozen" ? [{id:"frozen",label:"Frozen"}] : [])])}</Field>
-    <TaskEstimateInputs value={task.durationHrs} onChange={durationHrs=>onChange({durationHrs})} />
-    <TaskProgress estimate={task.durationHrs} logged={logged} />
-    <Field label="Priority">{pills("priority",PRIORITIES)}</Field>
-    <DeadlineField due={task.due} deadlineMode={task.deadlineMode} visionHorizon={task.visionHorizon ?? null} onDateChange={due=>onChange({due:due||null,deadlineMode:due?"date":undefined,visionHorizon:null})} onVisionChange={visionHorizon=>onChange({due:null,deadlineMode:"vision",visionHorizon})} />
-    <Field label="Activity type">{pills("activityType",[{id:"correspondence",label:"Correspondence"},{id:"activity",label:"Activity"},{id:"uni_work",label:"Uni work"}])}</Field>
-    <Field label="Notes"><textarea value={task.notes ?? ""} onChange={e=>onChange({notes:e.target.value})} className="min-h-[64px] w-full min-w-0 resize-y rounded-xl border border-slate-200 p-3 text-base sm:text-sm" /></Field>
-    <Field label="Checklist">
-      {!checklistReady ? <p className="text-xs text-slate-400">Currently unavailable</p> : null}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">{items.map((item,index)=><div key={item.id} className="flex min-w-0 items-center gap-1">
-        <input aria-label="Complete checklist item" type="checkbox" checked={item.completed} disabled={!checklistReady} onChange={e=>updateItem(item.id,{completed:e.target.checked})} />
-        <input aria-label="Checklist item" value={item.text} disabled={!checklistReady} onChange={e=>updateItem(item.id,{text:e.target.value})} className="h-9 min-w-0 flex-1 rounded-lg border border-slate-100 px-2 text-base sm:text-sm" />
-        <button type="button" title="Move up" aria-label="Move up" className="shrink-0" disabled={!checklistReady||index===0} onClick={()=>move(index,-1)}><ArrowUp className="h-4 w-4" /></button>
-        <button type="button" title="Move down" aria-label="Move down" className="shrink-0" disabled={!checklistReady||index===items.length-1} onClick={()=>move(index,1)}><ArrowDown className="h-4 w-4" /></button>
-        <button type="button" disabled={!checklistReady} onClick={()=>onChange({checklist:items.filter(i=>i.id!==item.id)})} className="px-1 text-xs text-rose-600">Delete</button>
-      </div>)}</div>
-      <button type="button" disabled={!checklistReady} onClick={()=>onChange({checklist:[...items,{id:crypto.randomUUID(),text:"",completed:false}]})} className="justify-self-start py-1 text-xs text-slate-600 disabled:opacity-50">+ Add item</button>
-    </Field>
-  </fieldset>;
+  const updateItem = (id: string, changes: Partial<NonNullable<Task["checklist"]>[number]>) =>
+    onChange({ checklist: items.map((item) => item.id === id ? { ...item, ...changes } : item) });
+  const move = (index: number, direction: number) => {
+    const next = [...items];
+    [next[index], next[index + direction]] = [next[index + direction], next[index]];
+    onChange({ checklist: next });
+  };
+  const priorities = ["low", "normal", "high"] as const;
+  const currentPriority = task.priority ?? "normal";
+  const activity = ACTIVITY_TYPES.find(({ id }) => id === task.activityType);
+  const todayDate = task.deadlineMode === "vision" ? "" : task.due ?? "";
+  const deadlineLabel = todayDate || VISION_HORIZONS.find(({ id }) => task.deadlineMode === "vision" && id === task.visionHorizon)?.label || "Deadline";
+  const pill = "relative inline-flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-600 aria-expanded:bg-slate-200";
+  const glyph = "h-3.5 w-3.5 shrink-0";
+  const statuses = [
+    { id: "to_do", label: "To do", tone: "bg-sky-100 text-sky-900" },
+    { id: "in_progress", label: "Doing", tone: "bg-amber-100 text-amber-900" },
+    { id: "completed", label: "Done", tone: "bg-emerald-100 text-emerald-900" },
+  ] as const;
+  return (
+    <fieldset disabled={disabled} className="m-0 grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 border-0 p-0">
+      <input aria-label="Task name" placeholder="Task name" value={task.title ?? ""} onChange={(event) => onChange({ title: event.target.value })}
+        className="h-11 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base font-semibold" />
+
+      <button type="button" aria-label="Category" aria-expanded={property === "category"} onClick={() => toggle("category")}
+        className={`inline-flex min-h-9 min-w-0 max-w-full items-center gap-2 justify-self-start rounded-full px-3 py-1.5 text-left text-xs font-semibold ${appearance.className}`} style={appearance.style}>
+        <CategoryIcon className={glyph} aria-hidden />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{category ? categoryHeaderName(category) : "Category"}</span>
+        <ChevronDown className={glyph} aria-hidden />
+      </button>
+      {property === "category" ? (
+        <div role="group" aria-label="Categories" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 rounded-xl bg-slate-50 p-1.5">
+          {categories.map((option) => (
+            <button type="button" key={option.id} aria-pressed={task.courseId === option.id}
+              onClick={() => { onChange({ courseId: option.id }); setProperty(null); }}
+              className="min-w-0 rounded-lg px-2 py-1.5 text-left text-xs aria-pressed:bg-slate-200">
+              <CategoryIdentity category={option} compact wrap />
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div role="group" aria-label="Status" className="flex min-w-0 flex-wrap gap-1.5">
+        {statuses.map(({ id, label, tone }) => (
+          <button type="button" key={id} aria-pressed={task.status === id} onClick={() => onChange({ status: id })}
+            className={`min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold ${task.status === id ? tone : "bg-slate-100 text-slate-600"}`}>{label}</button>
+        ))}
+        {task.status === "frozen" ? <span className="self-center text-xs text-slate-500">Frozen</span> : null}
+      </div>
+
+      <div role="group" aria-label="Task properties" className="flex min-w-0 flex-wrap gap-1.5">
+        <div className="inline-flex min-w-0 max-w-full items-center rounded-full bg-slate-100">
+          <label className={`${pill} focus-within:outline focus-within:outline-2 focus-within:outline-slate-600`}>
+            <CalendarDays className={glyph} aria-hidden /><span aria-hidden>{deadlineLabel}</span>
+            {/* Keep WebKit's native picker out of the flex sizing calculation while retaining its full tap target. */}
+            <input type="date" aria-label="Deadline" value={todayDate}
+              onChange={(event) => {
+                const due = event.target.value;
+                onChange({ due: due || null, deadlineMode: due ? "date" : undefined, visionHorizon: null });
+              }}
+              className="absolute inset-0 m-0 box-border h-full w-full min-w-0 max-w-full appearance-none border-0 p-0 text-base opacity-0" />
+          </label>
+          <button type="button" aria-label="Deadline options" aria-expanded={property === "deadline"} onClick={() => toggle("deadline")}
+            className="grid h-9 w-8 shrink-0 place-items-center rounded-full text-slate-600 aria-expanded:bg-slate-200"><ChevronDown className={glyph} aria-hidden /></button>
+        </div>
+        <button type="button" className={pill} aria-label={`Priority: ${currentPriority}`}
+          onClick={() => onChange({ priority: priorities[(priorities.indexOf(currentPriority) + 1) % priorities.length] })}>
+          <Flag className={glyph} aria-hidden /><span className="capitalize">{currentPriority}</span>
+        </button>
+        <button type="button" className={pill} aria-label={`Estimated duration: ${task.durationHrs == null ? "not set" : taskTimeLabel(task.durationHrs)}`}
+          aria-expanded={property === "duration"} onClick={() => toggle("duration")}>
+          <Clock className={glyph} aria-hidden />{task.durationHrs == null ? "Estimate" : taskTimeLabel(task.durationHrs)}
+        </button>
+        <button type="button" className={pill} aria-label={`Activity type: ${activity?.label ?? "not set"}`} aria-expanded={property === "activity"} onClick={() => toggle("activity")}>
+          {activity ? <ActivityTypeIcon activityType={activity.id} /> : <Activity className={glyph} aria-hidden />}{activity?.label ?? "Activity"}
+        </button>
+        <button type="button" className={pill} aria-label={`Difficulty: ${task.difficulty ?? "not set"}`}
+          onClick={() => onChange({ difficulty: Number(DIFFICULTY_FILTERS[(DIFFICULTY_FILTERS.indexOf(String(task.difficulty)) + 1) % DIFFICULTY_FILTERS.length]) })}>
+          <Gauge className={glyph} aria-hidden />{task.difficulty == null ? "Difficulty" : `Difficulty ${task.difficulty}`}
+        </button>
+      </div>
+      {property === "duration" ? <TaskEstimateInputs value={task.durationHrs} onChange={(durationHrs) => onChange({ durationHrs })} /> : null}
+      {property === "deadline" ? (
+        <div role="group" aria-label="Deadline options" className="flex min-w-0 flex-wrap gap-1.5">
+          {VISION_HORIZONS.map(({ id, label }) => (
+            <button type="button" key={id} className={`${pill} aria-pressed:bg-slate-800 aria-pressed:text-white`} aria-pressed={task.deadlineMode === "vision" && task.visionHorizon === id}
+              onClick={() => { onChange({ due: null, deadlineMode: "vision", visionHorizon: id }); setProperty(null); }}>{label}</button>
+          ))}
+          <button type="button" className={pill} onClick={() => { onChange({ due: null, deadlineMode: undefined, visionHorizon: null }); setProperty(null); }}>Clear deadline</button>
+        </div>
+      ) : null}
+      {property === "activity" ? (
+        <div role="group" aria-label="Activity options" className="flex min-w-0 flex-wrap gap-1.5">
+          {ACTIVITY_TYPES.map(({ id, label }) => (
+            <button type="button" key={id} className={`${pill} aria-pressed:bg-slate-800 aria-pressed:text-white`} aria-pressed={task.activityType === id}
+              onClick={() => { onChange({ activityType: id }); setProperty(null); }}><ActivityTypeIcon activityType={id} />{label}</button>
+          ))}
+          <button type="button" className={pill} onClick={() => { onChange({ activityType: undefined }); setProperty(null); }}>Clear activity</button>
+        </div>
+      ) : null}
+      <TaskProgress estimate={task.durationHrs} logged={logged} />
+
+      <div className="flex min-w-0 flex-wrap gap-1.5">
+        <button type="button" className={pill} aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><FileText className={glyph} aria-hidden />Notes</button>
+        <button type="button" className={pill} aria-expanded={checklistOpen} onClick={() => setChecklistOpen(!checklistOpen)}><ListChecks className={glyph} aria-hidden />Checklist{items.length ? ` · ${items.filter(({ completed }) => completed).length}/${items.length}` : ""}</button>
+      </div>
+      {notesOpen ? <textarea aria-label="Notes" value={task.notes ?? ""} onChange={(event) => onChange({ notes: event.target.value })}
+        className="min-h-20 w-full min-w-0 max-w-full resize-y rounded-xl border border-slate-200 p-3 text-base" /> : null}
+      {checklistOpen ? (
+        <div role="group" aria-label="Checklist items" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+          {!checklistReady ? <p className="text-xs text-slate-500">Currently unavailable</p> : null}
+          {items.map((item, index) => (
+            <div key={item.id} className="grid min-w-0 grid-cols-[1rem_minmax(0,1fr)_1.5rem_1.5rem_1.5rem] items-center gap-1">
+              <input aria-label="Complete checklist item" type="checkbox" className="m-0 h-4 w-4" checked={item.completed} disabled={!checklistReady} onChange={(event) => updateItem(item.id, { completed: event.target.checked })} />
+              <input aria-label="Checklist item" value={item.text} disabled={!checklistReady} onChange={(event) => updateItem(item.id, { text: event.target.value })} className="h-9 w-full min-w-0 rounded-lg border border-slate-200 px-2 text-base" />
+              <button type="button" aria-label="Move up" disabled={!checklistReady || index === 0} onClick={() => move(index, -1)} className="grid h-8 place-items-center disabled:opacity-30"><ArrowUp className={glyph} aria-hidden /></button>
+              <button type="button" aria-label="Move down" disabled={!checklistReady || index === items.length - 1} onClick={() => move(index, 1)} className="grid h-8 place-items-center disabled:opacity-30"><ArrowDown className={glyph} aria-hidden /></button>
+              <button type="button" aria-label="Delete checklist item" disabled={!checklistReady} onClick={() => onChange({ checklist: items.filter(({ id }) => id !== item.id) })} className="grid h-8 place-items-center text-rose-700"><Trash2 className={glyph} aria-hidden /></button>
+            </div>
+          ))}
+          <button type="button" disabled={!checklistReady} onClick={() => onChange({ checklist: [...items, { id: crypto.randomUUID(), text: "", completed: false }] })}
+            className="justify-self-start rounded-full px-2 py-2 text-xs font-medium text-slate-700 disabled:opacity-50">+ Add item</button>
+        </div>
+      ) : null}
+    </fieldset>
+  );
 }
 
 function LoggerTaskSelector({ tasks, categories, taskId, onChange, disabled, customReady, onCreate }: { tasks: Task[]; categories: Category[]; taskId: string; onChange: (id: string) => void; disabled: boolean; customReady: boolean; onCreate: (title: string, categoryId: string) => Promise<Task | null> }) {
@@ -14649,12 +14760,13 @@ useEffect(() => {
           </div>}
         onClose={() => { if (!taskSubmitLock.current) setNewOpen(false); }}
       >
-        <div className="grid gap-3">
-          <TaskEditorFields task={{ title:newTitle, courseId:newCourseId, status:newStatus, durationHrs:newEstimate, priority:newPriority, due:newDue, deadlineMode:newDeadlineMode, visionHorizon:newVisionHorizon, activityType:newActivityType, notes:newNotes, checklist:newChecklist }} categories={activeCategories} logged={0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>{
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+          <TaskEditorFields task={{ title:newTitle, courseId:newCourseId, status:newStatus, durationHrs:newEstimate, difficulty:optionalFiniteNumber(newDifficulty), priority:newPriority, due:newDue, deadlineMode:newDeadlineMode, visionHorizon:newVisionHorizon, activityType:newActivityType, notes:newNotes, checklist:newChecklist }} categories={activeCategories} logged={0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>{
             if ('title' in changes) setNewTitle(changes.title ?? '');
             if ('courseId' in changes) setNewCourseId(changes.courseId!);
             if ('status' in changes) setNewStatus(changes.status!);
             if ('durationHrs' in changes) setNewEstimate(changes.durationHrs ?? null);
+            if ('difficulty' in changes) setNewDifficulty(changes.difficulty == null ? '' : String(changes.difficulty));
             if ('priority' in changes) setNewPriority(changes.priority!);
             if ('due' in changes) setNewDue(changes.due ?? '');
             if ('deadlineMode' in changes) setNewDeadlineMode(changes.deadlineMode);
@@ -14843,7 +14955,8 @@ useEffect(() => {
         keyboardSafe
         footer={draft ? <div className="flex flex-wrap items-center justify-between gap-2">
               <button
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+                aria-label={editingPlannerTaskDeadline ? "Remove deadline" : "Delete task"}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-rose-700 hover:bg-rose-50"
                 onClick={() => {
                   if (editingPlannerTaskDeadline) removeTaskDeadline(draft.id);
                   else {
@@ -14852,7 +14965,7 @@ useEffect(() => {
                   }
                 }}
               >
-                {editingPlannerTaskDeadline ? "Remove deadline" : "Delete"}
+                <Trash2 className="h-4 w-4" aria-hidden />
               </button>
 
               <div className="flex items-center gap-2">
@@ -14878,7 +14991,7 @@ useEffect(() => {
         onClose={closeTaskEdit}
       >
         {!draft ? null : (
-          <div className="grid gap-3">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
             <TaskEditorFields task={draft} categories={categories.filter(c=>!c.archived||c.id===draft.courseId)} logged={loggedHoursByTask[draft.id] ?? 0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>setDraft(changes.status ? applyTaskStatus({...draft,...changes},changes.status) : {...draft,...changes})} />
 
 
