@@ -81,6 +81,7 @@ import {
   Wine,
   Zap,
 } from "lucide-react";
+import { CATEGORY_HEX_SWATCHES, CATEGORY_LUCIDE_ICONS, categoryHexForeground, normalizeCategoryHex } from "./categoryAppearance";
 import {
   categoryDisplayLabel,
   createCategory,
@@ -4209,11 +4210,11 @@ function daysBetweenISODates(startISO: string, endISO: string) {
 }
 
 function dashboardScoreColour(score: number) {
-  if (score >= 85) return "text-rose-700";
-  if (score >= 70) return "text-orange-700";
-  if (score >= 55) return "text-amber-700";
-  if (score >= 35) return "text-lime-800";
-  return "text-emerald-800";
+  if (score >= 85) return { text: "text-rose-700", bar: "bg-rose-500" };
+  if (score >= 70) return { text: "text-orange-700", bar: "bg-orange-400" };
+  if (score >= 55) return { text: "text-amber-700", bar: "bg-amber-300" };
+  if (score >= 35) return { text: "text-lime-800", bar: "bg-lime-300" };
+  return { text: "text-emerald-800", bar: "bg-emerald-300" };
 }
 
 function visualAttentionLevel(score: number) {
@@ -4364,22 +4365,35 @@ function categoryHeaderEmoji(category: Pick<Category, "label" | "emoji">) {
   return labelEmoji.replace(/\uFE0F/g, "");
 }
 
+function categoryIcon(category: Pick<Category, "label" | "emoji">) {
+  const value = categoryHeaderEmoji(category);
+  return CATEGORY_EMOJI_ICON_MAP[value] ?? CATEGORY_LUCIDE_ICONS.find((option) => option.value === value)?.Icon ?? Shapes;
+}
+
+function categoryAppearance(colour?: string | null) {
+  const hex = colour?.startsWith("#") ? normalizeCategoryHex(colour) : null;
+  return {
+    className: hex ? "" : `${categoryHeaderColourClass(colour)} ${colour === "navy" ? "text-white" : "text-slate-950"}`,
+    style: hex ? { backgroundColor: hex, color: categoryHexForeground(hex) } : undefined,
+  };
+}
+
 function categoryHeaderColourClass(colour?: string | null) {
   return CATEGORY_COLOURS.find((option) => option.id === colour)?.swatch ?? CATEGORY_COLOURS[0].swatch;
 }
 
 function CategoryIdentity({ category, compact = false, wrap = false, iconOnly = false }: { category: Category; compact?: boolean; wrap?: boolean; iconOnly?: boolean }) {
-  const Icon = CATEGORY_EMOJI_ICON_MAP[categoryHeaderEmoji(category)] ?? Shapes;
+  const Icon = categoryIcon(category);
+  const appearance = categoryAppearance(category.colour);
 
   return (
     <span className={`inline-flex min-w-0 items-center ${compact ? "gap-1.5" : "gap-2"}`}>
       <span
-        className={`inline-flex shrink-0 items-center justify-center rounded-full ${compact ? "h-5 w-5" : "h-6 w-6"} ${categoryHeaderColourClass(
-          category.colour
-        )}`}
+        className={`inline-flex shrink-0 items-center justify-center rounded-full ${compact ? "h-5 w-5" : "h-6 w-6"} ${appearance.className}`}
+        style={appearance.style}
         aria-hidden="true"
       >
-        <Icon className={`${compact ? "h-3 w-3" : "h-3.5 w-3.5"} text-white`} aria-hidden />
+        <Icon className={`${compact ? "h-3 w-3" : "h-3.5 w-3.5"}`} aria-hidden />
       </span>
       {!iconOnly ? <span className={wrap ? "whitespace-normal break-words text-left [overflow-wrap:anywhere]" : "truncate"}>{categoryHeaderName(category)}</span> : null}
     </span>
@@ -4525,7 +4539,7 @@ function Modal({
           <div className="text-sm font-semibold text-slate-900">{title}</div>
           {softBackdrop ? <button type="button" aria-label="Close coffee choices" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
         </div> : null}
-        <div className={`${footer ? "min-h-0 " : ""}overflow-y-auto px-5 py-4`}>{children}</div>
+        <div className={`${footer ? "min-h-0 " : ""}min-w-0 overflow-y-auto ${ariaLabel === "Edit task" || ariaLabel === "New task" ? "overscroll-y-contain px-3 sm:px-5" : "px-5"} py-4`}>{children}</div>
         {footer ? <div className={`shrink-0 px-5 py-3 ${compact ? "" : "border-t border-slate-100"}`}>{footer}</div> : null}
       </div>
     </div>
@@ -4549,9 +4563,9 @@ function taskTimeLabel(hours: number) {
 function TaskEstimateInputs({ value, onChange }: { value?: number | null; onChange: (value: number | null) => void }) {
   const total = value != null && Number.isFinite(value) && value > 0 ? Math.round(value * 60) : 0;
   return <Field label="Estimated duration">
-    <div className="flex items-center gap-2">
-      <label className="min-w-0 text-xs text-slate-500">Hours<input aria-label="Estimated hours" type="number" min="0" step="1" value={total ? Math.floor(total / 60) : ""} onChange={(e) => { const h = Number(e.target.value); if (Number.isInteger(h) && h >= 0) onChange(h || total % 60 ? h + (total % 60) / 60 : null); }} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-sm" /></label>
-      <label className="min-w-0 text-xs text-slate-500">Minutes<input aria-label="Estimated minutes" type="number" min="0" max="59" step="1" value={total ? total % 60 : ""} onChange={(e) => { const m = Number(e.target.value); if (Number.isInteger(m) && m >= 0 && m < 60) onChange(Math.floor(total / 60) || m ? Math.floor(total / 60) + m / 60 : null); }} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-sm" /></label>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+      <label className="min-w-0 text-xs text-slate-500">Hours<input aria-label="Estimated hours" type="number" min="0" step="1" value={total ? Math.floor(total / 60) : ""} onChange={(e) => { const h = Number(e.target.value); if (Number.isInteger(h) && h >= 0) onChange(h || total % 60 ? h + (total % 60) / 60 : null); }} className="mt-1 h-9 w-full min-w-0 rounded-xl border border-slate-200 px-2 text-base sm:text-sm" /></label>
+      <label className="min-w-0 text-xs text-slate-500">Minutes<input aria-label="Estimated minutes" type="number" min="0" max="59" step="1" value={total ? total % 60 : ""} onChange={(e) => { const m = Number(e.target.value); if (Number.isInteger(m) && m >= 0 && m < 60) onChange(Math.floor(total / 60) || m ? Math.floor(total / 60) + m / 60 : null); }} className="mt-1 h-9 w-full min-w-0 rounded-xl border border-slate-200 px-2 text-base sm:text-sm" /></label>
       <button type="button" onClick={() => onChange(null)} className="self-end px-2 py-2 text-xs text-slate-500">Clear</button>
     </div>
   </Field>;
@@ -4562,23 +4576,23 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
   const updateItem = (id: string, changes: Partial<NonNullable<Task["checklist"]>[number]>) => onChange({ checklist: items.map(item => item.id === id ? {...item,...changes} : item) });
   const move = (index: number, direction: number) => { const next=[...items]; [next[index],next[index+direction]]=[next[index+direction],next[index]]; onChange({checklist:next}); };
   const pills = (field: "status" | "priority" | "activityType", options: {id: string; label: string}[]) => <div className="flex flex-wrap gap-1.5">{options.map(option => <button type="button" key={option.id} aria-pressed={task[field] === option.id} onClick={() => onChange({[field]:option.id})} className={`rounded-lg px-3 py-2 text-xs ${task[field] === option.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"}`}>{option.label}</button>)}</div>;
-  return <fieldset disabled={disabled} className="grid min-w-0 gap-3">
+  return <fieldset disabled={disabled} className="grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 [&>div]:min-w-0 [&>div]:grid-cols-[minmax(0,1fr)]">
     <Field label="Category"><div className="flex max-w-full flex-wrap gap-2 pb-1">{categories.map(category => <button type="button" key={category.id} aria-pressed={task.courseId === category.id} onClick={() => onChange({courseId:category.id})} className={`max-w-full rounded-full border px-3 py-2 text-xs ${task.courseId === category.id ? "border-slate-900 bg-slate-100" : "border-transparent bg-slate-50"}`}><CategoryIdentity category={category} compact wrap /></button>)}</div></Field>
-    <Field label="Task name"><input value={task.title ?? ""} onChange={e=>onChange({title:e.target.value})} className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm" /></Field>
+    <Field label="Task name"><input value={task.title ?? ""} onChange={e=>onChange({title:e.target.value})} className="h-10 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base sm:text-sm" /></Field>
     <Field label="Status">{pills("status",[{id:"to_do",label:"To do"},{id:"in_progress",label:"Doing"},{id:"completed",label:"Done"},...(task.status === "frozen" ? [{id:"frozen",label:"Frozen"}] : [])])}</Field>
     <TaskEstimateInputs value={task.durationHrs} onChange={durationHrs=>onChange({durationHrs})} />
     <TaskProgress estimate={task.durationHrs} logged={logged} />
     <Field label="Priority">{pills("priority",PRIORITIES)}</Field>
     <DeadlineField due={task.due} deadlineMode={task.deadlineMode} visionHorizon={task.visionHorizon ?? null} onDateChange={due=>onChange({due:due||null,deadlineMode:due?"date":undefined,visionHorizon:null})} onVisionChange={visionHorizon=>onChange({due:null,deadlineMode:"vision",visionHorizon})} />
     <Field label="Activity type">{pills("activityType",[{id:"correspondence",label:"Correspondence"},{id:"activity",label:"Activity"},{id:"uni_work",label:"Uni work"}])}</Field>
-    <Field label="Notes"><textarea value={task.notes ?? ""} onChange={e=>onChange({notes:e.target.value})} className="min-h-[64px] w-full rounded-xl border border-slate-200 p-3 text-sm" /></Field>
+    <Field label="Notes"><textarea value={task.notes ?? ""} onChange={e=>onChange({notes:e.target.value})} className="min-h-[64px] w-full min-w-0 resize-y rounded-xl border border-slate-200 p-3 text-base sm:text-sm" /></Field>
     <Field label="Checklist">
       {!checklistReady ? <p className="text-xs text-slate-400">Currently unavailable</p> : null}
-      <div className="grid gap-1">{items.map((item,index)=><div key={item.id} className="flex min-w-0 items-center gap-1">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">{items.map((item,index)=><div key={item.id} className="flex min-w-0 items-center gap-1">
         <input aria-label="Complete checklist item" type="checkbox" checked={item.completed} disabled={!checklistReady} onChange={e=>updateItem(item.id,{completed:e.target.checked})} />
-        <input aria-label="Checklist item" value={item.text} disabled={!checklistReady} onChange={e=>updateItem(item.id,{text:e.target.value})} className="h-9 min-w-0 flex-1 rounded-lg border border-slate-100 px-2 text-xs" />
-        <button type="button" title="Move up" aria-label="Move up" disabled={!checklistReady||index===0} onClick={()=>move(index,-1)}><ArrowUp className="h-4 w-4" /></button>
-        <button type="button" title="Move down" aria-label="Move down" disabled={!checklistReady||index===items.length-1} onClick={()=>move(index,1)}><ArrowDown className="h-4 w-4" /></button>
+        <input aria-label="Checklist item" value={item.text} disabled={!checklistReady} onChange={e=>updateItem(item.id,{text:e.target.value})} className="h-9 min-w-0 flex-1 rounded-lg border border-slate-100 px-2 text-base sm:text-sm" />
+        <button type="button" title="Move up" aria-label="Move up" className="shrink-0" disabled={!checklistReady||index===0} onClick={()=>move(index,-1)}><ArrowUp className="h-4 w-4" /></button>
+        <button type="button" title="Move down" aria-label="Move down" className="shrink-0" disabled={!checklistReady||index===items.length-1} onClick={()=>move(index,1)}><ArrowDown className="h-4 w-4" /></button>
         <button type="button" disabled={!checklistReady} onClick={()=>onChange({checklist:items.filter(i=>i.id!==item.id)})} className="px-1 text-xs text-rose-600">Delete</button>
       </div>)}</div>
       <button type="button" disabled={!checklistReady} onClick={()=>onChange({checklist:[...items,{id:crypto.randomUUID(),text:"",completed:false}]})} className="justify-self-start py-1 text-xs text-slate-600 disabled:opacity-50">+ Add item</button>
@@ -4999,12 +5013,12 @@ function DeadlineField({
 }) {
   return (
     <Field label="Deadline">
-      <div className="grid gap-2 sm:grid-cols-[1fr_auto_1.4fr] sm:items-center">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] sm:items-center">
         <input
           type="date"
           value={deadlineMode === "date" ? due ?? "" : ""}
           onChange={(e) => onDateChange(e.target.value)}
-          className="h-10 w-full rounded-[16px] border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-slate-200"
+          className="h-10 w-full min-w-0 max-w-full rounded-[16px] border border-slate-200 bg-white px-3 text-base sm:text-sm outline-none focus:ring-2 focus:ring-slate-200"
         />
         <div className="hidden text-xs text-slate-300 sm:block">or</div>
         <div className="grid grid-cols-3 gap-2">
@@ -5015,7 +5029,7 @@ function DeadlineField({
                 key={option.id}
                 type="button"
                 onClick={() => onVisionChange(option.id)}
-                className={`h-10 rounded-full border px-3 text-xs font-medium transition-colors ${
+                className={`min-h-10 min-w-0 rounded-full border px-1 text-xs font-medium transition-colors ${
                   selected
                     ? "border-slate-200 bg-slate-100 text-slate-800"
                     : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
@@ -5514,6 +5528,7 @@ async function unsubscribeFromPushNotifications() {
   const [categoryName, setCategoryName] = useState("");
   const [categoryEmoji, setCategoryEmoji] = useState("");
   const [categoryColour, setCategoryColour] = useState<string>("slate");
+  const [customCategoryColour, setCustomCategoryColour] = useState(false);
   const [categorySaving, setCategorySaving] = useState(false);
 
   // New task modal state
@@ -7107,20 +7122,29 @@ useEffect(() => {
       <ol className="divide-y divide-slate-200/70">
         {rows.map(({ task, total }, index) => {
           const category = activeCategories.find(({ id }) => id === (task.courseId || firstCategoryId));
-          const Icon = category ? CATEGORY_EMOJI_ICON_MAP[categoryHeaderEmoji(category)] ?? Shapes : Shapes;
+          const Icon = category ? categoryIcon(category) : Shapes;
+          const appearance = categoryAppearance(category?.colour);
+          const tone = dashboardScoreColour(colours[index].visualAttentionScore);
           return (
             <li key={task.id}>
               <button type="button" onClick={() => openEdit(task)}
-                className="grid min-h-14 w-full grid-cols-[2ch_1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-1 py-2 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3">
+                className="grid min-h-16 w-full grid-cols-[2ch_3rem_minmax(0,1fr)] items-center gap-2 rounded-lg px-1 py-2 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3">
                 <span className="text-right text-xs tabular-nums text-slate-500">{index + 1}</span>
-                <span className={`grid h-7 w-7 place-items-center rounded-full ${categoryHeaderColourClass(category?.colour)} ${category?.colour === "navy" ? "text-white" : "text-slate-950"}`}>
-                  <Icon className="h-3.5 w-3.5" aria-hidden />
+                <span className="flex min-w-0 flex-col items-center gap-0.5">
+                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${appearance.className}`} style={appearance.style}>
+                    <Icon className="h-3.5 w-3.5" aria-hidden />
+                  </span>
+                  <span className="w-full text-center text-[9px] leading-tight text-slate-500 [overflow-wrap:anywhere]">{category ? categoryHeaderName(category) : courseLabel(task.courseId)}</span>
                 </span>
                 <span className="min-w-0">
-                  <span className="block break-words text-sm font-semibold text-slate-950">{task.title}</span>
-                  <span className="block break-words text-xs text-slate-600">{category ? categoryHeaderName(category) : courseLabel(task.courseId)}</span>
+                  <span className="block break-words text-[15px] font-semibold leading-snug text-slate-950 sm:text-base">{task.title}</span>
+                  <span className="mt-0.5 flex items-center gap-2">
+                    <span className="block h-1 min-w-0 flex-1 rounded-full bg-slate-200/80" aria-hidden>
+                      <span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${total}%` }} />
+                    </span>
+                    <span className={`text-sm font-semibold tabular-nums ${tone.text}`} aria-label={`Attention score ${Math.round(total)}`}>{Math.round(total)}</span>
+                  </span>
                 </span>
-                <span className={`text-base font-semibold tabular-nums ${dashboardScoreColour(colours[index].visualAttentionScore)}`} aria-label={`Attention score ${Math.round(total)}`}>{Math.round(total)}</span>
               </button>
             </li>
           );
@@ -7930,6 +7954,7 @@ useEffect(() => {
     setCategoryName("");
     setCategoryEmoji("");
     setCategoryColour("slate");
+    setCustomCategoryColour(false);
     setCategorySaving(false);
   }
 
@@ -7943,6 +7968,7 @@ useEffect(() => {
     setCategoryName(category.label);
     setCategoryEmoji(category.emoji);
     setCategoryColour(category.colour ?? "slate");
+    setCustomCategoryColour(Boolean(category.colour?.startsWith("#") && !CATEGORY_HEX_SWATCHES.some((colour) => colour === category.colour)));
     setCategoryModalOpen(true);
   }
 
@@ -7961,9 +7987,8 @@ useEffect(() => {
     if (!label || categorySaving) return;
 
     const emoji = categoryEmoji.trim();
-    const colour = CATEGORY_COLOURS.some((option) => option.id === categoryColour)
-      ? categoryColour
-      : "slate";
+    const colour = customCategoryColour ? normalizeCategoryHex(categoryColour) : categoryColour;
+    if (!colour) return;
 
     setCategorySaving(true);
 
@@ -12721,10 +12746,11 @@ useEffect(() => {
             ) : (
               <section className="mt-4 grid auto-rows-fr grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4" aria-label="Active categories">
                 {dashboardCategories.map(({ category, rows, total }) => {
-                  const Icon = CATEGORY_EMOJI_ICON_MAP[categoryHeaderEmoji(category)] ?? Shapes;
+                  const Icon = categoryIcon(category);
+                  const appearance = categoryAppearance(category.colour);
                   return (
                     <button key={category.id} type="button" onClick={() => setDashboardCategoryId(category.id)}
-                      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-3 rounded-[18px] p-3 text-left hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 sm:min-h-[120px] sm:p-4 ${categoryHeaderColourClass(category.colour)} ${category.colour === "navy" ? "text-white" : "text-slate-950"}`}>
+                      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-3 rounded-[18px] p-3 text-left hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 sm:min-h-[120px] sm:p-4 ${appearance.className}`} style={appearance.style}>
                       <span className="flex min-w-0 items-start gap-2">
                         <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
                         <span className="min-w-0 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-base">{categoryHeaderName(category)}</span>
@@ -14595,6 +14621,23 @@ useEffect(() => {
       <Modal
         open={newOpen}
         title="New task"
+        ariaLabel="New task"
+        keyboardSafe
+        footer={<div className="flex items-center justify-end gap-2">
+            <button
+              className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+              onClick={() => { if (!taskSubmitLock.current) setNewOpen(false); }}
+            >
+              Cancel
+            </button>
+            <button
+              className="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              onClick={submitNewTask}
+              disabled={taskFormSaving}
+            >
+{taskFormSaving ? "Saving..." : taskFormError ? "Retry save" : "Save"}
+            </button>
+          </div>}
         onClose={() => { if (!taskSubmitLock.current) setNewOpen(false); }}
       >
         <div className="grid gap-3">
@@ -14614,21 +14657,6 @@ useEffect(() => {
 
 
           {taskFormError ? <div role="alert" className="text-xs text-rose-600">{taskFormError}</div> : null}
-          <div className="flex items-center justify-end gap-2">
-            <button
-              className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              onClick={() => { if (!taskSubmitLock.current) setNewOpen(false); }}
-            >
-              Cancel
-            </button>
-            <button
-              className="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-              onClick={submitNewTask}
-              disabled={taskFormSaving}
-            >
-{taskFormSaving ? "Saving..." : taskFormError ? "Retry save" : "Save"}
-            </button>
-          </div>
         </div>
       </Modal>
 
@@ -14653,64 +14681,62 @@ useEffect(() => {
           </Field>
 
           <Field label="Icon">
-            <div className="flex items-center gap-3">
-              <CategoryIdentity
-                category={{
-                  id: editingCategory?.id ?? "category-preview",
-                  label: categoryName || "Category",
-                  emoji: categoryEmoji,
-                  colour: categoryColour,
-                  sortOrder: editingCategory?.sortOrder ?? 0,
-                  archived: editingCategory?.archived ?? false,
-                }}
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {CATEGORY_ICON_OPTIONS.map((option) => {
-                  const selected = categoryHeaderEmoji({ label: categoryName, emoji: categoryEmoji }) === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      title={option.label}
-                      aria-label={option.label}
-                      aria-pressed={selected}
-                      onClick={() => setCategoryEmoji(option.value)}
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
-                        selected
-                          ? "border-slate-400 bg-slate-100 text-slate-900"
-                          : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
-                      }`}
-                    >
-                      <option.Icon className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-7 gap-1 sm:grid-cols-10" role="group" aria-label="Category icon">
+              {[...CATEGORY_ICON_OPTIONS, ...CATEGORY_LUCIDE_ICONS].map(({ value, label, Icon }) => (
+                <button key={value} type="button" title={label} aria-label={label}
+                  aria-pressed={categoryHeaderEmoji({ label: categoryName, emoji: categoryEmoji }) === value}
+                  onClick={() => setCategoryEmoji(value)}
+                  className="grid aspect-square min-h-9 place-items-center rounded-lg bg-slate-50 text-slate-700 hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white">
+                  <Icon className="h-4 w-4" aria-hidden />
+                </button>
+              ))}
             </div>
           </Field>
 
           <Field label="Colour">
-            <div className="flex flex-wrap gap-2">
-              {CATEGORY_COLOURS.map((option) => {
-                const selected = categoryColour === option.id;
+            <div className="grid grid-cols-8 gap-1 sm:grid-cols-12" role="group" aria-label="Category colour">
+              {[...CATEGORY_COLOURS.map(({ id, label }) => ({ id, label })), ...CATEGORY_HEX_SWATCHES.map((hex) => ({ id: hex, label: hex }))].map(({ id, label }) => {
+                const appearance = categoryAppearance(id);
+                const selected = !customCategoryColour && categoryColour === id;
                 return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setCategoryColour(option.id)}
-                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs transition-colors ${
-                      selected
-                        ? "border-slate-300 bg-slate-100 text-slate-800"
-                        : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span className={`h-3 w-3 rounded-full ${option.swatch}`} />
-                    {option.label}
+                  <button key={id} type="button" aria-label={label} title={label} aria-pressed={selected}
+                    onClick={() => { setCustomCategoryColour(false); setCategoryColour(id); }}
+                    className="grid aspect-square min-w-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-700">
+                    <span className={`grid h-6 w-6 place-items-center rounded-full ${appearance.className} ${selected ? "ring-2 ring-slate-900 ring-offset-2" : ""}`} style={appearance.style}>
+                      {selected ? <Check className="h-3.5 w-3.5" aria-hidden /> : null}
+                    </span>
                   </button>
                 );
               })}
             </div>
+            <button type="button" aria-pressed={customCategoryColour}
+              onClick={() => {
+                setCustomCategoryColour(true);
+                if (!normalizeCategoryHex(categoryColour)) setCategoryColour("#35557F");
+              }}
+              className="w-fit rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-800 aria-pressed:bg-slate-900 aria-pressed:text-white">
+              Custom HEX
+            </button>
+            {customCategoryColour ? <input aria-label="Custom HEX colour" placeholder="#35557F" value={categoryColour}
+              maxLength={7} aria-invalid={!normalizeCategoryHex(categoryColour)}
+              onChange={(event) => setCategoryColour(event.target.value)}
+              className="h-10 w-full min-w-0 rounded-lg border border-slate-200 px-3 font-mono text-base" /> : null}
           </Field>
+
+          {(() => {
+            const preview = { label: categoryName || "Category", emoji: categoryEmoji };
+            const Icon = categoryIcon(preview);
+            const appearance = categoryAppearance(customCategoryColour ? normalizeCategoryHex(categoryColour) : categoryColour);
+            return (
+              <div aria-label="Category card preview" className={`flex min-h-[104px] w-full max-w-[190px] flex-col justify-between rounded-[18px] p-3 ${appearance.className}`} style={appearance.style}>
+                <span className="flex items-start gap-2 text-[15px] font-semibold">
+                  <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{categoryHeaderName(preview)}</span>
+                </span>
+                <span className="flex justify-between gap-2 text-[11px]"><span>0 tasks</span><span className="flex items-center gap-1"><Activity className="h-3.5 w-3.5" aria-hidden />0</span></span>
+              </div>
+            );
+          })()}
 
           {loggerActionError ? <div role="alert" className="text-xs text-rose-600">{loggerActionError}</div> : null}
           <div className="flex items-center justify-between gap-2 pt-1">
@@ -14742,7 +14768,7 @@ useEffect(() => {
               <button
                 type="button"
                 className="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-                disabled={!categoryName.trim() || categorySaving}
+                disabled={!categoryName.trim() || categorySaving || (customCategoryColour && !normalizeCategoryHex(categoryColour))}
                 onClick={submitCategory}
               >
                 {editingCategory ? "Save" : "Add"}
@@ -14804,15 +14830,9 @@ useEffect(() => {
       <Modal
         open={editOpen}
         title="Edit task"
-        onClose={closeTaskEdit}
-      >
-        {!draft ? null : (
-          <div className="grid gap-3">
-            <TaskEditorFields task={draft} categories={categories.filter(c=>!c.archived||c.id===draft.courseId)} logged={loggedHoursByTask[draft.id] ?? 0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>setDraft(changes.status ? applyTaskStatus({...draft,...changes},changes.status) : {...draft,...changes})} />
-
-
-            {taskFormError ? <div role="alert" className="text-xs text-rose-600">{taskFormError}</div> : null}
-            <div className="flex items-center justify-between">
+        ariaLabel="Edit task"
+        keyboardSafe
+        footer={draft ? <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 className="rounded-full border border-slate-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50"
                 onClick={() => {
@@ -14845,7 +14865,15 @@ useEffect(() => {
                   {taskFormSaving ? "Saving..." : taskFormError ? "Retry save" : "Save"}
                 </button>
               </div>
-            </div>
+            </div> : undefined}
+        onClose={closeTaskEdit}
+      >
+        {!draft ? null : (
+          <div className="grid gap-3">
+            <TaskEditorFields task={draft} categories={categories.filter(c=>!c.archived||c.id===draft.courseId)} logged={loggedHoursByTask[draft.id] ?? 0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>setDraft(changes.status ? applyTaskStatus({...draft,...changes},changes.status) : {...draft,...changes})} />
+
+
+            {taskFormError ? <div role="alert" className="text-xs text-rose-600">{taskFormError}</div> : null}
           </div>
         )}
       </Modal>

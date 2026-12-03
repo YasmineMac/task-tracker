@@ -20,7 +20,7 @@ export const fallbackCategories: Category[] = COURSES.map((course, index) => ({
 }));
 
 export function categoryDisplayLabel(category: Pick<Category, "label" | "emoji">) {
-  return category.emoji ? `${category.label} ${category.emoji}` : category.label;
+  return category.emoji && !category.emoji.startsWith("lucide:") ? `${category.label} ${category.emoji}` : category.label;
 }
 
 function categoryFromRow(row: Record<string, unknown>, index = 0): Category {
