@@ -3,6 +3,10 @@
 // @refresh reset
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
+import { summarizeDashboardFocus } from "./dashboardFocusSummary";
+import { FocusGroupManagement } from "./FocusGroupManagement";
+import { initialFocusConfig, matchesFocus, type FocusConfig } from "./focusGroups";
+import { loadFocusGroups, saveFocusGroups } from "./focusGroupStore";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { taskChecklistAvailable } from "./taskStore/supabaseTaskStore";
 import { createLoggerOnlyTask, loadLoggerOnlyTasks } from "./taskStore/loggerOnlyTaskStore";
@@ -5488,6 +5492,22 @@ export default function MinimalTaskTracker() {
   const [attentionDeferrals, setAttentionDeferrals] = useState<Record<string, boolean>>({});
   const [attentionDeferralSavingId, setAttentionDeferralSavingId] = useState<string | null>(null);
   const [attentionDeferralError, setAttentionDeferralError] = useState<string | null>(null);
+  const [savedFocus, setSavedFocus] = useState<{ config: FocusConfig | null; revision: number } | null>(null);
+  const [focusLoaded, setFocusLoaded] = useState(false);
+  const [focusId, setFocusId] = useState("all");
+  const focusStripRef = useRef<HTMLDivElement>(null);
+  const focusSelectionKey = `pineapple-attention-focus:${SYNC_CODE}`;
+  useEffect(() => {
+    let cancelled = false;
+    setFocusId(localStorage.getItem(focusSelectionKey) ?? "all");
+    void loadFocusGroups(SYNC_CODE).then((value) => {
+      if (!cancelled) {
+        setSavedFocus(value);
+        setFocusLoaded(true);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [focusSelectionKey]);
   const [dashboardView, setDashboardView] = useState<"attention" | "categories">("attention");
   const [dashboardCategoryId, setDashboardCategoryId] = useState<string | null>(null);
   useEffect(() => {
@@ -7214,11 +7234,22 @@ useEffect(() => {
       priorityRank(a.task.priority) - priorityRank(b.task.priority) ||
       (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0)), [activeTasks, weights]);
 
+  const focusConfig = useMemo(() => savedFocus?.config ?? initialFocusConfig(categories), [savedFocus, categories]);
+  const selectedFocusId = focusConfig.groups.some(({ id }) => id === focusId) ? focusId : "all";
+  useEffect(() => {
+    const strip = focusStripRef.current;
+    const selected = strip?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!strip || !selected) return;
+    const left = selected.offsetLeft - strip.clientWidth + selected.offsetWidth + 4;
+    if (left > strip.scrollLeft) strip.scrollLeft = left;
+    if (selected.offsetLeft < strip.scrollLeft) strip.scrollLeft = selected.offsetLeft;
+  }, [selectedFocusId, dashboardView, focusConfig]);
+  const inSelectedFocus = (task: Task) => matchesFocus(focusConfig, selectedFocusId, task.courseId);
   const isAttentionDeferred = (task: Task) => attentionDeferrals[task.id] ?? task.attentionDeferred === true;
-  const deferredAttentionTasks = dashboardRankedTasks.filter(({ task }) => isAttentionDeferred(task));
+  const deferredAttentionTasks = dashboardRankedTasks.filter(({ task }) => isAttentionDeferred(task) && inSelectedFocus(task));
   const visibleAttentionIds = new Set(filtered.map(({ id }) => id));
   const dashboardAttentionTasks = dashboardRankedTasks.filter(({ task }) =>
-    !isAttentionDeferred(task) && visibleAttentionIds.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
+    !isAttentionDeferred(task) && inSelectedFocus(task) && visibleAttentionIds.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
   const attentionActionTask = dashboardAttentionTasks.find(({ task }) => task.id === attentionActionTaskId)?.task;
   const attentionActionCategory = activeCategories.find(({ id }) => id === attentionActionTask?.courseId);
 
@@ -7251,7 +7282,7 @@ useEffect(() => {
     return [...byId.values()].sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || b.total - a.total);
   }, [activeCategories, dashboardRankedTasks, firstCategoryId]);
 
-  function renderDashboardRows(rows: typeof dashboardRankedTasks, onSelect = openEdit) {
+  function renderDashboardRows(rows: typeof dashboardRankedTasks, onSelect = openEdit, compact = false) {
     if (!rows.length) return <p className="py-5 text-sm text-slate-500">No tasks to show.</p>;
     const colours = visualAttentionScores(rows.map(({ total }) => total));
     return (
@@ -7264,13 +7295,13 @@ useEffect(() => {
           return (
             <li key={task.id}>
               <button type="button" onClick={() => onSelect(task)}
-                className="grid min-h-16 w-full grid-cols-[2ch_3rem_minmax(0,1fr)] items-center gap-2 rounded-lg px-1 py-2 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3">
+                className={`grid w-full items-center gap-2 rounded-lg px-1 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3 ${compact ? "min-h-12 grid-cols-[2ch_1.75rem_minmax(0,1fr)] py-1.5" : "min-h-16 grid-cols-[2ch_3rem_minmax(0,1fr)] py-2"}`}>
                 <span className="text-right text-xs tabular-nums text-slate-500">{index + 1}</span>
                 <span className="flex min-w-0 flex-col items-center gap-0.5">
                   <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${appearance.className}`} style={appearance.style}>
                     <Icon className="h-3.5 w-3.5" aria-hidden />
                   </span>
-                  <span className="w-full text-center text-[9px] leading-tight text-slate-500 [overflow-wrap:anywhere]">{category ? categoryHeaderName(category) : courseLabel(task.courseId)}</span>
+                  <span className={compact ? "sr-only" : "w-full text-center text-[9px] leading-tight text-slate-500 [overflow-wrap:anywhere]"}>{category ? categoryHeaderName(category) : courseLabel(task.courseId)}</span>
                 </span>
                 <span className="min-w-0">
                   <span className="block break-words text-[15px] font-semibold leading-snug text-slate-950 sm:text-base">{task.title}</span>
@@ -7288,6 +7319,15 @@ useEffect(() => {
       </ol>
     );
   }
+
+  const focusSummary = summarizeDashboardFocus(
+    dashboardRankedTasks.filter(({ task }) => inSelectedFocus(task)),
+    isAttentionDeferred,
+    clientToday ? plannerWeekDaysForAnchor(clientToday) : [],
+  );
+  const focusTopCategories = dashboardCategories
+    .filter(({ category, rows }) => rows.length && matchesFocus(focusConfig, selectedFocusId, category.id))
+    .slice(0, 3);
 
   const selectedDashboardCategory = dashboardCategories.find(({ category }) => category.id === dashboardCategoryId);
 
@@ -12841,7 +12881,8 @@ useEffect(() => {
             </div>
           </div>
         ) : (
-          <div className="mt-3 min-w-0">
+          <div className="mt-3 min-w-0 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] xl:items-start xl:gap-8">
+            <div className="min-w-0">
             <div className="grid max-w-sm grid-cols-2 rounded-full bg-slate-200/80 p-1" role="group" aria-label="Dashboard view">
               {(["attention", "categories"] as const).map((view) => (
                 <button key={view} type="button" aria-pressed={dashboardView === view}
@@ -12857,7 +12898,18 @@ useEffect(() => {
             </div>
 
             {dashboardView === "attention" ? (
-              <section className="mt-3 max-w-3xl" aria-label="Ranked attention list">
+              <section className="mt-3 w-full min-w-0 max-w-3xl" aria-label="Ranked attention list">
+                <div ref={focusStripRef} role="group" aria-label="Focus groups" className="relative -mx-0.5 mb-2 flex max-w-full gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 py-1">
+                  {[{ id: "all", name: "All" }, ...focusConfig.groups].map(({ id, name }) => (
+                    <button key={id} type="button" aria-pressed={selectedFocusId === id}
+                      className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500 ${selectedFocusId === id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}
+                      onClick={() => {
+                        setFocusId(id);
+                        setAttentionDeferralError(null);
+                        localStorage.setItem(focusSelectionKey, id);
+                      }}>{name}</button>
+                  ))}
+                </div>
                 <div className="flex items-center justify-between border-b border-slate-200/70 pb-1">
                   <span className="text-xs font-medium text-slate-600">Priority order</span>
                   <AttentionWeightsPopover weights={weights} onChange={setWeights} />
@@ -12865,7 +12917,7 @@ useEffect(() => {
                 {renderDashboardRows(dashboardAttentionTasks, (task) => {
                   setAttentionDeferralError(null);
                   setAttentionActionTaskId(task.id);
-                })}
+                }, true)}
                 {deferredAttentionTasks.length > 0 ? (
                   <details className="mt-4 rounded-2xl bg-slate-50 px-3">
                     <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-slate-700">
@@ -12933,10 +12985,66 @@ useEffect(() => {
                 {!dashboardCategories.length ? <p className="col-span-2 py-4 text-sm text-slate-500">No active categories.</p> : null}
               </section>
             )}
+            </div>
+            <aside aria-label="Dashboard summary" className="hidden min-w-0 self-start rounded-2xl border border-slate-200/70 bg-slate-50/60 px-5 xl:block">
+              <section className="py-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Target className="h-4 w-4 text-slate-500" aria-hidden />Focus</h2>
+                {focusSummary.top ? (
+                  <div className="mt-3 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs text-slate-500">Highest attention</div>
+                      <div className="mt-1 break-words text-sm font-medium text-slate-900">{focusSummary.top.task.title}</div>
+                    </div>
+                    <span className={`rounded-full bg-white px-2 py-0.5 text-sm font-semibold tabular-nums ${dashboardScoreColour(focusSummary.top.total).text}`}>{Math.round(focusSummary.top.total)}</span>
+                  </div>
+                ) : <p className="mt-2 text-xs text-slate-500">No tasks in focus</p>}
+              </section>
+              <section className="border-t border-slate-200/70 py-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><CalendarDays className="h-4 w-4 text-slate-500" aria-hidden />This week</h2>
+                <dl className="mt-2 grid gap-2 text-sm text-slate-600">
+                  {[
+                    ["Due this week", focusSummary.due],
+                    ["In progress", focusSummary.inProgress],
+                    ["Deferred", focusSummary.deferred],
+                  ].map(([label, count]) => (
+                    <div key={label} className="flex justify-between gap-2">
+                      <dt>{label}</dt><dd className="font-medium tabular-nums text-slate-900">{count}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+              <section className="border-t border-slate-200/70 py-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Activity className="h-4 w-4 text-slate-500" aria-hidden />Top categories</h2>
+                {focusTopCategories.length ? (
+                  <ol className="mt-2 grid gap-2">
+                    {focusTopCategories.map(({ category, total }) => (
+                      <li key={category.id} className="flex min-w-0 items-center justify-between gap-2 text-xs text-slate-700">
+                        <CategoryIdentity category={category} compact wrap />
+                        <span className="shrink-0 font-medium tabular-nums text-slate-900" aria-label={`Combined attention score ${Math.round(total)}`}>{Math.round(total)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : <p className="mt-2 text-xs text-slate-500">No active categories in focus</p>}
+              </section>
+            </aside>
           </div>
         )}
 
-        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}>{mode === "board" ? (
+        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}>{mode === "board" ? (<>
+          <details className="mb-3 rounded-xl bg-slate-50 p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-800">Focus group management</summary>
+            {savedFocus ? <FocusGroupManagement config={focusConfig} categories={categories.map((category) => ({ id: category.id, label: categoryHeaderName(category) }))}
+              onSave={async (config) => {
+                const revision = await saveFocusGroups(SYNC_CODE, config, savedFocus.revision);
+                if (revision === null) return false;
+                setSavedFocus({ config, revision });
+                if (focusId !== "all" && !config.groups.some(({ id }) => id === focusId)) {
+                  setFocusId("all");
+                  localStorage.setItem(focusSelectionKey, "all");
+                }
+                return true;
+              }} /> : <p role="status" className="mt-2 text-xs text-slate-600">{focusLoaded ? "Focus group settings are unavailable. Reload to try again." : "Loading Focus groups…"}</p>}
+          </details>
           <details className="mb-3 rounded-xl bg-slate-50 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-slate-800">Category management</summary>
             <button type="button" onClick={() => { setDashboardSettingsOpen(false); openAddCategory(); }}
@@ -12959,7 +13067,7 @@ useEffect(() => {
               </ul>
             </div> : null}
           </details>
-        ) : null}{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
+        </>) : null}{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
         {mode !== "meds" ? (
         <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
