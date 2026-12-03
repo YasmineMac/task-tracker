@@ -24,7 +24,7 @@ function database(initial = [], migrated = true) {
     const query = {
       select(value = '*') { fields = value; return query; }, eq(key, value) { filters.push([key, value]); return query; },
       order() { return query; }, limit(value) { limit = value; return query; },
-      insert(value) { operation = 'insert'; payload = value; return query; }, upsert(value) { operation = 'upsert'; payload = value; return query; },
+      insert(value) { operation = 'insert'; payload = value; return query; }, update(value) { operation = 'update'; payload = value; return query; }, upsert(value) { operation = 'upsert'; payload = value; return query; },
       maybeSingle() { return execute(true); }, single() { return execute(true); }, then(ok, fail) { return execute(false).then(ok, fail); },
     };
     async function execute(single) {
@@ -32,6 +32,13 @@ function database(initial = [], migrated = true) {
       if (!migrated && (filters.some(([key]) => key === 'logger_only') || payload?.logger_only)) return { data: null, error: { code: '42703' } };
       if (table === 'task_backups') return { data: null, error: null };
       assert.equal(table, 'tasks');
+      if (operation === 'update') {
+        if (!migrated && 'attention_deferred' in payload) return { data: null, error: { code: '42703' } };
+        state.writes.push(clone(payload));
+        const matched = [...rows.values()].filter(row => filters.every(([key, value]) => row[key] === value));
+        for (const row of matched) Object.assign(row, clone(payload));
+        return { data: single ? matched[0] ?? null : matched, error: null };
+      }
       if (operation !== 'read') {
         for (const item of [].concat(payload)) {
           if (operation === 'insert' && rows.has(item.id)) return { data: null, error: { code: '23505' } };
@@ -179,4 +186,27 @@ test('ordinary views, Logger lookup boundaries and new form fields remain isolat
   const form = main.slice(main.indexOf('{/* Log Time modal */}'), main.indexOf('{/* Edit modal */}'));
   assert(!form.includes('<Field label="Duration">')); assert(!form.includes('<Field label="Note">'));
   assert(form.includes('Log now')); assert(form.includes('Log completed')); assert(form.includes('pendingLogNow.current = null'));
+});
+
+test('Attention deferral writes only the scoped flag and is restored on a new load', async () => {
+  const row = { ...normalRow(), due: '2026-12-10', notes: 'Keep', attention_deferred: false };
+  const db = database([row]);
+  const store = db.normal.supabaseTaskStore;
+  assert.equal(await store.setAttentionDeferred('wrong-scope', row.id, true), false);
+  assert.deepEqual(db.rows.get(row.id), row);
+  assert.equal(await store.setAttentionDeferred(scope, row.id, true), true);
+  assert.deepEqual(db.rows.get(row.id), { ...row, attention_deferred: true });
+  assert.equal((await store.loadTasks(scope)).tasks[0].attentionDeferred, true);
+  assert.equal(await store.setAttentionDeferred(scope, row.id, false), true);
+  assert.deepEqual(db.rows.get(row.id), row);
+  assert.equal((await store.loadTasks(scope)).tasks[0].attentionDeferred, false);
+});
+
+test('Attention deferral fails safely before the column migration', async () => {
+  const row = normalRow();
+  const db = database([row], false);
+  const store = db.normal.supabaseTaskStore;
+  assert.equal((await store.loadTasks(scope)).tasks[0].attentionDeferred, false);
+  assert.equal(await store.setAttentionDeferred(scope, row.id, true), false);
+  assert.deepEqual(db.rows.get(row.id), row);
 });

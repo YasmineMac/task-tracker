@@ -29,10 +29,23 @@ export const demoTaskStore: TaskStore = {
     return { ok: true, tasks: loadLocalDemoTasks().filter((task) => !task.loggerOnly) };
   },
 
+  async setAttentionDeferred(_syncCode, taskId, deferred) {
+    if (typeof window === "undefined") return false;
+    const tasks = loadLocalDemoTasks();
+    if (!tasks.some((task) => task.id === taskId && !task.loggerOnly)) return false;
+    localStorage.setItem(DEMO_TASKS_STORAGE_KEY, JSON.stringify(
+      tasks.map((task) => task.id === taskId ? { ...task, attentionDeferred: deferred } : task),
+    ));
+    return true;
+  },
+
   async saveTasks(tasks) {
     if (tasks.some((task) => task.loggerOnly)) return false;
     if (typeof window === "undefined") return true;
-    localStorage.setItem(DEMO_TASKS_STORAGE_KEY, JSON.stringify(tasks));
+    const previous = new Map(loadLocalDemoTasks().map((task) => [task.id, task.attentionDeferred]));
+    localStorage.setItem(DEMO_TASKS_STORAGE_KEY, JSON.stringify(
+      tasks.map((task) => ({ ...task, attentionDeferred: previous.get(task.id) ?? task.attentionDeferred })),
+    ));
     return true;
   },
 };

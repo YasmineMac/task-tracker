@@ -6,6 +6,7 @@ export function taskFromSupabaseRow(t: Record<string, unknown>) {
   return normalizeTask({
     id: t.id,
     loggerOnly: t.logger_only === true,
+    attentionDeferred: t.attention_deferred === true,
     title: t.title,
     checklist: t.checklist,
     courseId: t.course_id,
@@ -72,6 +73,17 @@ export const supabaseTaskStore: TaskStore = {
     }
 
     return { ok: true, tasks };
+  },
+
+  async setAttentionDeferred(syncCode, taskId, deferred) {
+    if (!supabase) return false;
+    const { data, error } = await supabase.from("tasks")
+      .update({ attention_deferred: deferred })
+      .eq("sync_code", syncCode)
+      .eq("id", taskId)
+      .select("id")
+      .maybeSingle();
+    return !error && data?.id === taskId;
   },
 
   async saveTasks(tasks, options) {

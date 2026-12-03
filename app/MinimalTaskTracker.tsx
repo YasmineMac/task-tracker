@@ -61,8 +61,10 @@ import {
   Pill as PillIcon,
   Plane,
   Plus,
+  Pause,
   Shield,
   Shapes,
+  SquarePen,
   Snowflake,
   Smile,
   Sparkles,
@@ -5482,6 +5484,10 @@ export default function MinimalTaskTracker() {
 
   const [attentionCategoryMenuOpen, setAttentionCategoryMenuOpen] = useState(false);
   const [attentionCategoryExcludedIds, setAttentionCategoryExcludedIds] = useState<string[]>([]);
+  const [attentionActionTaskId, setAttentionActionTaskId] = useState<string | null>(null);
+  const [attentionDeferrals, setAttentionDeferrals] = useState<Record<string, boolean>>({});
+  const [attentionDeferralSavingId, setAttentionDeferralSavingId] = useState<string | null>(null);
+  const [attentionDeferralError, setAttentionDeferralError] = useState<string | null>(null);
   const [dashboardView, setDashboardView] = useState<"attention" | "categories">("attention");
   const [dashboardCategoryId, setDashboardCategoryId] = useState<string | null>(null);
   useEffect(() => {
@@ -7208,10 +7214,29 @@ useEffect(() => {
       priorityRank(a.task.priority) - priorityRank(b.task.priority) ||
       (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0)), [activeTasks, weights]);
 
-  const dashboardAttentionTasks = useMemo(() => {
-    const visible = new Set(filtered.map(({ id }) => id));
-    return dashboardRankedTasks.filter(({ task }) => visible.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
-  }, [dashboardRankedTasks, filtered, attentionIncludedCategoryIdSet]);
+  const isAttentionDeferred = (task: Task) => attentionDeferrals[task.id] ?? task.attentionDeferred === true;
+  const deferredAttentionTasks = dashboardRankedTasks.filter(({ task }) => isAttentionDeferred(task));
+  const visibleAttentionIds = new Set(filtered.map(({ id }) => id));
+  const dashboardAttentionTasks = dashboardRankedTasks.filter(({ task }) =>
+    !isAttentionDeferred(task) && visibleAttentionIds.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
+  const attentionActionTask = dashboardAttentionTasks.find(({ task }) => task.id === attentionActionTaskId)?.task;
+  const attentionActionCategory = activeCategories.find(({ id }) => id === attentionActionTask?.courseId);
+
+  async function changeAttentionDeferral(taskId: string, deferred: boolean) {
+    if (!tasksLoaded || attentionDeferralSavingId) return;
+    setAttentionDeferralSavingId(taskId);
+    setAttentionDeferralError(null);
+    try {
+      const store = taskStoreRef.current ?? await getTaskStore();
+      if (!await store.setAttentionDeferred(SYNC_CODE, taskId, deferred)) throw new Error("Deferral was not saved");
+      setAttentionDeferrals((previous) => ({ ...previous, [taskId]: deferred }));
+      if (deferred) setAttentionActionTaskId(null);
+    } catch {
+      setAttentionDeferralError(deferred ? "Could not defer this task. Try again." : "Could not restore this task. Try again.");
+    } finally {
+      setAttentionDeferralSavingId(null);
+    }
+  }
 
   const dashboardCategories = useMemo(() => {
     const byId = new Map(activeCategories.map((category) => [category.id, {
@@ -7226,7 +7251,7 @@ useEffect(() => {
     return [...byId.values()].sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || b.total - a.total);
   }, [activeCategories, dashboardRankedTasks, firstCategoryId]);
 
-  function renderDashboardRows(rows: typeof dashboardRankedTasks) {
+  function renderDashboardRows(rows: typeof dashboardRankedTasks, onSelect = openEdit) {
     if (!rows.length) return <p className="py-5 text-sm text-slate-500">No tasks to show.</p>;
     const colours = visualAttentionScores(rows.map(({ total }) => total));
     return (
@@ -7238,7 +7263,7 @@ useEffect(() => {
           const tone = dashboardScoreColour(colours[index].visualAttentionScore);
           return (
             <li key={task.id}>
-              <button type="button" onClick={() => openEdit(task)}
+              <button type="button" onClick={() => onSelect(task)}
                 className="grid min-h-16 w-full grid-cols-[2ch_3rem_minmax(0,1fr)] items-center gap-2 rounded-lg px-1 py-2 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3">
                 <span className="text-right text-xs tabular-nums text-slate-500">{index + 1}</span>
                 <span className="flex min-w-0 flex-col items-center gap-0.5">
@@ -12837,7 +12862,28 @@ useEffect(() => {
                   <span className="text-xs font-medium text-slate-600">Priority order</span>
                   <AttentionWeightsPopover weights={weights} onChange={setWeights} />
                 </div>
-                {renderDashboardRows(dashboardAttentionTasks)}
+                {renderDashboardRows(dashboardAttentionTasks, (task) => {
+                  setAttentionDeferralError(null);
+                  setAttentionActionTaskId(task.id);
+                })}
+                {deferredAttentionTasks.length > 0 ? (
+                  <details className="mt-4 rounded-2xl bg-slate-50 px-3">
+                    <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-slate-700">
+                      Deferred tasks <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs tabular-nums">{deferredAttentionTasks.length}</span>
+                    </summary>
+                    <ul className="divide-y divide-slate-200">
+                      {deferredAttentionTasks.map(({ task }) => (
+                        <li key={task.id} className="flex items-center justify-between gap-2 py-2">
+                          <span className="min-w-0 break-words text-sm text-slate-800">{task.title}</span>
+                          <button type="button" aria-label={`Restore ${task.title}`} disabled={Boolean(attentionDeferralSavingId)}
+                            className="min-h-9 shrink-0 rounded-full bg-white px-3 text-xs font-medium text-slate-700 disabled:opacity-50"
+                            onClick={() => void changeAttentionDeferral(task.id, false)}>Restore</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+                {!attentionActionTask && attentionDeferralError ? <p role="alert" className="mt-2 text-xs text-rose-700">{attentionDeferralError}</p> : null}
               </section>
             ) : selectedDashboardCategory ? (
               <section className="mt-4 max-w-3xl" aria-label="Ranked category tasks">
@@ -14897,6 +14943,36 @@ useEffect(() => {
             </div>
           </div>
         </div>
+      </Modal>
+
+      <Modal open={Boolean(attentionActionTask)} title="Task actions" ariaLabel="Task actions" compact hideHeader
+        onClose={() => { if (!attentionDeferralSavingId) setAttentionActionTaskId(null); }}>
+        {attentionActionTask ? (
+          <div className="grid min-w-0 gap-3">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+              {attentionActionCategory ? <CategoryIdentity category={attentionActionCategory} iconOnly /> : <Shapes className="h-5 w-5" aria-hidden />}
+              <h2 className="min-w-0 text-sm font-semibold text-slate-950 [overflow-wrap:anywhere]">{attentionActionTask.title}</h2>
+              <button type="button" aria-label="Close task actions" disabled={Boolean(attentionDeferralSavingId)}
+                className="grid h-9 w-9 place-items-center rounded-full text-slate-600 hover:bg-slate-100"
+                onClick={() => setAttentionActionTaskId(null)}><X className="h-4 w-4" aria-hidden /></button>
+            </div>
+            {[
+              { label: "Edit task", Icon: SquarePen, action: () => openEdit(attentionActionTask) },
+              { label: "Mark as completed", Icon: CircleCheck, action: () => completeTask(attentionActionTask.id) },
+              { label: "Log time", Icon: Clock3, action: () => openLogTime(attentionActionTask.id) },
+              { label: "Defer task", Icon: Pause, action: null },
+            ].map(({ label, Icon, action }) => (
+              <button key={label} type="button" disabled={Boolean(attentionDeferralSavingId) || (!action && !tasksLoaded)}
+                className="flex min-h-10 items-center gap-2 rounded-full bg-slate-100 px-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-200 disabled:opacity-50"
+                onClick={() => {
+                  if (!action) { void changeAttentionDeferral(attentionActionTask.id, true); return; }
+                  setAttentionActionTaskId(null);
+                  action();
+                }}><Icon className="h-4 w-4 shrink-0" aria-hidden />{label}</button>
+            ))}
+            {attentionDeferralError ? <p role="alert" className="text-xs text-rose-700">{attentionDeferralError}</p> : null}
+          </div>
+        ) : null}
       </Modal>
 
       {/* Log Time modal */}

@@ -7,6 +7,7 @@ export type EffortLevel = "quick" | "moderate" | "extensive";
 
 export type Task = {
   loggerOnly?: boolean;
+  attentionDeferred?: boolean;
   checklist?: { id: string; text: string; completed: boolean }[];
   id: string;
   title: string;
@@ -132,5 +133,6 @@ export type TaskSaveOptions = {
 
 export type TaskStore = {
   loadTasks(syncCode: string): Promise<TaskLoadResult>;
+  setAttentionDeferred(syncCode: string, taskId: string, deferred: boolean): Promise<boolean>;
   saveTasks(tasks: Task[], options: TaskSaveOptions): Promise<boolean>;
 };
