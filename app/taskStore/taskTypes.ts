@@ -1,3 +1,5 @@
+import type { Commitment } from "./commitments";
+
 export type Priority = "low" | "normal" | "high";
 export type Status = "to_do" | "in_progress" | "frozen" | "completed";
 export type DeadlineMode = "date" | "vision";
@@ -8,6 +10,7 @@ export type EffortLevel = "quick" | "moderate" | "extensive";
 export type Task = {
   loggerOnly?: boolean;
   attentionDeferred?: boolean;
+  commitment?: Commitment;
   checklist?: { id: string; text: string; completed: boolean }[];
   id: string;
   title: string;
@@ -126,6 +129,7 @@ export type TaskSaveOptions = {
   syncCode: string;
   timeLogs: TimeLog[];
   allowEmptyOverwrite?: boolean;
+  saveCommitment?: boolean;
   allowDeleteAll?: boolean;
   deletedTaskIds?: string[];
   onLocalBackup?: (tasks: Task[], timeLogs: TimeLog[]) => void;

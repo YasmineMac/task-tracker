@@ -10,6 +10,7 @@ function load(file, dependencies = {}) {
   }).outputText)(exports, (name) => dependencies[name]);
   return exports;
 }
+const commitments = load("taskStore/commitments.ts", { "./taskTypes": load("taskStore/taskTypes.ts") });
 const focus = load("focusGroups.ts");
 const categories = ["Thesis 🦋", "Business Course", "Scaled Robotics", "Job hunt", "Skillset", "Project Bloomberg", "The Yas Project", "Life Admin", "Social", "Spanish", "Literature", "Correspondance", "Other"]
   .map((label, index) => ({ id: String(index), label }));
@@ -52,7 +53,7 @@ test("remote config supports first save, load and rejection of competing saves",
 });
 
 test("desktop summary uses calendar dates and keeps deferred tasks out of the focus indicator", () => {
-  const { summarizeDashboardFocus } = load("dashboardFocusSummary.ts");
+  const { summarizeDashboardFocus } = load("dashboardFocusSummary.ts", { "./taskStore/commitments": commitments });
   const ranked = [
     { task: { status:"in_progress", due:"2026-12-06", deferred:true }, total:90 },
     { task: { status:"to_do", due:"2026-12-07" }, total:80 },
@@ -60,9 +61,31 @@ test("desktop summary uses calendar dates and keeps deferred tasks out of the fo
   ];
   const week = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
   assert.deepEqual(summarizeDashboardFocus(ranked, (task) => task.deferred, week), {
-    top:ranked[1], due:2, inProgress:2, deferred:1,
+    top:ranked[1], due:2, actions:0, ongoing:0, inProgress:2, deferred:1,
   });
   assert.deepEqual(summarizeDashboardFocus([], () => false, week), {
-    top:undefined, due:0, inProgress:0, deferred:0,
+    top:undefined, due:0, actions:0, ongoing:0, inProgress:0, deferred:0,
   });
+});
+
+test("legacy commitments and calendar countdowns are independent of template defaults and horizons", () => {
+  assert.equal(commitments.defaultCategoryTemplate("Job hunt").type, "ongoing");
+  assert.equal(commitments.defaultCategoryTemplate("Skillset").fields.includes("priority"), false);
+  assert.deepEqual(commitments.defaultCategoryTemplate("Correspondance").fields, ["deadline", "priority", "notes"]);
+  assert.equal(commitments.attentionSection({ deadlineMode:"vision", due:"2026-12-07" }), "actions");
+  assert.equal(commitments.attentionSection({ due:"2026-12-07" }), "deadlines");
+  assert.equal(commitments.attentionSection({ commitment:{ type:"ongoing" }, due:"2026-12-07" }), "ongoing");
+  for (const [due, label] of [["04","Overdue"],["05","Due today"],["06","Due tomorrow"],["09","Due in 4 days"]])
+    assert.equal(commitments.deadlineCountdown(`2026-12-${due}`, "2026-12-05"), label);
+});
+test("weekly targets support inherited, explicit and disabled values and count each closed log once", () => {
+  const template = { type:"ongoing", fields:["logged","target"], weeklyTarget:4 };
+  assert.deepEqual(commitments.readCategoryTemplate(template), template);
+  assert.equal(commitments.weeklyTargetFor({ type:"ongoing" }, template), 4);
+  assert.equal(commitments.weeklyTargetFor({ type:"ongoing", weeklyTarget:2.5 }, template), 2.5);
+  assert.equal(commitments.weeklyTargetFor({ type:"ongoing", weeklyTarget:null }, template), null);
+  const first = { id:"x", taskId:"a", date:"2026-12-04", hours:1 };
+  const second = { id:"y", taskId:"a", date:"2026-11-29", hours:2 };
+  assert.deepEqual(commitments.commitmentLogTotals([first, first, second, { ...first, id:"z", hours:null }], ["2026-12-04"]).get("a"),
+    { hours:3, weekHours:1, lastDate:"2026-12-04" });
 });

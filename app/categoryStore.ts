@@ -1,3 +1,4 @@
+import { readCategoryTemplate, type CategoryTemplate } from "./taskStore/commitments";
 import { supabase } from "@/lib/supabase";
 import { COURSES } from "./courses";
 
@@ -8,6 +9,7 @@ export type Category = {
   colour: string | null;
   sortOrder: number;
   archived: boolean;
+  editorTemplate?: CategoryTemplate;
 };
 
 export const fallbackCategories: Category[] = COURSES.map((course, index) => ({
@@ -31,6 +33,7 @@ function categoryFromRow(row: Record<string, unknown>, index = 0): Category {
     colour: typeof row.colour === "string" ? row.colour : null,
     sortOrder: typeof row.sort_order === "number" ? row.sort_order : index,
     archived: row.archived === true,
+    editorTemplate: readCategoryTemplate(row.editor_template),
   };
 }
 
@@ -42,7 +45,7 @@ export async function loadCategories(syncCode: string) {
 
   const { data, error } = await supabase
     .from("categories")
-    .select("id,label,emoji,colour,sort_order,archived")
+    .select("*")
     .eq("sync_code", syncCode)
     .order("sort_order", { ascending: true });
 
@@ -83,7 +86,7 @@ export async function createCategory(
       sort_order: category.sortOrder,
       archived: false,
     })
-    .select("id,label,emoji,colour,sort_order,archived")
+    .select("*")
     .single();
 
   if (error) {
@@ -113,7 +116,7 @@ export async function updateCategory(
     })
     .eq("sync_code", syncCode)
     .eq("id", id)
-    .select("id,label,emoji,colour,sort_order,archived")
+    .select("*")
     .single();
 
   if (error) {
@@ -139,7 +142,7 @@ export async function updateCategoryArchived(
     .update({ archived })
     .eq("sync_code", syncCode)
     .eq("id", id)
-    .select("id,label,emoji,colour,sort_order,archived")
+    .select("*")
     .single();
 
   if (error) {
@@ -148,4 +151,15 @@ export async function updateCategoryArchived(
   }
 
   return { ok: true, category: categoryFromRow(data as Record<string, unknown>) };
+}
+
+export async function saveCategoryTemplate(syncCode: string, id: string, editorTemplate: CategoryTemplate) {
+  if (!supabase) return false;
+  const { data, error } = await supabase.from("categories")
+    .update({ editor_template: editorTemplate })
+    .eq("sync_code", syncCode)
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
+  return !error && data?.id === id;
 }

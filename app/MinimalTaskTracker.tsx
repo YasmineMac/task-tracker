@@ -3,6 +3,8 @@
 // @refresh reset
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
+import { CategoryTemplateEditor } from "./CategoryTemplateEditor";
+import { attentionSection, commitmentLogTotals, deadlineCountdown, defaultCategoryTemplate, fieldsForCommitment, validWeeklyTarget, weeklyTargetFor, type Commitment, type EditorField } from "./taskStore/commitments";
 import { summarizeDashboardFocus } from "./dashboardFocusSummary";
 import { FocusGroupManagement } from "./FocusGroupManagement";
 import { initialFocusConfig, matchesFocus, type FocusConfig } from "./focusGroups";
@@ -95,6 +97,7 @@ import {
   createCategory,
   fallbackCategories,
   loadCategories,
+  saveCategoryTemplate,
   type Category,
   updateCategory,
   updateCategoryArchived,
@@ -4581,11 +4584,18 @@ function TaskEstimateInputs({ value, onChange }: { value?: number | null; onChan
 }
 
 function TaskEditorFields({ task, categories, onChange, logged, checklistReady, disabled }: { task: Partial<Task>; categories: Category[]; onChange: (changes: Partial<Task>) => void; logged: number; checklistReady: boolean; disabled: boolean }) {
-  const [property, setProperty] = useState<"category" | "duration" | "activity" | "deadline" | null>(null);
+  const [property, setProperty] = useState<"category" | "duration" | "activity" | "deadline" | "target" | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
   const toggle = (id: typeof property) => setProperty(property === id ? null : id);
   const category = categories.find(({ id }) => id === task.courseId);
+  const template = category?.editorTemplate ?? defaultCategoryTemplate(category?.label);
+  const type = task.commitment?.type ?? "task";
+  const ongoing = type === "ongoing";
+  const [showMore, setShowMore] = useState(false);
+  const fields = fieldsForCommitment(template, type);
+  const show = (field: EditorField) => showMore || fields.includes(field);
+  const target = weeklyTargetFor(task.commitment, template);
   const appearance = categoryAppearance(category?.colour);
   const CategoryIcon = category ? categoryIcon(category) : Shapes;
   const items = task.checklist ?? [];
@@ -4608,6 +4618,12 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
     { id: "in_progress", label: "Doing", tone: "bg-amber-100 text-amber-900" },
     { id: "completed", label: "Done", tone: "bg-emerald-100 text-emerald-900" },
   ] as const;
+  const displayStatuses = ongoing ? [
+    { id: "in_progress", label: "Active", tone: "bg-sky-100 text-sky-900" },
+    { id: "frozen", label: "Paused", tone: "bg-amber-100 text-amber-900" },
+    { id: "completed", label: "Finished", tone: "bg-emerald-100 text-emerald-900" },
+  ] as const : statuses;
+  const displayedStatus = ongoing && task.status === "to_do" ? "in_progress" : task.status;
   return (
     <fieldset disabled={disabled} className="m-0 grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 border-0 p-0">
       <input aria-label="Task name" placeholder="Task name" value={task.title ?? ""} onChange={(event) => onChange({ title: event.target.value })}
@@ -4631,16 +4647,25 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
         </div>
       ) : null}
 
-      <div role="group" aria-label="Status" className="flex min-w-0 flex-wrap gap-1.5">
-        {statuses.map(({ id, label, tone }) => (
-          <button type="button" key={id} aria-pressed={task.status === id} onClick={() => onChange({ status: id })}
-            className={`min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold ${task.status === id ? tone : "bg-slate-100 text-slate-600"}`}>{label}</button>
+      <div role="group" aria-label="Commitment type" className="flex flex-wrap gap-1.5">
+        {(["task", "ongoing"] as const).map((value) => (
+          <button type="button" key={value} aria-pressed={type === value}
+            className={`${pill} aria-pressed:bg-slate-900 aria-pressed:text-white`}
+            onClick={() => onChange({ commitment: { ...task.commitment, type: value } })}>
+            {value === "task" ? "Task" : "Ongoing activity"}
+          </button>
         ))}
-        {task.status === "frozen" ? <span className="self-center text-xs text-slate-500">Frozen</span> : null}
+      </div>
+      <div role="group" aria-label="Status" className="flex min-w-0 flex-wrap gap-1.5">
+        {displayStatuses.map(({ id, label, tone }) => (
+          <button type="button" key={id} aria-pressed={displayedStatus === id} onClick={() => onChange({ status: id })}
+            className={`min-h-9 rounded-full px-3 py-1.5 text-xs font-semibold ${displayedStatus === id ? tone : "bg-slate-100 text-slate-600"}`}>{label}</button>
+        ))}
+        {!ongoing && task.status === "frozen" ? <span className="self-center text-xs text-slate-500">Frozen</span> : null}
       </div>
 
       <div role="group" aria-label="Task properties" className="flex min-w-0 flex-wrap gap-1.5">
-        <div className="inline-flex min-w-0 max-w-full items-center rounded-full bg-slate-100">
+        {show("deadline") ? <div className="inline-flex min-w-0 max-w-full items-center rounded-full bg-slate-100">
           <label className={`${pill} focus-within:outline focus-within:outline-2 focus-within:outline-slate-600`}>
             <CalendarDays className={glyph} aria-hidden /><span aria-hidden>{deadlineLabel}</span>
             {/* Keep WebKit's native picker out of the flex sizing calculation while retaining its full tap target. */}
@@ -4653,25 +4678,42 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
           </label>
           <button type="button" aria-label="Deadline options" aria-expanded={property === "deadline"} onClick={() => toggle("deadline")}
             className="grid h-9 w-8 shrink-0 place-items-center rounded-full text-slate-600 aria-expanded:bg-slate-200"><ChevronDown className={glyph} aria-hidden /></button>
-        </div>
-        <button type="button" className={pill} aria-label={`Priority: ${currentPriority}`}
+        </div> : null}
+        {show("priority") ? <button type="button" className={pill} aria-label={`Priority: ${currentPriority}`}
           onClick={() => onChange({ priority: priorities[(priorities.indexOf(currentPriority) + 1) % priorities.length] })}>
           <Flag className={glyph} aria-hidden /><span className="capitalize">{currentPriority}</span>
-        </button>
-        <button type="button" className={pill} aria-label={`Estimated duration: ${task.durationHrs == null ? "not set" : taskTimeLabel(task.durationHrs)}`}
+        </button> : null}
+        {show("duration") ? <button type="button" className={pill} aria-label={`Estimated duration: ${task.durationHrs == null ? "not set" : taskTimeLabel(task.durationHrs)}`}
           aria-expanded={property === "duration"} onClick={() => toggle("duration")}>
           <Clock className={glyph} aria-hidden />{task.durationHrs == null ? "Estimate" : taskTimeLabel(task.durationHrs)}
-        </button>
-        <button type="button" className={pill} aria-label={`Activity type: ${activity?.label ?? "not set"}`} aria-expanded={property === "activity"} onClick={() => toggle("activity")}>
+        </button> : null}
+        {show("activity") ? <button type="button" className={pill} aria-label={`Activity type: ${activity?.label ?? "not set"}`} aria-expanded={property === "activity"} onClick={() => toggle("activity")}>
           {activity ? <ActivityTypeIcon activityType={activity.id} /> : <Activity className={glyph} aria-hidden />}{activity?.label ?? "Activity"}
-        </button>
-        <button type="button" className={pill} aria-label={`Difficulty: ${task.difficulty ?? "not set"}`}
+        </button> : null}
+        {show("difficulty") ? <button type="button" className={pill} aria-label={`Difficulty: ${task.difficulty ?? "not set"}`}
           onClick={() => onChange({ difficulty: Number(DIFFICULTY_FILTERS[(DIFFICULTY_FILTERS.indexOf(String(task.difficulty)) + 1) % DIFFICULTY_FILTERS.length]) })}>
           <Gauge className={glyph} aria-hidden />{task.difficulty == null ? "Difficulty" : `Difficulty ${task.difficulty}`}
-        </button>
+        </button> : null}
+        {ongoing && show("target") ? <button type="button" className={pill} aria-expanded={property === "target"} onClick={() => toggle("target")}>
+          <Target className={glyph} aria-hidden />{target ? `${taskTimeLabel(target)} / week` : "Weekly target"}
+        </button> : null}
       </div>
-      {property === "duration" ? <TaskEstimateInputs value={task.durationHrs} onChange={(durationHrs) => onChange({ durationHrs })} /> : null}
-      {property === "deadline" ? (
+      {ongoing && show("target") && property === "target" ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid min-w-0 gap-1 text-xs text-slate-600">Weekly target (hours)
+            <input type="number" min="0" max="168" step="any" key={String(target)} defaultValue={target ?? ""}
+              onBlur={(event) => {
+                const value = event.target.valueAsNumber;
+                if (!event.target.value || validWeeklyTarget(value)) onChange({ commitment: { type, weeklyTarget: event.target.value ? value : null } });
+                else event.target.value = target?.toString() ?? "";
+              }}
+              className="h-9 w-28 min-w-0 rounded-lg border border-slate-200 px-2 text-base" />
+          </label>
+          <button type="button" className={pill} onClick={() => onChange({ commitment: { type } })}>Use category target</button>
+        </div>
+      ) : null}
+      {show("duration") && property === "duration" ? <TaskEstimateInputs value={task.durationHrs} onChange={(durationHrs) => onChange({ durationHrs })} /> : null}
+      {show("deadline") && property === "deadline" ? (
         <div role="group" aria-label="Deadline options" className="flex min-w-0 flex-wrap gap-1.5">
           {VISION_HORIZONS.map(({ id, label }) => (
             <button type="button" key={id} className={`${pill} aria-pressed:bg-slate-800 aria-pressed:text-white`} aria-pressed={task.deadlineMode === "vision" && task.visionHorizon === id}
@@ -4680,7 +4722,7 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
           <button type="button" className={pill} onClick={() => { onChange({ due: null, deadlineMode: undefined, visionHorizon: null }); setProperty(null); }}>Clear deadline</button>
         </div>
       ) : null}
-      {property === "activity" ? (
+      {show("activity") && property === "activity" ? (
         <div role="group" aria-label="Activity options" className="flex min-w-0 flex-wrap gap-1.5">
           {ACTIVITY_TYPES.map(({ id, label }) => (
             <button type="button" key={id} className={`${pill} aria-pressed:bg-slate-800 aria-pressed:text-white`} aria-pressed={task.activityType === id}
@@ -4689,15 +4731,16 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
           <button type="button" className={pill} onClick={() => { onChange({ activityType: undefined }); setProperty(null); }}>Clear activity</button>
         </div>
       ) : null}
-      <TaskProgress estimate={task.durationHrs} logged={logged} />
+      {show("logged") ? ongoing ? <p className="text-xs text-slate-600">Logged time · {taskTimeLabel(logged)}</p> : <TaskProgress estimate={task.durationHrs} logged={logged} /> : null}
 
       <div className="flex min-w-0 flex-wrap gap-1.5">
-        <button type="button" className={pill} aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><FileText className={glyph} aria-hidden />Notes</button>
-        <button type="button" className={pill} aria-expanded={checklistOpen} onClick={() => setChecklistOpen(!checklistOpen)}><ListChecks className={glyph} aria-hidden />Checklist{items.length ? ` · ${items.filter(({ completed }) => completed).length}/${items.length}` : ""}</button>
+        {show("notes") ? <button type="button" className={pill} aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><FileText className={glyph} aria-hidden />Notes</button> : null}
+        {show("checklist") ? <button type="button" className={pill} aria-expanded={checklistOpen} onClick={() => setChecklistOpen(!checklistOpen)}><ListChecks className={glyph} aria-hidden />Checklist{items.length ? ` · ${items.filter(({ completed }) => completed).length}/${items.length}` : ""}</button> : null}
+        <button type="button" className={pill} aria-expanded={showMore} onClick={() => setShowMore(!showMore)}>{showMore ? "Fewer fields" : "More fields"}</button>
       </div>
-      {notesOpen ? <textarea aria-label="Notes" value={task.notes ?? ""} onChange={(event) => onChange({ notes: event.target.value })}
+      {show("notes") && notesOpen ? <textarea aria-label="Notes" value={task.notes ?? ""} onChange={(event) => onChange({ notes: event.target.value })}
         className="min-h-20 w-full min-w-0 max-w-full resize-y rounded-xl border border-slate-200 p-3 text-base" /> : null}
-      {checklistOpen ? (
+      {show("checklist") && checklistOpen ? (
         <div role="group" aria-label="Checklist items" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
           {!checklistReady ? <p className="text-xs text-slate-500">Currently unavailable</p> : null}
           {items.map((item, index) => (
@@ -5672,6 +5715,10 @@ async function unsubscribeFromPushNotifications() {
   const [newOpen, setNewOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newCourseId, setNewCourseId] = useState<string>(fallbackCategories[0]?.id ?? "");
+  const [newCommitment, setNewCommitment] = useState<Commitment>();
+  const newCategory = categories.find(({ id }) => id === newCourseId);
+  const newTemplate = newCategory?.editorTemplate ?? defaultCategoryTemplate(newCategory?.label);
+  const effectiveNewCommitment: Commitment = newCommitment ?? { type: newTemplate.type };
   const [newStatus, setNewStatus] = useState<Status>("to_do");
   const [newPriority, setNewPriority] = useState<Priority>("normal");
   const [newDue, setNewDue] = useState<string>("");
@@ -7226,13 +7273,17 @@ useEffect(() => {
     setMedsModalMode(null);
   }
 
-  const dashboardRankedTasks = useMemo(() => activeTasks
-    .filter((task) => task.status !== "completed" && task.status !== "frozen")
+  const dashboardCommitments = useMemo(() => activeTasks
+    .filter((task) => task.status !== "completed" && (task.status !== "frozen" || task.commitment?.type === "ongoing"))
     .map((task) => ({ task, total: urgencyScore(task, weights) }))
     .sort((a, b) => b.total - a.total ||
       (a.task.due || "9999-12-31").localeCompare(b.task.due || "9999-12-31") ||
       priorityRank(a.task.priority) - priorityRank(b.task.priority) ||
       (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0)), [activeTasks, weights]);
+
+  const dashboardRankedTasks = dashboardCommitments.filter(({ task }) => task.status !== "frozen");
+  const attentionWeek = useMemo(() => clientToday ? plannerWeekDaysForAnchor(clientToday) : [], [clientToday]);
+  const activityTotals = useMemo(() => commitmentLogTotals(timeLogs, attentionWeek), [timeLogs, attentionWeek]);
 
   const focusConfig = useMemo(() => savedFocus?.config ?? initialFocusConfig(categories), [savedFocus, categories]);
   const selectedFocusId = focusConfig.groups.some(({ id }) => id === focusId) ? focusId : "all";
@@ -7246,9 +7297,9 @@ useEffect(() => {
   }, [selectedFocusId, dashboardView, focusConfig]);
   const inSelectedFocus = (task: Task) => matchesFocus(focusConfig, selectedFocusId, task.courseId);
   const isAttentionDeferred = (task: Task) => attentionDeferrals[task.id] ?? task.attentionDeferred === true;
-  const deferredAttentionTasks = dashboardRankedTasks.filter(({ task }) => isAttentionDeferred(task) && inSelectedFocus(task));
+  const deferredAttentionTasks = dashboardCommitments.filter(({ task }) => isAttentionDeferred(task) && inSelectedFocus(task));
   const visibleAttentionIds = new Set(filtered.map(({ id }) => id));
-  const dashboardAttentionTasks = dashboardRankedTasks.filter(({ task }) =>
+  const dashboardAttentionTasks = dashboardCommitments.filter(({ task }) =>
     !isAttentionDeferred(task) && inSelectedFocus(task) && visibleAttentionIds.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
   const attentionActionTask = dashboardAttentionTasks.find(({ task }) => task.id === attentionActionTaskId)?.task;
   const attentionActionCategory = activeCategories.find(({ id }) => id === attentionActionTask?.courseId);
@@ -7291,6 +7342,9 @@ useEffect(() => {
           const category = activeCategories.find(({ id }) => id === (task.courseId || firstCategoryId));
           const Icon = category ? categoryIcon(category) : Shapes;
           const appearance = categoryAppearance(category?.colour);
+          const section = compact ? attentionSection(task) : null;
+          const invested = activityTotals.get(task.id);
+          const weeklyTarget = section === "ongoing" ? weeklyTargetFor(task.commitment, category?.editorTemplate) : null;
           const tone = dashboardScoreColour(colours[index].visualAttentionScore);
           return (
             <li key={task.id}>
@@ -7305,12 +7359,25 @@ useEffect(() => {
                 </span>
                 <span className="min-w-0">
                   <span className="block break-words text-[15px] font-semibold leading-snug text-slate-950 sm:text-base">{task.title}</span>
+                  {section === "ongoing" ? (
+                    <span className="mt-1 grid gap-1 text-xs text-slate-500">
+                      <span>{task.status === "frozen" ? "Paused · " : ""}{invested?.lastDate ? `Last worked ${invested.lastDate}` : "No recorded work"} · {taskTimeLabel(invested?.hours ?? 0)} invested</span>
+                      {weeklyTarget ? <>
+                        <span>{taskTimeLabel(invested?.weekHours ?? 0)} / {taskTimeLabel(weeklyTarget)} this week</span>
+                        <span role="progressbar" aria-label="Weekly time target" aria-valuenow={Math.min(weeklyTarget, invested?.weekHours ?? 0)} aria-valuemax={weeklyTarget} className="h-1 rounded-full bg-slate-200">
+                          <span className="block h-full rounded-full bg-teal-500" style={{ width: `${Math.min(100, (invested?.weekHours ?? 0) / weeklyTarget * 100)}%` }} />
+                        </span>
+                      </> : null}
+                    </span>
+                  ) : <>
+                  {section === "deadlines" && task.due ? <span className={`mt-0.5 block text-xs ${task.due <= clientToday ? "font-medium text-rose-700" : "text-slate-500"}`}>{deadlineCountdown(task.due, clientToday)}</span> : null}
                   <span className="mt-0.5 flex items-center gap-2">
                     <span className="block h-1 min-w-0 flex-1 rounded-full bg-slate-200/80" aria-hidden>
                       <span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${total}%` }} />
                     </span>
                     <span className={`text-sm font-semibold tabular-nums ${tone.text}`} aria-label={`Attention score ${Math.round(total)}`}>{Math.round(total)}</span>
                   </span>
+                  </>}
                 </span>
               </button>
             </li>
@@ -7321,9 +7388,9 @@ useEffect(() => {
   }
 
   const focusSummary = summarizeDashboardFocus(
-    dashboardRankedTasks.filter(({ task }) => inSelectedFocus(task)),
+    dashboardCommitments.filter(({ task }) => inSelectedFocus(task)),
     isAttentionDeferred,
-    clientToday ? plannerWeekDaysForAnchor(clientToday) : [],
+    attentionWeek,
   );
   const focusTopCategories = dashboardCategories
     .filter(({ category, rows }) => rows.length && matchesFocus(focusConfig, selectedFocusId, category.id))
@@ -8271,6 +8338,7 @@ useEffect(() => {
       const saved = await store.saveTasks(records, {
         syncCode: SYNC_CODE,
         timeLogs: timeLogsRef.current,
+        saveCommitment: true,
       });
       if (!saved) throw new Error("Task save failed");
       return true;
@@ -8294,6 +8362,7 @@ useEffect(() => {
     const t: Task = {
       id: newTaskSaveId.current ?? (newTaskSaveId.current = uid()),
       title,
+      commitment: effectiveNewCommitment.type === "ongoing" || effectiveNewCommitment.weeklyTarget !== undefined ? effectiveNewCommitment : undefined,
       courseId: newCourseId || firstCategoryId,
       status: newStatus,
       priority: newPriority,
@@ -8316,6 +8385,7 @@ useEffect(() => {
 
     // reset
     setNewTitle("");
+    setNewCommitment(undefined);
     setNewStatus("to_do");
     setNewPriority("normal");
     setNewDue("");
@@ -12914,10 +12984,20 @@ useEffect(() => {
                   <span className="text-xs font-medium text-slate-600">Priority order</span>
                   <AttentionWeightsPopover weights={weights} onChange={setWeights} />
                 </div>
-                {renderDashboardRows(dashboardAttentionTasks, (task) => {
-                  setAttentionDeferralError(null);
-                  setAttentionActionTaskId(task.id);
-                }, true)}
+                {([
+                  ["deadlines", "Deadlines"], ["actions", "Actions"], ["ongoing", "Ongoing activities"],
+                ] as const).map(([section, title]) => (
+                  <section key={section} aria-label={title} className="mt-3">
+                    <h2 className="border-b border-slate-200/70 pb-1 text-xs font-semibold text-slate-700">{title}</h2>
+                    {renderDashboardRows(
+                      dashboardAttentionTasks.filter(({ task }) => attentionSection(task) === section),
+                      (task) => {
+                        setAttentionDeferralError(null);
+                        setAttentionActionTaskId(task.id);
+                      }, true,
+                    )}
+                  </section>
+                ))}
                 {deferredAttentionTasks.length > 0 ? (
                   <details className="mt-4 rounded-2xl bg-slate-50 px-3">
                     <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-slate-700">
@@ -13004,6 +13084,8 @@ useEffect(() => {
                 <dl className="mt-2 grid gap-2 text-sm text-slate-600">
                   {[
                     ["Due this week", focusSummary.due],
+                    ["Actions", focusSummary.actions],
+                    ["Ongoing activities", focusSummary.ongoing],
                     ["In progress", focusSummary.inProgress],
                     ["Deferred", focusSummary.deferred],
                   ].map(([label, count]) => (
@@ -13056,6 +13138,20 @@ useEffect(() => {
                   className="rounded-lg px-2 py-1 text-xs text-slate-700 hover:bg-slate-200">Edit</button>
               </li>)}
             </ul>
+            <details className="mt-3 border-t border-slate-200 pt-2">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700">Editor templates</summary>
+              {activeCategories.map((category) => (
+                <details key={category.id} className="mt-2 rounded-lg bg-slate-100 p-2">
+                  <summary className="cursor-pointer text-sm">{categoryHeaderName(category)}</summary>
+                  <CategoryTemplateEditor template={category.editorTemplate ?? defaultCategoryTemplate(category.label)}
+                    onSave={async (editorTemplate) => {
+                      if (!await saveCategoryTemplate(SYNC_CODE, category.id, editorTemplate)) return false;
+                      setCategories((previous) => previous.map((item) => item.id === category.id ? { ...item, editorTemplate } : item));
+                      return true;
+                    }} />
+                </details>
+              ))}
+            </details>
             {archivedCategories.length ? <div className="mt-3">
               <h3 className="text-xs font-semibold text-slate-700">Archived categories</h3>
               <ul className="mt-1 divide-y divide-slate-200">
@@ -14915,7 +15011,8 @@ useEffect(() => {
         onClose={() => { if (!taskSubmitLock.current) setNewOpen(false); }}
       >
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-          <TaskEditorFields task={{ title:newTitle, courseId:newCourseId, status:newStatus, durationHrs:newEstimate, difficulty:optionalFiniteNumber(newDifficulty), priority:newPriority, due:newDue, deadlineMode:newDeadlineMode, visionHorizon:newVisionHorizon, activityType:newActivityType, notes:newNotes, checklist:newChecklist }} categories={activeCategories} logged={0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>{
+          <TaskEditorFields task={{ commitment:effectiveNewCommitment, title:newTitle, courseId:newCourseId, status:newStatus, durationHrs:newEstimate, difficulty:optionalFiniteNumber(newDifficulty), priority:newPriority, due:newDue, deadlineMode:newDeadlineMode, visionHorizon:newVisionHorizon, activityType:newActivityType, notes:newNotes, checklist:newChecklist }} categories={activeCategories} logged={0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>{
+            if (changes.commitment) setNewCommitment(changes.commitment);
             if ('title' in changes) setNewTitle(changes.title ?? '');
             if ('courseId' in changes) setNewCourseId(changes.courseId!);
             if ('status' in changes) setNewStatus(changes.status!);

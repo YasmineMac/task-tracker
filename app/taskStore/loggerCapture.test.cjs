@@ -12,8 +12,9 @@ function moduleAt(file, deps = {}) {
     { exports, crypto, process: { env: {} }, console: { warn() {}, info() {} }, require(id) { if (!(id in deps)) throw Error(id); return deps[id]; } });
   return exports;
 }
-const normalization = moduleAt('taskNormalization.ts');
 const types = moduleAt('taskTypes.ts');
+const commitments = moduleAt('commitments.ts', { './taskTypes': types });
+const normalization = moduleAt('taskNormalization.ts', { './commitments': commitments });
 const pause = moduleAt('../timeLogStore/timeLogPause.ts', { '../taskStore/taskTypes': types });
 const scope = 'TEST-SCOPE';
 function database(initial = [], migrated = true) {
@@ -209,4 +210,19 @@ test('Attention deferral fails safely before the column migration', async () => 
   assert.equal((await store.loadTasks(scope)).tasks[0].attentionDeferred, false);
   assert.equal(await store.setAttentionDeferred(scope, row.id, true), false);
   assert.deepEqual(db.rows.get(row.id), row);
+});
+
+test('explicit commitment saves round trip without changing status or task fields', async () => {
+  const row = { ...normalRow(), due:'2026-12-10', notes:'Existing note' };
+  const db = database([row]);
+  const store = db.normal.supabaseTaskStore;
+  const [legacy] = (await store.loadTasks(scope)).tasks;
+  assert.equal(legacy.commitment, undefined);
+  const commitment = { type:'ongoing', weeklyTarget:2.5 };
+  assert.equal(await store.saveTasks([{ ...legacy, commitment }], { syncCode:scope, timeLogs:[], saveCommitment:true }), true);
+  assert.deepEqual(clone((await store.loadTasks(scope)).tasks[0].commitment), commitment);
+  assert.equal(await store.saveTasks([{ ...legacy, title:'Renamed' }], { syncCode:scope, timeLogs:[] }), true);
+  assert.deepEqual(clone(db.rows.get(row.id).commitment), commitment);
+  assert.equal(db.rows.get(row.id).status, row.status);
+  assert.equal(db.rows.get(row.id).due, row.due);
 });

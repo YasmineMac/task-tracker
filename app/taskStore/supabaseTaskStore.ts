@@ -7,6 +7,7 @@ export function taskFromSupabaseRow(t: Record<string, unknown>) {
     id: t.id,
     loggerOnly: t.logger_only === true,
     attentionDeferred: t.attention_deferred === true,
+    commitment: t.commitment,
     title: t.title,
     checklist: t.checklist,
     courseId: t.course_id,
@@ -134,6 +135,7 @@ export const supabaseTaskStore: TaskStore = {
       return false;
     }
     const tasksToUpsert = tasks.map((t) => ({
+      ...(options.saveCommitment && t.commitment ? { commitment: t.commitment } : {}),
       ...(checklistReady ? { checklist: t.checklist ?? [] } : {}),
       id: t.id,
       sync_code: options.syncCode,
