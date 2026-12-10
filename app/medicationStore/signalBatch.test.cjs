@@ -1299,3 +1299,27 @@ test("Bedtime uses each local calendar date across midnight and daylight saving 
     else process.env.TZ = previous;
   }
 });
+
+test("independent Bateman derivative predicts a combined peak earlier than the latest-dose timer", () => {
+  const model = metricModel();
+  const ka = 0.664;
+  const ke = Math.log(2) / 10.5;
+  const peak = Math.log(ka / ke) / (ka - ke);
+  const derivative = (t) => ka / (ka - ke) * (ka * Math.exp(-ka * t) - ke * Math.exp(-ke * t));
+  const origin = Date.parse("2026-11-22T09:30:00Z");
+  const hour = 3600000;
+  const entry = (hours) => ({ entryType:"input", medication:"Vyvanse", amount:30, unit:"mg", timestamp:new Date(origin + hours * hour).toISOString() });
+  const first = entry(0), last = entry(2);
+  assert(Math.abs(derivative(peak)) < 1e-14);
+  assert(Math.abs(model.vyvanseContribution(first, origin + peak * hour) - 100) < 1e-8);
+  assert(model.vyvanseContribution(first, origin + 48 * hour) > 0);
+  assert.equal(model.vyvanseContribution(last, origin + hour), 0);
+  const combinedPeak = Math.log(ka * (1 + Math.exp(-2 * ka)) / (ke * (1 + Math.exp(-2 * ke)))) / (ka - ke);
+  assert(Math.abs(derivative(combinedPeak) + derivative(combinedPeak + 2)) < 1e-14);
+  const at = (hours) => model.estimatedMedsLevel([first, last], origin + (hours + 2) * hour, "vyvanse");
+  assert(Math.abs(at(combinedPeak) - 195.9778468) < 1e-6);
+  assert(at(combinedPeak) > at(combinedPeak - 0.01));
+  assert(at(combinedPeak) > at(combinedPeak + 0.01));
+  assert.equal(model.deriveMobileSignalMetrics([first, last], origin + 2 * hour).minutesUntilPeak, 232);
+  assert(combinedPeak < peak);
+});

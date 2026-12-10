@@ -3,6 +3,7 @@
 // @refresh reset
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
+import { FocusWindowCard } from "./medicationStore/FocusWindowCard";
 import { CategoryTemplateEditor } from "./CategoryTemplateEditor";
 import { attentionSection, commitmentLogTotals, deadlineCountdown, defaultCategoryTemplate, fieldsForCommitment, validWeeklyTarget, weeklyTargetFor, type Commitment, type EditorField } from "./taskStore/commitments";
 import { summarizeDashboardFocus } from "./dashboardFocusSummary";
@@ -6381,6 +6382,9 @@ useEffect(() => {
     () => sortedMedicationEntries.filter(isCaffeineEntry),
     [sortedMedicationEntries]
   );
+  const focusIntakeTimes = useMemo(() => vyvanseEntries
+    .filter(hasValidMgDose)
+    .map((entry) => Date.parse(entry.timestamp)), [vyvanseEntries]);
   const mobileSignalMetrics = useMemo(() => deriveMobileSignalMetrics(sortedMedicationEntries, clientNowMs ? Math.max(signalMetricNowMs, Date.now()) : 0, signalAssumptions), [sortedMedicationEntries, clientNowMs, signalMetricNowMs, signalAssumptions]);
   const bedtimeXs = useMemo(() => bedtimeTimestamps(medsVisibleRange.startMs, medsVisibleRange.endMs)
     .map((timestamp) => medicationChartX(timestamp, medsVisibleRange.startMs, medsVisibleRange.endMs)),
@@ -10790,7 +10794,10 @@ useEffect(() => {
 
             {medsView === "today" ? (
               <div className="mt-4 space-y-5">
-                <MobileSignalMetricCards metrics={mobileSignalMetrics} />
+                <div className="space-y-2">
+                  <MobileSignalMetricCards metrics={mobileSignalMetrics} />
+                  <FocusWindowCard intakeTimes={focusIntakeTimes} />
+                </div>
                 {medsError ? (
                   <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                     {medsError}
