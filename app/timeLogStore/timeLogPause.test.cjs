@@ -41,10 +41,10 @@ function database(log = openLog(), { migrated = true, timingMigrated = true } = 
   const state = { writes: [], beforeMutation: null, fail: false, loseResponse: false };
   const supabase = { from(table) {
     assert.equal(table, "time_logs");
-    let action = "read", payload, columns = "", filters = [];
+    let action = "read", payload, columns = "", filters = [], page = null;
     const query = {
       select(value) { columns = value; return query; },
-      returns() { return query; }, order() { return query; },
+      returns() { return query; }, order() { return query; }, range(from, to) { page = [from, to]; return query; },
       eq(column, value) { filters.push([column, value]); return query; },
       is(column, value) { filters.push([column, value]); return query; },
       update(value) { action = "update"; payload = value; return query; },
@@ -67,13 +67,14 @@ function database(log = openLog(), { migrated = true, timingMigrated = true } = 
       if (action === "update") for (const row of matching) { Object.assign(row, clone(payload)); state.writes.push(clone(row)); }
       if (action === "delete") for (const row of matching) { rows.delete(row.id); state.writes.push({ deleted: row.id }); }
       if (action !== "read" && state.loseResponse) { state.loseResponse = false; throw new Error("Connection lost after commit"); }
-      const data = matching.map((row) => Object.fromEntries(columns.split(",").filter(Boolean).map((column) => [column, row[column]])));
+      const data = (page ? matching.slice(page[0], page[1] + 1) : matching).map((row) => Object.fromEntries(columns.split(",").filter(Boolean).map((column) => [column, row[column]])));
       return { data: single ? data[0] ?? null : data, error: null };
     }
     return query;
   } };
   const store = loadModule("supabaseTimeLogStore.ts", {
     "@/lib/supabase": { supabase }, "../taskStore/taskTypes": types, "./timeLogPause": pause,
+    "../signalEntryStore/readSignalsPages": loadModule("../signalEntryStore/readSignalsPages.ts"),
   });
   return { store, rows, state, scope, id: log.id };
 }
@@ -528,4 +529,48 @@ test("Month uses one extended axis and a fixed continuous 12-hour heat scale", (
   const day=timeline.loggerDay(date,timeline.indexLoggerDays(logs).get(date));
   assert.deepEqual(clone(monthV3.monthTimelineHours([day])), { first:6, last:24 });
   assert.deepEqual([0,1.5,3,6,9,12,17].map(monthV3.monthHeatIntensity), [0,0.125,0.25,0.5,0.75,1,1]);
+});
+
+const yearV3 = loadModule("loggerYear.ts", { "./loggerTimeline": timeline });
+test("Shared live index projects net time into date ranges without mutating or double-counting saved logs", () => {
+  const started = pause.establishLogTiming({ ...openLog(), startTime:"23:00" });
+  const now = new Date("2026-11-22T00:45:00+01:00");
+  const frozen = pause.toggleTimeLogPause(started, new Date("2026-11-22T00:15:00+01:00"));
+  const blank = new Map();
+  const live = dayV3.indexLiveLoggerDays(blank, [frozen], now.getTime());
+  assert.equal(blank.size,0);
+  assert.equal(live.get("2026-11-21")[0].hours,1);
+  assert.equal(live.get("2026-11-22")[0].hours,0.25);
+  assert.equal(live.get("2026-11-22")[0].parts.at(-1).kind,"pause");
+  const result = pause.calculateTimeLogWorkingDuration(frozen,"2026-11-22","00:45",now);
+  const closed = { ...frozen, ...result, pausedAt:null, endDate:"2026-11-22", endTime:"00:45" };
+  const saved = dayV3.indexLiveLoggerDays(timeline.indexLoggerDays([closed]),[frozen],now.getTime());
+  for(const date of ["2026-11-21","2026-11-22"]){
+    assert.equal(saved.get(date).length,1);
+    assert.equal(saved.get(date)[0].hours,live.get(date)[0].hours);
+  }
+});
+test("Year summaries use elapsed months or twelve and continuous history starts on Monday", () => {
+  const rows = [
+    {date:"2024-01-21",hours:4},{date:"2024-02-01",hours:2},
+    {date:"2024-03-31",hours:5},{date:"2023-12-29",hours:12},
+  ];
+  assert.deepEqual(clone(yearV3.loggerYearSummary(2024,"2024-02-17",rows)),{total:6,active:2,average:3});
+  assert.deepEqual(clone(yearV3.loggerYearSummary(2023,"2024-02-17",rows)),{total:12,active:1,average:1});
+  const heat = yearV3.yearHeatmapDates("2023-12-29","2024-02-17",2024);
+  assert.equal(new Date(heat.dates[0]+"T00:00:00").getDay(),1);
+  assert(heat.dates.includes("2023-12-29") && heat.dates.includes("2024-02-29"));
+});
+
+test("Logger loads older history beyond the first API page", async () => {
+  const db = database();
+  const seed = clone(db.rows.get(db.id));
+  for (let i=0; i<502; i++) {
+    const id = crypto.randomUUID();
+    db.rows.set(id, { ...seed, id, date:"2023-12-01" });
+  }
+  const loaded = await db.store.loadTimeLogs(db.scope);
+  assert(loaded.ok);
+  assert.equal(loaded.logs.length,503);
+  assert.equal(loaded.logs.at(-1).date,"2023-12-01");
 });

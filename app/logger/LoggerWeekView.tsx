@@ -9,15 +9,15 @@ import { loggerDay, type DaySession } from "../timeLogStore/loggerTimeline";
 import { LoggerCapsule } from "./LoggerCapsule";
 import { LoggerComposition } from "./LoggerDayView";
 import { LoggerElapsedSummary } from "./LoggerMonthView";
-import { LoggerAllLogs, segmentLabel, sessionRange, type LoggerIdentity } from "./LoggerVisuals";
+import { segmentLabel, sessionRange, type LoggerIdentity } from "./LoggerVisuals";
 
 const dayName = new Intl.DateTimeFormat("en", { weekday: "long", month: "short", day: "numeric" });
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function LoggerWeekView({ dates, today, index, history, identity, openDay, onEdit, formatHours }: {
+export function LoggerWeekView({ dates, today, index, identity, openDay, formatHours }: {
   dates: string[]; today: string;
-  index: Map<string, DaySession[]>; history: Map<string, DaySession[]>;
-  identity: (log: TimeLog) => LoggerIdentity; openDay: (date: string) => void; onEdit: (log: TimeLog) => void;
+  index: Map<string, DaySession[]>;
+  identity: (log: TimeLog) => LoggerIdentity; openDay: (date: string) => void;
   formatHours: (hours: number) => string;
 }) {
   const days = useMemo(() => dates.map((date) => loggerDay(date, index.get(date))), [dates, index]);
@@ -27,6 +27,7 @@ export function LoggerWeekView({ dates, today, index, history, identity, openDay
   const marks = Array.from({ length: last - first + 1 }, (_, step) => first + step)
     .filter((hour) => hour === first || hour === last || hour % 2 === 0);
   const [selected, setSelected] = useState<{ log: TimeLog; unknown: boolean; left: number; top: number } | null>(null);
+  const live = selected ? days.flatMap(({ sessions }) => sessions).find(({ log }) => log.id === selected.log.id)?.live : undefined;
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!selected) return;
@@ -113,12 +114,11 @@ export function LoggerWeekView({ dates, today, index, history, identity, openDay
         className="absolute z-30 w-52 -translate-x-1/2 rounded-2xl bg-slate-900 p-3 pr-9 text-white shadow-md"
         style={{ left: `clamp(7rem, ${selected.left}px, calc(100% - 7rem))`, top: selected.top }}>
         <div className="line-clamp-2 break-words text-xs font-semibold">{identity(selected.log).task}</div>
-        <div className="mt-1 text-[11px] tabular-nums">{sessionRange(selected.log)} · {formatHours(selected.log.hours ?? 0)} worked</div>
+        <div className="mt-1 text-[11px] tabular-nums">{sessionRange(selected.log, live)} · {formatHours(live?.hours ?? selected.log.hours ?? 0)} worked</div>
         {selected.unknown ? <div className="mt-1 text-[10px] text-slate-200">Historical pause positions unavailable</div> : null}
         <button type="button" onClick={() => setSelected(null)} aria-label="Close session details" className="absolute top-0 right-0 grid size-8 place-items-center rounded-full"><X size={14} /></button>
       </div> : null}
     </section>
     <LoggerComposition period="week" sessions={elapsedDays.flatMap(({ sessions }) => sessions)} identity={identity} formatHours={formatHours} />
-    <LoggerAllLogs compact index={history} identity={identity} onEdit={onEdit} formatHours={formatHours} />
   </>;
 }

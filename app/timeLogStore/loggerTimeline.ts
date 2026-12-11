@@ -4,7 +4,7 @@ import { normalizeLogTiming } from "./timeLogPause";
 const HOUR_MS = 3_600_000;
 type Span = { start: number; end: number };
 export type LogPart = Span & { kind: "work" | "pause" | "envelope" };
-export type DaySession = { log: TimeLog; parts: LogPart[]; hours: number; lane: number };
+export type DaySession = { log: TimeLog; parts: LogPart[]; hours: number; lane: number; live?: { start: number; end: number; hours: number } };
 export type LoggerDay = {
   date: string; start: number; end: number; sessions: DaySession[]; hours: number; lanes: number;
 };

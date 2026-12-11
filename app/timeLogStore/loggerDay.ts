@@ -1,5 +1,5 @@
 import { isOpenTimeLog, type TimeLog } from "../taskStore/taskTypes";
-import { clockHours, donutShares, loggerDay, type DaySession, type LoggerDay, type LogPart } from "./loggerTimeline";
+import { clockHours, donutShares, localLogDate, loggerDateList, loggerDay, type DaySession, type LoggerDay, type LogPart } from "./loggerTimeline";
 import { normalizeLogTiming } from "./timeLogPause";
 
 const HOUR = 3_600_000;
@@ -48,7 +48,7 @@ export function liveLoggerDay(date: string, closed: DaySession[], open: TimeLog[
     const hours = projection.exact
       ? parts.reduce((sum, part) => sum + (part.kind === "work" ? (part.end - part.start) / HOUR : 0), 0)
       : date === log.date ? projection.hours : 0;
-    if (parts.length || hours > 0) live.push({ log, hours, parts, lane: 0 });
+    if (parts.length || hours > 0) live.push({ log, hours, parts, lane: 0, live: { start: projection.start, end: now, hours: projection.hours } });
   }
   return loggerDay(date, [...closed, ...live]);
 }
@@ -73,4 +73,22 @@ export function dayPosition(timestamp: number, start: number, end: number) {
 export function dayDoughnut(hours: number[]) {
   const layout = donutShares(hours, DAY_REFERENCE_HOURS);
   return { ...layout, percent: Math.round(layout.total / DAY_REFERENCE_HOURS * 100) };
+}
+
+export function indexLiveLoggerDays(closed: Map<string, DaySession[]>, open: TimeLog[], now: number | null) {
+  if (now === null || !open.length) return closed;
+  const today = localLogDate(new Date(now));
+  const affected = new Set<string>();
+  for (const log of open) {
+    const session = projectOpenSession(log, now);
+    if (!session) continue;
+    for (const date of loggerDateList(localLogDate(new Date(session.start)), today)) affected.add(date);
+  }
+  if (!affected.size) return closed;
+  const index = new Map(closed);
+  for (const date of affected) {
+    const day = liveLoggerDay(date, closed.get(date) ?? [], open, now);
+    if (day.sessions.length) index.set(date, day.sessions);
+  }
+  return index;
 }

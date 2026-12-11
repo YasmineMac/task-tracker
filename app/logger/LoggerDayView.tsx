@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Pause, Play, Square, X } from "lucide-react";
 import { categoryHexForeground } from "../categoryAppearance";
 import type { TimeLog } from "../taskStore/taskTypes";
-import { dailyTimelineRange, dayDoughnut, dayPosition, liveLoggerDay, projectOpenSession } from "../timeLogStore/loggerDay";
-import { localLogDate, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
+import { dailyTimelineRange, dayDoughnut, dayPosition, projectOpenSession } from "../timeLogStore/loggerDay";
+import { localLogDate, loggerDay, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
 import { LoggerCapsule } from "./LoggerCapsule";
-import { LoggerAllLogs, sessionRange, type LoggerIdentity } from "./LoggerVisuals";
+import { sessionRange, type LoggerIdentity } from "./LoggerVisuals";
 
 const dayCard = "min-w-0 rounded-[26px] bg-white px-3 py-2.5 sm:px-5 sm:py-3";
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -18,13 +18,14 @@ function describeLiveRange(start: number, now: number) {
   return `${localLogDate(started) === localLogDate(end) ? "" : `${started.getDate()}/${started.getMonth()+1} `}${clock.format(started)}–${clock.format(end)}`;
 }
 
-function useSessionClock() {
+export function useSessionClock(enabled: boolean, active: boolean) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     const refresh = () => setNow(Date.now());
     const visible = () => { if (!document.hidden) refresh(); };
     refresh();
-    const timer = window.setInterval(visible, 1000);
+    const timer = window.setInterval(visible, active ? 1000 : 60000);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
@@ -34,8 +35,8 @@ function useSessionClock() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
     };
-  }, []);
-  return now;
+  }, [enabled, active]);
+  return enabled ? now : null;
 }
 
 type Controls = {
@@ -47,7 +48,7 @@ type Controls = {
   onStop: (log: TimeLog) => void;
 };
 
-function LiveSessionCard({ log, now, identity, formatHours, busy, canPause, onPause, onStop }: Controls & { log: TimeLog; now: number | null }) {
+export function LiveSessionCard({ log, now, identity, formatHours, busy, canPause, onPause, onStop }: Controls & { log: TimeLog; now: number | null }) {
   const info = identity(log);
   const ref = useRef<HTMLElement>(null);
   const [foreground, setForeground] = useState("#000000");
@@ -164,7 +165,7 @@ function DayTimeline({ day, now, identity, formatHours }: { day: LoggerDay; now:
   </section>;
 }
 
-export function LoggerComposition({ sessions, identity, formatHours, period = "day" }: { sessions: DaySession[]; period?: "day" | "week" | "month" } & Pick<Controls, "identity" | "formatHours">) {
+export function LoggerComposition({ sessions, identity, formatHours, period = "day" }: { sessions: DaySession[]; period?: "day" | "week" | "month" | "year" } & Pick<Controls, "identity" | "formatHours">) {
   const rangeTotal = period !== "day";
   const [percent, setPercent] = useState(false);
   const groups = new Map<string, { info: LoggerIdentity; hours: number; tasks: Map<string, { title: string; hours: number }> }>();
@@ -183,7 +184,7 @@ export function LoggerComposition({ sessions, identity, formatHours, period = "d
   const ring = dayDoughnut(categories.map(([, { hours }]) => hours));
   let offset = 0;
   const toggleLabel = rangeTotal ? (percent ? "Show category durations" : "Show category percentages") : (percent ? "Show worked duration" : "Show percentage of 12 hours");
-  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={period === "week" ? "Weekly working time" : period === "month" ? "Monthly working time" : "Daily working time"}>
+  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={period === "week" ? "Weekly working time" : period === "month" ? "Monthly working time" : period === "year" ? "Yearly working time" : "Daily working time"}>
     <button type="button" aria-label={toggleLabel} aria-pressed={percent} onClick={() => setPercent(!percent)}
       className="relative grid aspect-square w-full place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500">
       <svg aria-hidden className="absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100">
@@ -226,29 +227,12 @@ export function LoggerComposition({ sessions, identity, formatHours, period = "d
   </section>;
 }
 
-export function LoggerDayView({ date, closedDay, history, openLogs, taskFilter, onEdit, onDelete, ...controls }: Controls & {
-  date: string;
-  closedDay: DaySession[];
-  history: Map<string, DaySession[]>;
-  openLogs: TimeLog[];
-  taskFilter: string;
-  onEdit: (log: TimeLog) => void;
-  onDelete: (log: TimeLog) => void;
+export function LoggerDayView({ date, sessions, now, identity, formatHours }: Pick<Controls, "identity" | "formatHours"> & {
+  date: string; sessions: DaySession[]; now: number | null;
 }) {
-  const now = useSessionClock();
-  const day = liveLoggerDay(date, closedDay, openLogs.filter((log) => taskFilter === "all" || log.taskId === taskFilter), now ?? -Infinity);
+  const day = loggerDay(date, sessions);
   return <>
-    {openLogs.map((log) => <LiveSessionCard key={log.id} log={log} now={now} {...controls} />)}
-    <DayTimeline key={`timeline-${date}`} day={day} now={now} identity={controls.identity} formatHours={controls.formatHours} />
-    <LoggerComposition key={`breakdown-${date}`} sessions={day.sessions} identity={controls.identity} formatHours={controls.formatHours} />
-    <LoggerAllLogs compact index={history} identity={controls.identity} formatHours={controls.formatHours} onEdit={onEdit}>
-      {openLogs.length ? <div className="divide-y divide-slate-100">
-        {openLogs.map((log) => <div key={log.id} className="flex items-center gap-2 py-1 text-xs">
-          <span className="min-w-0 flex-1 break-words">{controls.identity(log).task}</span>
-          <button type="button" disabled={controls.busy} className="min-h-10 rounded-full px-2" onClick={() => onEdit(log)}>Adjust</button>
-          <button type="button" disabled={controls.busy} className="min-h-10 rounded-full px-2 text-rose-700" onClick={() => onDelete(log)}>Delete</button>
-        </div>)}
-      </div> : null}
-    </LoggerAllLogs>
+    <DayTimeline key={`timeline-${date}`} day={day} now={now} identity={identity} formatHours={formatHours} />
+    <LoggerComposition key={`breakdown-${date}`} sessions={day.sessions} identity={identity} formatHours={formatHours} />
   </>;
 }

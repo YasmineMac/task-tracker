@@ -18,10 +18,10 @@ const dayFormatter = new Intl.DateTimeFormat("en", { weekday: "long", day: "nume
 const monthFormatter = new Intl.DateTimeFormat("en", { month: "short" });
 const clockFormatter = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function labelDate(date: string) { return dayFormatter.format(new Date(`${date}T00:00:00`)); }
-export function sessionRange(log: TimeLog) {
-  if (log.timing?.end) {
-    const start = new Date(log.timing.start);
-    const end = new Date(log.timing.end);
+export function sessionRange(log: TimeLog, live?: DaySession["live"]) {
+  if (live || log.timing?.end) {
+    const start = new Date(live?.start ?? log.timing!.start);
+    const end = new Date(live?.end ?? log.timing!.end!);
     return `${clockFormatter.format(start)}–${start.toDateString() === end.toDateString() ? "" : `${monthFormatter.format(end)} ${end.getDate()} `}${clockFormatter.format(end)}`;
   }
   if (!log.startTime || !log.endTime) return "Time not recorded";
@@ -29,7 +29,7 @@ export function sessionRange(log: TimeLog) {
 }
 export function segmentLabel(session: DaySession, identity: LoggerIdentity, formatHours: Common["formatHours"]) {
   const unknown = session.parts[0]?.kind === "envelope";
-  return `${identity.task}, ${sessionRange(session.log)}, ${formatHours(session.log.hours ?? 0)} worked${unknown ? ", historical pause positions unavailable" : ""}`;
+  return `${identity.task}, ${sessionRange(session.log, session.live)}, ${formatHours(session.live?.hours ?? session.log.hours ?? 0)} worked${unknown ? ", historical pause positions unavailable" : ""}`;
 }
 
 export function LoggerPeriodSummary({ hours, activeDays, formatHours }: { hours: number; activeDays: number; formatHours: Common["formatHours"] }) {
@@ -137,48 +137,6 @@ export function LoggerHorizontalView({ dates, index, mode, today, identity, onEd
         <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: item.colour }} />{item.category}
       </li>)}
     </ul> : null}
-  </section>;
-}
-
-export function LoggerYearView({ year, totals, today, formatHours, openDay, openMonth, cellTone, customTone }: {
-  year: number; today: string; totals: Map<string, { hours: number; colour: string | null }>;
-  formatHours: Common["formatHours"]; openDay: (date: string) => void; openMonth: (date: string) => void;
-  cellTone: (colour: string | null, hours: number) => string;
-  customTone: (colour: string | null, hours: number) => string | undefined;
-}) {
-  return <section className={loggerCard} aria-label="Annual activity heatmap">
-    <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
-      {Array.from({ length: 12 }, (_, month) => {
-        const first = `${year}-${String(month + 1).padStart(2, "0")}-01`;
-        const last = `${first.slice(0, 7)}-${new Date(year, month + 1, 0).getDate()}`;
-        const dayList = loggerDateList(first, last);
-        const offset = (new Date(year, month, 1).getDay() + 6) % 7;
-        const total = dayList.reduce((sum, date) => sum + (totals.get(date)?.hours ?? 0), 0);
-        return <div key={first} className="min-w-0">
-          <button type="button" className="mb-1 flex min-h-9 w-full flex-col items-start justify-center rounded-lg text-left hover:bg-slate-50"
-            aria-label={`Open ${monthFormatter.format(new Date(year, month, 1))}, ${formatHours(total)} worked`} onClick={() => openMonth(first)}>
-            <span className="text-[10px] text-slate-500">{monthFormatter.format(new Date(year, month, 1))}</span>
-            <span className="text-xs font-semibold tabular-nums">{formatHours(total)}</span>
-          </button>
-          <div className="grid max-w-36 grid-cols-7 gap-0.5">
-            {Array.from({ length: offset }, (_, i) => <span key={i} aria-hidden />)}
-            {dayList.map((date) => {
-              const data = totals.get(date);
-              const future = date > today;
-              const tint = !future && data?.hours ? customTone(data.colour, data.hours) : undefined;
-              return <button key={date} type="button" aria-label={`${date}, ${formatHours(data?.hours ?? 0)} worked`}
-                data-heatmap-date={date} aria-current={date === today ? "date" : undefined}
-                onClick={() => openDay(date)}
-                className={`aspect-square min-w-0 rounded-[2px] border ${future ? "border-slate-100 bg-transparent" : cellTone(data?.colour ?? null, data?.hours ?? 0)} ${date === today ? "ring-1 ring-slate-500" : ""}`}
-                style={tint ? { backgroundColor: tint } : undefined} />;
-            })}
-          </div>
-        </div>;
-      })}
-    </div>
-    <div className="mt-4 flex items-center gap-1 text-[10px] text-slate-500">
-      Less {["bg-slate-50", "bg-slate-100", "bg-slate-200", "bg-slate-300", "bg-slate-500"].map((tone) => <span key={tone} className={`h-2.5 w-2.5 rounded-[2px] ${tone}`} aria-hidden />)} More
-    </div>
   </section>;
 }
 

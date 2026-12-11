@@ -1,14 +1,14 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { categoryHexForeground } from "../categoryAppearance";
+import { useMemo, useState } from "react";
 import { dayPosition } from "../timeLogStore/loggerDay";
 import { monthHeatIntensity, monthTimelineHours, monthWorkingSummary } from "../timeLogStore/loggerMonth";
 import { loggerDay, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
 import type { TimeLog } from "../taskStore/taskTypes";
+import { LoggerHeatmapDetails, heatmapBackground } from "./LoggerHeatmapDetails";
 import { LoggerCapsule } from "./LoggerCapsule";
 import { LoggerComposition } from "./LoggerDayView";
-import { LoggerAllLogs, segmentLabel, type LoggerIdentity } from "./LoggerVisuals";
+import { segmentLabel, type LoggerIdentity } from "./LoggerVisuals";
 
 const monthCard = "min-w-0 rounded-[26px] bg-white px-3 py-3 sm:px-5 sm:py-4";
 const prettyDate = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "short" });
@@ -17,7 +17,6 @@ type MonthProps = {
   dates: string[];
   today: string;
   index: Map<string, DaySession[]>;
-  history: Map<string, DaySession[]>;
   totals: Map<string, { hours: number; colour: string | null }>;
   assignedColour: (colour?: string | null) => string | undefined;
   identity: (log: TimeLog) => LoggerIdentity;
@@ -75,52 +74,35 @@ function MonthTimeline({ days, today, identity, onEdit, openDay, formatHours }: 
   </section>;
 }
 
-function MonthHeatmap({ days, today, totals, assignedColour, openDay, formatHours }: Pick<MonthProps,
-  "today" | "totals" | "assignedColour" | "openDay" | "formatHours"> & { days: LoggerDay[] }) {
-  const grid = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    for (const cell of grid.current?.querySelectorAll<HTMLButtonElement>("[data-heat-intensity]") ?? []) {
-      context.fillStyle = getComputedStyle(cell).backgroundColor;
-      context.fillRect(0, 0, 1, 1);
-      const rgb = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
-      cell.style.color = categoryHexForeground("#" + rgb.map((channel) => channel.toString(16).padStart(2, "0")).join(""));
-    }
-  }, [days, today, totals, assignedColour]);
-
+function MonthHeatmap({ days, today, totals, assignedColour, openDay, formatHours, identity }: Pick<MonthProps,
+  "today" | "totals" | "assignedColour" | "openDay" | "formatHours" | "identity"> & { days: LoggerDay[] }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const selected = days.find(({ date }) => date === picked);
   return <section className={monthCard} aria-label="Monthly heatmap">
-    <div ref={grid} className="grid grid-cols-7 gap-1 sm:gap-1.5">
+    <div className="mx-auto grid max-w-64 grid-cols-7 gap-1">
       {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => <span key={day} className="pb-0.5 text-center text-[10px] text-slate-500">{day}</span>)}
       {days.length ? Array.from({ length: (new Date(days[0].start).getDay() + 6) % 7 }, (_, index) => <span key={index} aria-hidden />) : null}
       {days.map((day) => {
         const date = new Date(day.start);
-        const intensity = day.date > today ? 0 : monthHeatIntensity(day.hours);
-        const colour = assignedColour(totals.get(day.date)?.colour) ?? "#65768a";
-        return <button type="button" key={day.date} data-month-date={day.date} data-heat-intensity={intensity}
+        const hours = day.date > today ? 0 : day.hours;
+        return <button type="button" key={day.date} data-month-date={day.date} data-heat-intensity={monthHeatIntensity(hours)}
           aria-label={`${prettyDate.format(date)}, ${formatHours(day.hours)} worked`} aria-current={day.date === today ? "date" : undefined}
-          onClick={() => openDay(day.date)}
-          className={`flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg px-0.5 text-xs font-medium tabular-nums focus-visible:outline focus-visible:outline-2 ${day.date === today ? "ring-1 ring-inset ring-slate-800" : ""} ${day.date > today ? "opacity-50" : ""}`}
-          style={{ backgroundColor: intensity ? `color-mix(in srgb, ${colour} ${intensity * 100}%, #f1f3f5)` : "#f1f3f5" }}>
-          <span>{date.getDate()}</span><span className="text-[9px] leading-tight sm:text-[11px]">{formatHours(day.hours)}</span>
-        </button>;
+          aria-pressed={picked === day.date} onClick={() => setPicked(picked === day.date ? null : day.date)}
+          className={`aspect-square min-w-0 rounded-md ring-inset focus-visible:outline focus-visible:outline-2 aria-pressed:ring-2 aria-pressed:ring-slate-800 ${day.date === today ? "ring-1 ring-slate-800" : ""} ${day.date > today ? "opacity-50" : ""}`}
+          style={{ backgroundColor: heatmapBackground(hours, assignedColour(totals.get(day.date)?.colour)) }} />;
       })}
     </div>
-    <div className="mt-2 flex justify-end gap-2 text-[9px] tabular-nums text-slate-600" aria-label="Heat intensity scale">
-      {[0, 3, 6, 9, 12].map((hours) => <span key={hours} className="flex items-center gap-0.5">
-        <span aria-hidden className="size-2 rounded-sm" style={{ background: `color-mix(in srgb, #65768a ${monthHeatIntensity(hours) * 100}%, #f1f3f5)` }} />
-        {hours}h{hours === 12 ? "+" : ""}
-      </span>)}
-    </div>
+    {selected ? <LoggerHeatmapDetails date={selected.date} sessions={selected.sessions} identity={identity} formatHours={formatHours}
+      openDay={openDay} onClose={() => setPicked(null)} /> : null}
   </section>;
 }
 
-export function LoggerElapsedSummary({ summary, formatHours, label }: {
-  summary: ReturnType<typeof monthWorkingSummary>; formatHours: MonthProps["formatHours"]; label: string;
+export function LoggerElapsedSummary({ summary, formatHours, label, averageLabel = "Per calendar day" }: {
+  summary: ReturnType<typeof monthWorkingSummary>; formatHours: MonthProps["formatHours"]; label: string; averageLabel?: string;
 }) {
   return (
     <section className={`${monthCard} grid grid-cols-3 gap-1.5`} aria-label={label}>
-      {[[formatHours(summary.total), "Total worked"], [String(summary.active), "Active days"], [formatHours(summary.average), "Per calendar day"]].map(([value, name]) => (
+      {[[formatHours(summary.total), "Total worked"], [String(summary.active), "Active days"], [formatHours(summary.average), averageLabel]].map(([value, name]) => (
         <div key={name}>
           <div className="text-sm font-semibold tabular-nums sm:text-base">{value}</div>
           <div className="mt-0.5 text-[10px] text-slate-600">{name}</div>
@@ -131,7 +113,7 @@ export function LoggerElapsedSummary({ summary, formatHours, label }: {
 }
 
 export function LoggerMonthView(props: MonthProps) {
-  const { dates, index, history, today, identity, formatHours, onEdit } = props;
+  const { dates, index, today, identity, formatHours } = props;
   const [view, setView] = useState<"Timeline" | "Heatmap">("Timeline");
   const days = useMemo(() => dates.map((date) => loggerDay(date, index.get(date))), [dates, index]);
   const summary = monthWorkingSummary(days, today);
@@ -146,6 +128,5 @@ export function LoggerMonthView(props: MonthProps) {
     </div>
     {view === "Timeline" ? <MonthTimeline {...props} days={days} /> : <MonthHeatmap {...props} days={days} />}
     <LoggerComposition period="month" sessions={days.flatMap(({ sessions }) => sessions)} identity={identity} formatHours={formatHours} />
-    <LoggerAllLogs compact index={history} identity={identity} formatHours={formatHours} onEdit={onEdit} />
   </>;
 }

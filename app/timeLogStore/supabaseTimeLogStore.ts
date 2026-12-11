@@ -5,6 +5,7 @@ import {
   isTimeLogISODate,
   type TimeLog,
 } from "../taskStore/taskTypes";
+import { readSignalsPages } from "../signalEntryStore/readSignalsPages";
 import { normalizeLogTiming, normalizeTimeLogPause } from "./timeLogPause";
 
 const LEGACY_COLUMNS = "id,task_id,date,start_time,end_date,end_time,hours,note";
@@ -79,27 +80,20 @@ export async function loadTimeLogs(syncCode: string) {
     return { ok: false, logs: [] as TimeLog[], pauseSupported: false };
   }
 
-  let { data, error } = await supabase
-    .from("time_logs")
-    .select(TIMING_COLUMNS)
-    .eq("sync_code", syncCode)
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false })
-    .returns<Record<string, unknown>[]>();
+  const client = supabase;
+  const read = (columns: string) => readSignalsPages((from, to) => client
+    .from("time_logs").select(columns).eq("sync_code", syncCode)
+    .order("date", { ascending: false }).order("created_at", { ascending: false })
+    .order("id", { ascending: false }).range(from, to).returns<Record<string, unknown>[]>());
 
+  let { data, error } = await read(TIMING_COLUMNS);
   timingColumnSupported = !missingTimingColumn(error) && !missingPauseColumns(error);
   if (missingTimingColumn(error)) {
-    const fallback = await supabase.from("time_logs").select(PAUSE_COLUMNS).eq("sync_code", syncCode)
-      .order("date", { ascending: false }).order("created_at", { ascending: false });
-    data = fallback.data;
-    error = fallback.error;
+    ({ data, error } = await read(PAUSE_COLUMNS));
   }
   pauseColumnsSupported = !missingPauseColumns(error);
   if (!pauseColumnsSupported) {
-    const fallback = await supabase.from("time_logs").select(LEGACY_COLUMNS).eq("sync_code", syncCode)
-      .order("date", { ascending: false }).order("created_at", { ascending: false });
-    data = fallback.data;
-    error = fallback.error;
+    ({ data, error } = await read(LEGACY_COLUMNS));
   }
 
   if (error) {

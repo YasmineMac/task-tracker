@@ -3,10 +3,12 @@
 // @refresh reset
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
-import { LoggerDayView } from "./logger/LoggerDayView";
+import { LoggerYearView } from "./logger/LoggerYearView";
+import { indexLiveLoggerDays } from "./timeLogStore/loggerDay";
+import { LoggerDayView, LiveSessionCard, useSessionClock } from "./logger/LoggerDayView";
 import { LoggerWeekView } from "./logger/LoggerWeekView";
 import { LoggerMonthView } from "./logger/LoggerMonthView";
-import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, LoggerYearView, loggerCard } from "./logger/LoggerVisuals";
+import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, loggerCard } from "./logger/LoggerVisuals";
 import { indexLoggerDays, loggerDateList } from "./timeLogStore/loggerTimeline";
 import { FocusWindowCard } from "./medicationStore/FocusWindowCard";
 import { CategoryTemplateEditor } from "./CategoryTemplateEditor";
@@ -227,7 +229,7 @@ import {
   isTimeLogISODate,
   timeLogTimeToMinutes,
 } from "./taskStore/taskTypes";
-import { adjustLogStart, calculateTimeLogWorkingDuration, establishLogTiming, isPausedTimeLog, normalizeLogTiming, normalizeTimeLogPause, toggleTimeLogPause } from "./timeLogStore/timeLogPause";
+import { adjustLogStart, calculateTimeLogWorkingDuration, establishLogTiming, normalizeLogTiming, normalizeTimeLogPause, toggleTimeLogPause } from "./timeLogStore/timeLogPause";
 import type {
   ActivityType,
   BackupSnapshot,
@@ -2358,11 +2360,6 @@ function formatLoggerWeekday(iso: string) {
   return new Intl.DateTimeFormat("en", { weekday: "short" }).format(new Date(iso + "T00:00:00"));
 }
 
-function formatOpenSessionStarted(log: TimeLog) {
-  const weekday = formatLoggerWeekday(log.date);
-  return `Started ${weekday} ${log.startTime ?? ""}`.trim();
-}
-
 function exactTimeLogDuration(log: TimeLog) {
   if (!isClosedTimeLog(log) || !log.startTime || !log.endTime) return null;
   return calculateTimeLogDurationHours(log.date, log.startTime, log.endDate || log.date, log.endTime);
@@ -2392,57 +2389,6 @@ function loggerCountCellTone(count: number) {
 function formatGridHours(hours: number) {
   if (!Number.isFinite(hours) || hours <= 0) return "";
   return formatDuration(hours);
-}
-
-function loggerActivityCellTone(colour: string | null | undefined, level: number) {
-  const safeLevel = clamp(Math.round(level), 0, 4);
-  const palettes: Record<string, string[]> = {
-    sky: ["bg-white border-sky-100", "bg-sky-50 border-sky-100", "bg-sky-100 border-sky-100", "bg-sky-200 border-sky-200", "bg-sky-400 border-sky-400"],
-    violet: ["bg-white border-violet-100", "bg-violet-50 border-violet-100", "bg-violet-100 border-violet-100", "bg-violet-200 border-violet-200", "bg-violet-400 border-violet-400"],
-    emerald: ["bg-white border-emerald-100", "bg-emerald-50 border-emerald-100", "bg-emerald-100 border-emerald-100", "bg-emerald-200 border-emerald-200", "bg-emerald-400 border-emerald-400"],
-    amber: ["bg-white border-amber-100", "bg-amber-50 border-amber-100", "bg-amber-100 border-amber-100", "bg-amber-200 border-amber-200", "bg-amber-400 border-amber-400"],
-    rose: ["bg-white border-rose-100", "bg-rose-50 border-rose-100", "bg-rose-100 border-rose-100", "bg-rose-200 border-rose-200", "bg-rose-400 border-rose-400"],
-    navy: ["bg-white border-[#E0E7F0]", "bg-[#F0F4F8] border-[#D8E2EF]", "bg-[#D8E2EF] border-[#C2D1E3]", "bg-[#9CB2CC] border-[#9CB2CC]", "bg-[#35557F] border-[#35557F]"],
-    blue: ["bg-white border-blue-100", "bg-blue-50 border-blue-100", "bg-blue-100 border-blue-100", "bg-blue-200 border-blue-200", "bg-blue-400 border-blue-400"],
-    cyan: ["bg-white border-cyan-100", "bg-cyan-50 border-cyan-100", "bg-cyan-100 border-cyan-100", "bg-cyan-200 border-cyan-200", "bg-cyan-400 border-cyan-400"],
-    teal: ["bg-white border-teal-100", "bg-teal-50 border-teal-100", "bg-teal-100 border-teal-100", "bg-teal-200 border-teal-200", "bg-teal-400 border-teal-400"],
-    mint: ["bg-white border-green-100", "bg-green-50 border-green-100", "bg-green-100 border-green-100", "bg-green-200 border-green-200", "bg-green-400 border-green-400"],
-    lime: ["bg-white border-lime-100", "bg-lime-50 border-lime-100", "bg-lime-100 border-lime-100", "bg-lime-200 border-lime-200", "bg-lime-400 border-lime-400"],
-    yellow: ["bg-white border-yellow-100", "bg-yellow-50 border-yellow-100", "bg-yellow-100 border-yellow-100", "bg-yellow-200 border-yellow-200", "bg-yellow-400 border-yellow-400"],
-    orange: ["bg-white border-orange-100", "bg-orange-50 border-orange-100", "bg-orange-100 border-orange-100", "bg-orange-200 border-orange-200", "bg-orange-400 border-orange-400"],
-    coral: ["bg-white border-[#FBE2DC]", "bg-[#FFF3F0] border-[#FBE2DC]", "bg-[#FDDDD5] border-[#FDD1C7]", "bg-[#F9AC9A] border-[#F9AC9A]", "bg-[#F4775C] border-[#F4775C]"],
-    pink: ["bg-white border-pink-100", "bg-pink-50 border-pink-100", "bg-pink-100 border-pink-100", "bg-pink-200 border-pink-200", "bg-pink-400 border-pink-400"],
-  };
-  const palette = palettes[colour ?? ""] ?? ["bg-white border-slate-100", "bg-slate-100 border-slate-100", "bg-slate-200 border-slate-200", "bg-slate-300 border-slate-300", "bg-slate-500 border-slate-500"];
-  return palette[safeLevel];
-}
-
-function loggerActivityLevel(hours: number, thresholds: number[]) {
-  if (!Number.isFinite(hours) || hours <= 0) return 0;
-  if (!thresholds.length) return 1;
-  if (hours <= thresholds[0]) return 1;
-  if (hours <= thresholds[1]) return 2;
-  if (hours <= thresholds[2]) return 3;
-  return 4;
-}
-
-function loggerActivityThresholds(values: number[]) {
-  const nonZero = values.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
-  if (!nonZero.length) return [];
-  if (nonZero.length === 1) return [nonZero[0], nonZero[0], nonZero[0]];
-
-  const unique = Array.from(new Set(nonZero.map((value) => Number(value.toFixed(4)))));
-  if (unique.length === 1) {
-    const value = unique[0];
-    return [value * 0.5, value, value * 1.5];
-  }
-
-  function quantile(position: number) {
-    const index = Math.min(nonZero.length - 1, Math.max(0, Math.ceil(position * nonZero.length) - 1));
-    return nonZero[index];
-  }
-
-  return [quantile(0.25), quantile(0.5), quantile(0.75)];
 }
 
 function normalizeTimeLogs(value: unknown): TimeLog[] {
@@ -7516,16 +7462,6 @@ useEffect(() => {
     return formatLoggerPeriod(loggerRangeMode, loggerDateRange, loggerAnchorDate || todayISO());
   }, [loggerAnchorDate, loggerDateRange, loggerRangeMode]);
 
-  const loggerDays = useMemo(() => mode === "logger" ? loggerDateList(loggerDateRange.start, loggerDateRange.end) : [], [loggerDateRange, mode]);
-  const filteredClosedLogs = useMemo(() => closedTimeLogs.filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter), [closedTimeLogs, loggerTaskFilter]);
-  const loggerDayIndex = useMemo(() => indexLoggerDays(mode === "logger" ? filteredClosedLogs : []), [filteredClosedLogs, mode]);
-  const filteredLoggerLogs = useMemo(() => [...loggerDayIndex.entries()]
-    .filter(([date]) => date >= loggerDateRange.start && date <= loggerDateRange.end)
-    .flatMap(([date, sessions]) => sessions.filter((session) => session.hours > 0).map(({ log, hours }) => ({ ...log, date, hours }))), [loggerDayIndex, loggerDateRange]);
-  const loggerHistoryIndex = useMemo(() => new Map([...loggerDayIndex]
-    .map(([date, sessions]) => [date, sessions.filter(({ hours }) => hours > 0)] as const)
-    .filter(([, sessions]) => sessions.length)), [loggerDayIndex]);
-
   const openTimeLogs = useMemo(() => {
     return timeLogs
       .filter(isOpenTimeLog)
@@ -7536,6 +7472,21 @@ useEffect(() => {
         return (b.startTime ?? "").localeCompare(a.startTime ?? "");
       });
   }, [timeLogs]);
+
+  const loggerNow = useSessionClock(mode === "logger", openTimeLogs.length > 0);
+  const loggerToday = loggerNow === null ? clientToday : localDateISO(new Date(loggerNow));
+  const firstLoggerDate = useMemo(() => timeLogs.reduce<string | undefined>((first, log) => !first || log.date < first ? log.date : first, undefined), [timeLogs]);
+  const loggerDays = useMemo(() => mode === "logger" ? loggerDateList(loggerDateRange.start, loggerDateRange.end) : [], [loggerDateRange, mode]);
+  const filteredClosedLogs = useMemo(() => closedTimeLogs.filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter), [closedTimeLogs, loggerTaskFilter]);
+  const closedLoggerIndex = useMemo(() => indexLoggerDays(mode === "logger" ? filteredClosedLogs : []), [filteredClosedLogs, mode]);
+  const filteredOpenLogs = useMemo(() => openTimeLogs.filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter), [openTimeLogs, loggerTaskFilter]);
+  const loggerDayIndex = useMemo(() => indexLiveLoggerDays(closedLoggerIndex, filteredOpenLogs, loggerNow), [closedLoggerIndex, filteredOpenLogs, loggerNow]);
+  const filteredLoggerLogs = useMemo(() => [...loggerDayIndex.entries()]
+    .filter(([date]) => date >= loggerDateRange.start && date <= loggerDateRange.end)
+    .flatMap(([date, sessions]) => sessions.filter((session) => session.hours > 0).map(({ log, hours }) => ({ ...log, date, hours }))), [loggerDayIndex, loggerDateRange]);
+  const loggerHistoryIndex = useMemo(() => new Map([...closedLoggerIndex]
+    .map(([date, sessions]) => [date, sessions.filter(({ hours }) => hours > 0)] as const)
+    .filter(([, sessions]) => sessions.length)), [closedLoggerIndex]);
 
   const calculatedLogHours = useMemo(() => {
     if (!editingLogSnapshot && (!logDate || !logStartTime)) return null;
@@ -7614,6 +7565,7 @@ useEffect(() => {
       categoryId: category?.id, colour: assignedLoggerColour(category?.colour) ?? "#94a3b8" };
   };
   const editLoggerSession = (log: TimeLog) => openLogTime(log.taskId, log.date, log);
+  const loggerSessionBusy = Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId || logSaving);
   const drillLoggerRange = (date: string, range: "day" | "month") => {
     setLoggerAnchor(date);
     setLoggerRangeMode(range);
@@ -7667,7 +7619,7 @@ useEffect(() => {
   }, [categoryById, courseLabel, filteredLoggerLogs, loggerTaskById]);
 
   const activityMap = useMemo(() => {
-    const activityLogs = filteredLoggerLogs;
+    const activityLogs = [...loggerDayIndex.entries()].flatMap(([date, sessions]) => sessions.filter(({ hours }) => hours > 0).map(({ log, hours }) => ({ taskId: log.taskId, date, hours })));
     const totals = new Map<string, number>();
     const categoryTotalsByDate = new Map<string, Map<string, number>>();
     const unresolvedCategoryKey = "__unresolved__";
@@ -7705,8 +7657,8 @@ useEffect(() => {
     };
 
     const calendar = new Map([...totals].map(([date, hours]) => [date, { hours, colour: dominantColourForDate(date) }]));
-    return { calendar, thresholds: loggerActivityThresholds([...totals.values()]) };
-  }, [categoryById, loggerTaskFilter, filteredLoggerLogs, loggerTaskById]);
+    return calendar;
+  }, [categoryById, loggerTaskFilter, loggerDayIndex, loggerTaskById]);
 
   const loggerBreakdown = useMemo(() => {
     const scopedLogs = filteredLoggerLogs;
@@ -12032,99 +11984,30 @@ useEffect(() => {
               </div> : null}
             </header>
             {loggerActionError ? <p role="alert" className="rounded-2xl bg-rose-50 p-3 text-xs text-rose-700">{loggerActionError}</p> : null}
-            {loggerRangeMode !== "day" && openTimeLogs.length ? (
-              <div className={loggerCard}>
-                <div className="mb-2 text-xs font-semibold text-slate-600">
-                  Open sessions
-                </div>
-                <div className="grid gap-2 lg:grid-cols-2">
-                  {openTimeLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="grid gap-2 rounded-2xl bg-white/80 px-3 py-2 text-sm sm:flex sm:flex-wrap sm:items-center sm:justify-between"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-cyan-700">
-                          <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-slate-800">
-                            {loggerTaskNameById[log.taskId] ?? "Archived task"}
-                          </div>
-                          <div className="text-xs text-cyan-700">
-                            {formatOpenSessionStarted(log)} · {isPausedTimeLog(log) ? "Paused" : "Open"}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center">
-                        <button
-                          type="button"
-                          onClick={() => pauseOrResumeTimeLog(log)}
-                          disabled={!timeLogPauseSupported || Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId) || logSaving}
-                          title={!timeLogPauseSupported ? "Pause is unavailable until the pause-state migration is applied and this page is reloaded." : undefined}
-                          className="min-h-10 rounded-full border border-cyan-100 bg-white px-3 py-1.5 text-xs font-medium text-cyan-700 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {pausingOpenLogId === log.id ? "Saving" : isPausedTimeLog(log) ? "Resume" : "Pause"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => endOpenTimeLogNow(log)}
-                          disabled={Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId) || logSaving}
-                          className="min-h-10 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-800 disabled:cursor-not-allowed disabled:bg-cyan-300"
-                        >
-                          {endingOpenLogId === log.id ? "Stopping" : "Stop"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openLogTime(log.taskId, log.date, log)}
-                          disabled={Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId) || logSaving}
-                          className="min-h-10 rounded-full border border-cyan-100 bg-white px-3 py-1.5 text-xs font-medium text-cyan-700 hover:bg-cyan-50"
-                        >
-                          Adjust
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteTimeLog(log.id)}
-                          disabled={Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId) || logSaving}
-                          className="min-h-10 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {deletingTimeLogId === log.id ? "Deleting" : "Delete"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
+            {openTimeLogs.map((log) => <LiveSessionCard key={log.id} log={log} now={loggerNow} identity={loggerIdentity}
+              formatHours={formatLoggedTime} busy={loggerSessionBusy} canPause={timeLogPauseSupported}
+              onPause={pauseOrResumeTimeLog} onStop={endOpenTimeLogNow} />)}
             {loggerRangeMode === "day" ? (
-              <LoggerDayView date={loggerDateRange.start} closedDay={loggerDayIndex.get(loggerDateRange.start) ?? []}
-                history={loggerHistoryIndex} openLogs={openTimeLogs} taskFilter={loggerTaskFilter}
-                identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}
-                busy={Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId || logSaving)}
-                canPause={timeLogPauseSupported} onPause={pauseOrResumeTimeLog}
-                onStop={endOpenTimeLogNow} onDelete={(log) => deleteTimeLog(log.id)} />
+              <LoggerDayView date={loggerDateRange.start} sessions={loggerDayIndex.get(loggerDateRange.start) ?? []}
+                now={loggerNow} identity={loggerIdentity} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "month" ? (
-              <LoggerMonthView dates={loggerDays} today={clientToday} index={loggerDayIndex}
-                history={loggerHistoryIndex} totals={activityMap.calendar} identity={loggerIdentity} assignedColour={assignedLoggerColour}
+              <LoggerMonthView key={loggerDateRange.start} dates={loggerDays} today={loggerToday} index={loggerDayIndex}
+                totals={activityMap} identity={loggerIdentity} assignedColour={assignedLoggerColour}
                 onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "week" ? (
-              <LoggerWeekView key={loggerDateRange.start} dates={loggerDays} today={clientToday} index={loggerDayIndex}
-                history={loggerHistoryIndex} identity={loggerIdentity} openDay={(date) => drillLoggerRange(date, "day")}
-                onEdit={editLoggerSession} formatHours={formatLoggedTime} />
+              <LoggerWeekView key={loggerDateRange.start} dates={loggerDays} today={loggerToday} index={loggerDayIndex}
+                identity={loggerIdentity} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
+            ) : loggerRangeMode === "year" ? (
+              <LoggerYearView key={loggerDateRange.start} year={Number(loggerDateRange.start.slice(0, 4))}
+                totals={activityMap} today={loggerToday || todayISO()} earliestDate={firstLoggerDate} index={loggerDayIndex}
+                assignedColour={assignedLoggerColour} identity={loggerIdentity} formatHours={formatLoggedTime}
+                openDay={(date) => drillLoggerRange(date, "day")} openMonth={(date) => drillLoggerRange(date, "month")} />
             ) : <>
               <LoggerPeriodSummary hours={loggerRangeSummary.totalHours} activeDays={loggerRangeSummary.activeDayCount} formatHours={formatLoggedTime} />
-              {loggerRangeMode === "year" ? <LoggerYearView year={Number(loggerDateRange.start.slice(0, 4))}
-                totals={activityMap.calendar} today={clientToday} formatHours={formatLoggedTime}
-                openDay={(date) => drillLoggerRange(date, "day")} openMonth={(date) => drillLoggerRange(date, "month")}
-                cellTone={(colour, hours) => loggerActivityCellTone(colour, loggerActivityLevel(hours, activityMap.thresholds))}
-                customTone={(colour, hours) => {
-                  const hex = normalizeCategoryHex(colour ?? "");
-                  return hex ? `color-mix(in srgb, ${hex} ${loggerActivityLevel(hours, activityMap.thresholds) * 17}%, white)` : undefined;
-                }} /> : <LoggerHorizontalView key={`${loggerRangeMode}:${loggerDateRange.start}:${loggerDateRange.end}`}
-                dates={loggerDays} index={loggerDayIndex} mode={loggerRangeMode} today={clientToday}
+              <LoggerHorizontalView key={`${loggerRangeMode}:${loggerDateRange.start}:${loggerDateRange.end}`}
+                dates={loggerDays} index={loggerDayIndex} mode={loggerRangeMode} today={loggerToday}
                 identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}
-                openDay={(date) => drillLoggerRange(date, "day")} />}
+                openDay={(date) => drillLoggerRange(date, "day")} />
             <section className={loggerCard} aria-label="Where my time went">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">Where my time went</h2>
@@ -12156,8 +12039,17 @@ useEffect(() => {
               {loggerBreakdown.rows.length > 10 ? <button type="button" onClick={() => setLoggerBreakdownExpanded((value) => !value)}
                 className="mt-2 min-h-10 rounded-full bg-slate-100 px-3 text-xs">{loggerBreakdownExpanded ? "Show less" : "Show all"}</button> : null}
             </section>
-            <LoggerAllLogs index={loggerHistoryIndex} identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime} />
             </>}
+            <LoggerAllLogs compact={loggerRangeMode !== "custom"} index={loggerHistoryIndex}
+              identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}>
+              {openTimeLogs.length ? <div className="divide-y divide-slate-100">
+                {openTimeLogs.map((log) => <div key={log.id} className="flex items-center gap-2 py-1 text-xs">
+                  <span className="min-w-0 flex-1 break-words">{loggerIdentity(log).task}</span>
+                  <button type="button" disabled={loggerSessionBusy} className="min-h-10 rounded-full px-2" onClick={() => editLoggerSession(log)}>Adjust</button>
+                  <button type="button" disabled={loggerSessionBusy} className="min-h-10 rounded-full px-2 text-rose-700" onClick={() => deleteTimeLog(log.id)}>Delete</button>
+                </div>)}
+              </div> : null}
+            </LoggerAllLogs>
           </div>
         ) : (
           <div className="mt-3 min-w-0 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] xl:items-start xl:gap-8">
