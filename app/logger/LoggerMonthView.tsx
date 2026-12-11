@@ -115,13 +115,11 @@ function MonthHeatmap({ days, today, totals, assignedColour, openDay, formatHour
   </section>;
 }
 
-export function LoggerMonthView(props: MonthProps) {
-  const { dates, index, history, today, identity, formatHours, onEdit } = props;
-  const [view, setView] = useState<"Timeline" | "Heatmap">("Timeline");
-  const days = useMemo(() => dates.map((date) => loggerDay(date, index.get(date))), [dates, index]);
-  const summary = monthWorkingSummary(days, today);
-  return <>
-    <section className={`${monthCard} grid grid-cols-3 gap-1.5`} aria-label="Monthly summary">
+export function LoggerElapsedSummary({ summary, formatHours, label }: {
+  summary: ReturnType<typeof monthWorkingSummary>; formatHours: MonthProps["formatHours"]; label: string;
+}) {
+  return (
+    <section className={`${monthCard} grid grid-cols-3 gap-1.5`} aria-label={label}>
       {[[formatHours(summary.total), "Total worked"], [String(summary.active), "Active days"], [formatHours(summary.average), "Per calendar day"]].map(([value, name]) => (
         <div key={name}>
           <div className="text-sm font-semibold tabular-nums sm:text-base">{value}</div>
@@ -129,6 +127,16 @@ export function LoggerMonthView(props: MonthProps) {
         </div>
       ))}
     </section>
+  );
+}
+
+export function LoggerMonthView(props: MonthProps) {
+  const { dates, index, history, today, identity, formatHours, onEdit } = props;
+  const [view, setView] = useState<"Timeline" | "Heatmap">("Timeline");
+  const days = useMemo(() => dates.map((date) => loggerDay(date, index.get(date))), [dates, index]);
+  const summary = monthWorkingSummary(days, today);
+  return <>
+    <LoggerElapsedSummary summary={summary} formatHours={formatHours} label="Monthly summary" />
     <div className="grid max-w-xs grid-cols-2 rounded-full bg-[#e8e8ed] p-1" role="group" aria-label="Month visualization">
       {(["Timeline", "Heatmap"] as const).map((option) => (
         <button key={option} type="button" aria-pressed={view === option}
@@ -137,7 +145,7 @@ export function LoggerMonthView(props: MonthProps) {
       ))}
     </div>
     {view === "Timeline" ? <MonthTimeline {...props} days={days} /> : <MonthHeatmap {...props} days={days} />}
-    <LoggerComposition monthly sessions={days.flatMap(({ sessions }) => sessions)} identity={identity} formatHours={formatHours} />
+    <LoggerComposition period="month" sessions={days.flatMap(({ sessions }) => sessions)} identity={identity} formatHours={formatHours} />
     <LoggerAllLogs compact index={history} identity={identity} formatHours={formatHours} onEdit={onEdit} />
   </>;
 }

@@ -164,7 +164,8 @@ function DayTimeline({ day, now, identity, formatHours }: { day: LoggerDay; now:
   </section>;
 }
 
-export function LoggerComposition({ sessions, identity, formatHours, monthly = false }: { sessions: DaySession[]; monthly?: boolean } & Pick<Controls, "identity" | "formatHours">) {
+export function LoggerComposition({ sessions, identity, formatHours, period = "day" }: { sessions: DaySession[]; period?: "day" | "week" | "month" } & Pick<Controls, "identity" | "formatHours">) {
+  const rangeTotal = period !== "day";
   const [percent, setPercent] = useState(false);
   const groups = new Map<string, { info: LoggerIdentity; hours: number; tasks: Map<string, { title: string; hours: number }> }>();
   for (const { log, hours } of sessions) {
@@ -181,14 +182,14 @@ export function LoggerComposition({ sessions, identity, formatHours, monthly = f
   const categories = [...groups.entries()].sort(([,a], [,b]) => b.hours - a.hours || a.info.category.localeCompare(b.info.category));
   const ring = dayDoughnut(categories.map(([, { hours }]) => hours));
   let offset = 0;
-  const toggleLabel = monthly ? (percent ? "Show category durations" : "Show category percentages") : (percent ? "Show worked duration" : "Show percentage of 12 hours");
-  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={monthly ? "Monthly working time" : "Daily working time"}>
+  const toggleLabel = rangeTotal ? (percent ? "Show category durations" : "Show category percentages") : (percent ? "Show worked duration" : "Show percentage of 12 hours");
+  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={period === "week" ? "Weekly working time" : period === "month" ? "Monthly working time" : "Daily working time"}>
     <button type="button" aria-label={toggleLabel} aria-pressed={percent} onClick={() => setPercent(!percent)}
       className="relative grid aspect-square w-full place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500">
       <svg aria-hidden className="absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100">
         <circle cx="50" cy="50" r="43" stroke="#edf0f3" strokeWidth="12" fill="none" />
         {categories.map(([id, { info }], i) => {
-          const size = (monthly ? categories[i][1].hours / ring.total : ring.fractions[i]) * 100;
+          const size = (rangeTotal ? categories[i][1].hours / ring.total : ring.fractions[i]) * 100;
           const gap = categories.length > 1 ? Math.min(1, size / 4) : 0;
           const start = offset + gap / 2;
           offset += size;
@@ -197,9 +198,9 @@ export function LoggerComposition({ sessions, identity, formatHours, monthly = f
         })}
       </svg>
       <span key={String(percent)} className="relative grid justify-items-center text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
-        <span className="text-[17px] font-semibold leading-5 tabular-nums sm:text-xl">{percent && !monthly ? `${ring.percent}%` : formatHours(ring.total)}</span>
-        <span className="text-[10px] leading-4 text-slate-600">{percent && !monthly ? "of 12 hr" : "Worked"}</span>
-        {!percent && !monthly ? <span className="text-[9px] leading-3 text-slate-500">12 hr</span> : null}
+        <span className="text-[17px] font-semibold leading-5 tabular-nums sm:text-xl">{percent && !rangeTotal ? `${ring.percent}%` : formatHours(ring.total)}</span>
+        <span className="text-[10px] leading-4 text-slate-600">{percent && !rangeTotal ? "of 12 hr" : "Worked"}</span>
+        {!percent && !rangeTotal ? <span className="text-[9px] leading-3 text-slate-500">12 hr</span> : null}
       </span>
     </button>
     <div className="min-w-0 self-center">
@@ -208,7 +209,7 @@ export function LoggerComposition({ sessions, identity, formatHours, monthly = f
           <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-xs [&::-webkit-details-marker]:hidden">
             <span className="size-1.5 shrink-0 rounded-full" aria-hidden style={{ background: info.colour }} />
             <span className="min-w-0 flex-1 break-words font-medium">{info.category}</span>
-            <span className="shrink-0 tabular-nums text-slate-600">{monthly && percent ? `${Math.round(hours / ring.total * 100)}%` : formatHours(hours)}</span>
+            <span className="shrink-0 tabular-nums text-slate-600">{rangeTotal && percent ? `${Math.round(hours / ring.total * 100)}%` : formatHours(hours)}</span>
             <ChevronDown size={12} aria-hidden className="shrink-0 text-slate-500 group-open:rotate-180" />
           </summary>
           <ul className="mb-1 space-y-1 border-l border-slate-200 pl-2">

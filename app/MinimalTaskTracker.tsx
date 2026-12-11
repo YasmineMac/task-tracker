@@ -4,6 +4,7 @@
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
 import { LoggerDayView } from "./logger/LoggerDayView";
+import { LoggerWeekView } from "./logger/LoggerWeekView";
 import { LoggerMonthView } from "./logger/LoggerMonthView";
 import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, LoggerYearView, loggerCard } from "./logger/LoggerVisuals";
 import { indexLoggerDays, loggerDateList } from "./timeLogStore/loggerTimeline";
@@ -12107,10 +12108,12 @@ useEffect(() => {
               <LoggerMonthView dates={loggerDays} today={clientToday} index={loggerDayIndex}
                 history={loggerHistoryIndex} totals={activityMap.calendar} identity={loggerIdentity} assignedColour={assignedLoggerColour}
                 onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
+            ) : loggerRangeMode === "week" ? (
+              <LoggerWeekView key={loggerDateRange.start} dates={loggerDays} today={clientToday} index={loggerDayIndex}
+                history={loggerHistoryIndex} identity={loggerIdentity} openDay={(date) => drillLoggerRange(date, "day")}
+                onEdit={editLoggerSession} formatHours={formatLoggedTime} />
             ) : <>
-              {loggerRangeMode === "week" ? (
-                <div className="px-1 text-sm font-semibold tabular-nums">{formatLoggedTime(loggerRangeSummary.totalHours)} worked this week</div>
-              ) : <LoggerPeriodSummary hours={loggerRangeSummary.totalHours} activeDays={loggerRangeSummary.activeDayCount} formatHours={formatLoggedTime} />}
+              <LoggerPeriodSummary hours={loggerRangeSummary.totalHours} activeDays={loggerRangeSummary.activeDayCount} formatHours={formatLoggedTime} />
               {loggerRangeMode === "year" ? <LoggerYearView year={Number(loggerDateRange.start.slice(0, 4))}
                 totals={activityMap.calendar} today={clientToday} formatHours={formatLoggedTime}
                 openDay={(date) => drillLoggerRange(date, "day")} openMonth={(date) => drillLoggerRange(date, "month")}
