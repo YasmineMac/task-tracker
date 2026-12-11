@@ -5785,7 +5785,6 @@ async function unsubscribeFromPushNotifications() {
   const [clientNowMs, setClientNowMs] = useState<number>(0);
   const [bacClockMs, setBacClockMs] = useState<number>(0);
   const loggerGridScrollRef = useRef<HTMLDivElement | null>(null);
-  const loggerMonthActivityScrollRef = useRef<HTMLDivElement | null>(null);
   const plannerWeekScrollRef = useRef<HTMLDivElement | null>(null);
   const suppressPlannerEventClickRef = useRef(false);
 
@@ -7999,14 +7998,17 @@ useEffect(() => {
     });
   }, [closedTimeLogs, loggerDays, loggerTasks]);
 
+  const filteredLoggerLogs = useMemo(() => logsInRange
+    .filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter), [logsInRange, loggerTaskFilter]);
+
   const loggerRangeSummary = useMemo(() => {
-    const totalHours = logsInRange.reduce((sum, log) => sum + (log.hours ?? 0), 0);
-    const activeDates = new Set(logsInRange.map((log) => log.date));
+    const totalHours = filteredLoggerLogs.reduce((sum, log) => sum + (log.hours ?? 0), 0);
+    const activeDates = new Set(filteredLoggerLogs.map((log) => log.date));
     const averageHoursPerActiveDay = activeDates.size ? totalHours / activeDates.size : 0;
     const taskTotals = new Map<string, number>();
     const categoryTotals = new Map<string, number>();
 
-    for (const log of logsInRange) {
+    for (const log of filteredLoggerLogs) {
       const taskKey = log.taskId || "archived";
       taskTotals.set(taskKey, (taskTotals.get(taskKey) ?? 0) + (log.hours ?? 0));
 
@@ -8044,15 +8046,11 @@ useEffect(() => {
       mostWorkedTask,
       mostWorkedCategory,
     };
-  }, [categoryById, courseLabel, logsInRange, loggerTaskById]);
+  }, [categoryById, courseLabel, filteredLoggerLogs, loggerTaskById]);
 
   const activityMap = useMemo(() => {
-    const end = loggerRangeMode === "month" && isValidISODate(clientToday) ? clientToday : loggerDateRange.end;
-    const rawStart = loggerRangeMode === "month" ? addMonthsISO(`${end.slice(0, 7)}-01`, -11) : loggerDateRange.start;
-    const sourceLogs = loggerRangeMode === "month"
-      ? closedTimeLogs.filter((log) => log.date >= rawStart && log.date <= end)
-      : logsInRange;
-    const activityLogs = sourceLogs.filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter);
+    const { start: rawStart, end } = loggerDateRange;
+    const activityLogs = filteredLoggerLogs;
     const totals = new Map<string, number>();
     const categoryTotalsByDate = new Map<string, Map<string, number>>();
     const unresolvedCategoryKey = "__unresolved__";
@@ -8122,19 +8120,10 @@ useEffect(() => {
     }
 
     return { rawStart, end, days, weeks, compact, displayMode, thresholds, colour };
-  }, [categoryById, clientToday, closedTimeLogs, loggerDateRange, loggerRangeMode, loggerTaskFilter, logsInRange, loggerTaskById]);
-
-  useEffect(() => {
-    if (mode !== "logger" || loggerRangeMode !== "month") return;
-    const frame = window.requestAnimationFrame(() => {
-      const scroller = loggerMonthActivityScrollRef.current;
-      if (scroller) scroller.scrollLeft = scroller.scrollWidth;
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [clientToday, loggerRangeMode, mode]);
+  }, [categoryById, loggerDateRange, loggerRangeMode, loggerTaskFilter, filteredLoggerLogs, loggerTaskById]);
 
   const loggerBreakdown = useMemo(() => {
-    const scopedLogs = logsInRange.filter((log) => loggerTaskFilter === "all" || log.taskId === loggerTaskFilter);
+    const scopedLogs = filteredLoggerLogs;
     const totalHours = scopedLogs.reduce((sum, log) => sum + (log.hours ?? 0), 0);
     const taskTotals = new Map<string, number>();
     const categoryTotals = new Map<string, number>();
@@ -8185,7 +8174,7 @@ useEffect(() => {
       rows,
       maxHours: rows[0]?.hours ?? 0,
     };
-  }, [categoryById, courseLabel, loggerBreakdownMode, loggerTaskFilter, logsInRange, loggerTaskById]);
+  }, [categoryById, courseLabel, loggerBreakdownMode, filteredLoggerLogs, loggerTaskById]);
 
   useEffect(() => {
     setLoggerBreakdownExpanded(false);
@@ -10299,7 +10288,7 @@ useEffect(() => {
         </div>
 
         {plannerMobileMonthDate ? (
-          <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+5.25rem)]">
+          <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[var(--mobile-navigation-height)]">
             <div className="mx-auto max-h-[46vh] max-w-lg overflow-hidden rounded-t-[24px] border border-slate-200 bg-white shadow-[0_-12px_32px_rgba(15,23,42,0.12)]">
               <div className="flex justify-center pt-2">
                 <span className="h-1 w-9 rounded-full bg-slate-200" />
@@ -10624,7 +10613,7 @@ useEffect(() => {
         </button>
       </aside>
 
-      <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 px-3 pb-[calc(env(safe-area-inset-bottom)+0.35rem)] pt-2 backdrop-blur md:hidden">
+      <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 h-[var(--mobile-navigation-height)] px-3 pt-1.5 backdrop-blur md:hidden">
         <div className="grid grid-cols-5 gap-1">
           {APP_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -10634,7 +10623,8 @@ useEffect(() => {
                 key={item.id}
                 type="button"
                 onClick={() => setMode(item.id)}
-                className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10px] transition-colors ${
+                aria-current={active ? "page" : undefined}
+                className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 sm:px-1 text-[10px] transition-colors ${
                   active ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100"
                 }`}
               >
@@ -10646,10 +10636,10 @@ useEffect(() => {
         </div>
       </nav>
 
-      <main className={`min-h-screen pb-24 transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#f4f5f9]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+      <main className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#f4f5f9]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <div className={`mx-auto max-w-[1440px] px-4 pb-5 ${mode === "meds" && medsView === "today" ? "pt-[calc(env(safe-area-inset-top)+0.5rem)]" : "pt-[calc(env(safe-area-inset-top)+1rem)]"} sm:px-6 sm:py-5 lg:px-8`}>
           {mode === "meds" ? null : (
-          <div className={mode === "board" ? "" : "border-b border-slate-200/70 pb-4"}>
+          <div className={mode === "board" ? "" : `border-b border-slate-200/70 pb-4 ${mode === "logger" ? "hidden md:block" : ""}`}>
             <div className={mode === "board" ? "flex flex-wrap items-center justify-between gap-3" : "space-y-1"}>
               <div className={`text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400 ${mode === "board" ? "hidden" : ""}`}>
                 {isDemoMode ? "Task Tracker Playground" : "Yasmine's Tracker"}
@@ -12473,14 +12463,14 @@ useEffect(() => {
             )}
           </div>
         ) : mode === "logger" ? (
-          <div className="mt-3 flex flex-col overflow-x-hidden pb-24 md:mt-4 md:flex md:flex-col md:pb-0">
-            <div className="flex flex-col gap-2 rounded-[18px] border border-slate-200/70 bg-white p-2.5 md:gap-3 md:p-3">
-              <div className="grid gap-2 xl:flex xl:items-center xl:justify-between">
-                <div className="grid gap-2 md:flex md:flex-wrap md:items-center">
-                  <div className="order-2 text-center text-xs font-medium text-slate-500 md:order-none md:text-left">
+          <div className="flex min-w-0 flex-col md:mt-4">
+            <div className="grid min-w-0 gap-1.5 md:flex md:flex-col md:gap-3 md:rounded-[18px] md:border md:border-slate-200/70 md:bg-white md:p-3">
+              <div className="contents md:grid md:gap-2 xl:flex xl:items-center xl:justify-between">
+                <div className="contents md:flex md:flex-wrap md:items-center md:gap-2">
+                  <div className="hidden text-xs font-medium text-slate-500 md:block">
                     {loggerPeriodLabel}
                   </div>
-                  <div className="order-1 grid grid-cols-5 rounded-xl border border-slate-200 bg-white p-1 md:order-none md:inline-flex">
+                  <div role="group" aria-label="Logger range" className="order-2 grid grid-cols-5 rounded-xl border border-slate-200 bg-white p-0.5 md:order-none md:inline-flex md:p-1">
                   {[
                     { id: "day", label: "Day" },
                     { id: "week", label: "Week" },
@@ -12492,7 +12482,8 @@ useEffect(() => {
                       key={option.id}
                       type="button"
                       onClick={() => setLoggerRangeMode(option.id as LoggerRangeMode)}
-                      className={`rounded-lg px-2 py-1.5 text-xs font-medium md:px-3 md:text-sm ${
+                      aria-pressed={loggerRangeMode === option.id}
+                      className={`min-h-10 rounded-lg px-1 text-xs font-medium md:min-h-0 md:px-3 md:py-1.5 md:text-sm ${
                         loggerRangeMode === option.id
                           ? "bg-slate-900 text-white"
                           : "text-slate-600 hover:bg-slate-50"
@@ -12505,11 +12496,12 @@ useEffect(() => {
 
                 </div>
 
-                <div className="grid grid-cols-[1fr_auto] items-center gap-2 md:flex md:flex-wrap md:items-center">
+                <div className="contents md:flex md:flex-wrap md:items-center md:gap-2">
                 <select
+                  aria-label="Filter logged tasks"
                   value={loggerTaskFilter}
                   onChange={(e) => setLoggerTaskFilter(e.target.value)}
-                  className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-slate-200 md:w-[220px]"
+                  className="order-5 h-11 min-w-0 max-w-full justify-self-start rounded-full border border-slate-200 bg-white px-3 text-base outline-none focus:ring-2 focus:ring-slate-200 md:order-none md:h-9 md:w-[220px] md:rounded-xl md:text-sm"
                 >
                   <option value="all">All tasks</option>
                   {loggerVisibleTasks.map((task) => (
@@ -12519,40 +12511,45 @@ useEffect(() => {
                   ))}
                 </select>
 
+                <div className="order-1 flex min-w-0 items-center gap-1.5 md:contents">
+                <h1 className="mr-auto text-xl font-semibold tracking-tight text-slate-950 md:hidden">Logger</h1>
                 <button
                   type="button"
                   onClick={() => openLogTime()}
-                  className="h-9 rounded-xl bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 md:px-4"
+                  className="order-2 flex h-11 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 md:order-none md:h-9 md:px-4"
                 >
-                  Log time
+                  <Plus className="h-4 w-4 md:hidden" aria-hidden />Log time
                 </button>
-                <button type="button" onClick={()=>setDashboardSettingsOpen(true)} title="Settings" aria-label="Logger settings" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><Settings className="h-4 w-4" /></button>
+                <button type="button" onClick={()=>setDashboardSettingsOpen(true)} title="Settings" aria-label="Logger settings" className="order-1 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 md:order-none md:h-9 md:w-9"><Settings className="h-4 w-4" /></button>
+                </div>
 
-                <div className="col-span-2 inline-flex h-9 w-full rounded-xl border border-slate-200 bg-white p-1 md:col-span-1 md:w-auto">
+                <div className="order-3 grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center md:order-none md:inline-flex md:h-9 md:rounded-xl md:border md:border-slate-200 md:bg-white md:p-1">
                   <button
                     type="button"
                     onClick={() => moveLoggerSelectedRange(-1)}
                     disabled={loggerRangeMode === "custom"}
-                    className="flex-1 rounded-lg px-2.5 text-sm text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300 md:flex-none"
+                    className="grid h-11 place-items-center rounded-lg text-sm text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300 md:h-auto md:px-2.5"
                     aria-label="Previous Logger range"
                   >
-                    &lt;
+                    <ChevronLeft className="h-4 w-4 md:hidden" aria-hidden /><span className="hidden md:inline">&lt;</span>
                   </button>
                   <button
                     type="button"
                     onClick={returnLoggerRangeToToday}
-                    className="flex-1 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-50 md:flex-none"
+                    aria-label="Today"
+                    className="grid min-h-11 min-w-0 content-center justify-items-center rounded-lg px-1 text-center text-xs text-slate-600 hover:bg-slate-50 md:block md:min-h-0 md:px-3 md:text-sm"
                   >
-                    Today
+                    <span className="font-semibold text-slate-700 md:hidden">{loggerPeriodLabel}</span>
+                    <span>Today</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => moveLoggerSelectedRange(1)}
                     disabled={loggerRangeMode === "custom"}
-                    className="flex-1 rounded-lg px-2.5 text-sm text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300 md:flex-none"
+                    className="grid h-11 place-items-center rounded-lg text-sm text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300 md:h-auto md:px-2.5"
                     aria-label="Next Logger range"
                   >
-                    &gt;
+                    <ChevronRight className="h-4 w-4 md:hidden" aria-hidden /><span className="hidden md:inline">&gt;</span>
                   </button>
                 </div>
 
@@ -12560,8 +12557,8 @@ useEffect(() => {
               </div>
 
             {loggerRangeMode === "custom" ? (
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                <label className="flex items-center gap-2">
+              <div className="order-4 grid min-w-0 grid-cols-2 gap-2 text-xs text-slate-500 md:order-none md:flex md:flex-wrap md:gap-3">
+                <label className="grid min-w-0 gap-1 md:flex md:items-center md:gap-2">
                   <span>From</span>
                   <input
                     type="date"
@@ -12575,10 +12572,10 @@ useEffect(() => {
                         setCustomEndDate(nextStart);
                       }
                     }}
-                    className="h-8 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-slate-200"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-base text-slate-700 outline-none focus:ring-2 focus:ring-slate-200 md:h-8 md:w-auto md:px-3 md:text-xs"
                   />
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="grid min-w-0 gap-1 md:flex md:items-center md:gap-2">
                   <span>To</span>
                   <input
                     type="date"
@@ -12592,7 +12589,7 @@ useEffect(() => {
                         setCustomStartDate(nextEnd);
                       }
                     }}
-                    className="h-8 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-slate-200"
+                    className="h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-base text-slate-700 outline-none focus:ring-2 focus:ring-slate-200 md:h-8 md:w-auto md:px-3 md:text-xs"
                   />
                 </label>
               </div>
@@ -12688,6 +12685,7 @@ useEffect(() => {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-sm font-semibold">Activity</div>
+                    {loggerRangeMode === "month" ? <div className="mt-0.5 text-xs tabular-nums text-slate-600">{formatLoggedTime(loggerRangeSummary.totalHours)} this month</div> : null}
                   </div>
                   <div className="flex items-center gap-1 text-[11px] text-slate-500">
                     <span>Less</span>
@@ -12703,7 +12701,26 @@ useEffect(() => {
                 </div>
 
                 <div className={`mt-2.5 max-w-full pb-0.5 ${activityMap.displayMode === "month" ? "" : "overflow-x-auto overscroll-x-contain"}`}>
-                  {activityMap.displayMode === "strip" ? (
+                  {loggerRangeMode === "month" ? (
+                    <div className="mx-auto grid max-w-3xl grid-cols-7 gap-1" aria-label="Month activity calendar">
+                      {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((day) => (
+                        <span key={day} aria-label={day} className="text-center text-[11px] text-slate-500">{day[0]}</span>
+                      ))}
+                      {activityMap.weeks.flatMap(({ days }) => days).map((day) => {
+                        if (day.date < activityMap.rawStart || day.date > activityMap.end) return <span key={day.date} aria-hidden />;
+                        const level = day.date > clientToday ? 0 : loggerActivityLevel(day.hours, activityMap.thresholds);
+                        const customColour = level ? normalizeCategoryHex(day.colour ?? "") : null;
+                        return <button key={day.date} type="button"
+                          onClick={() => { setLoggerAnchor(day.date); setLoggerRangeMode("day"); }}
+                          aria-label={`${day.date}: ${day.hours > 0 ? formatLoggedTime(day.hours) : "No time logged"}`}
+                          aria-current={day.date === clientToday ? "date" : undefined}
+                          className={`grid h-10 min-w-0 place-items-center rounded-lg border text-xs font-medium tabular-nums text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-700 ${level ? loggerActivityCellTone(day.colour, level) : "border-slate-100 bg-slate-50"} ${day.date === clientToday ? "ring-1 ring-inset ring-slate-500" : ""}`}
+                          style={customColour ? { backgroundColor: `color-mix(in srgb, ${customColour} ${level * 13}%, white)` } : undefined}>
+                          {Number(day.date.slice(-2))}
+                        </button>;
+                      })}
+                    </div>
+                  ) : activityMap.displayMode === "strip" ? (
                     <div className="mx-auto grid max-w-3xl grid-cols-7 gap-1.5 sm:gap-2">
                       {activityMap.days.map((day) => {
                         const level = loggerActivityLevel(day.hours, activityMap.thresholds);
@@ -12732,7 +12749,6 @@ useEffect(() => {
                     </div>
                   ) : activityMap.displayMode === "month" ? (
                     <div
-                      ref={loggerMonthActivityScrollRef}
                       className="max-w-full overflow-x-auto overscroll-x-contain pb-1"
                     >
                       <div className="mx-auto grid w-max grid-cols-[28px_auto] gap-x-2">
@@ -12895,15 +12911,33 @@ useEffect(() => {
                   </div>
                 </div>
 
-                <div className="mt-3 max-w-3xl space-y-3 md:max-w-none">
+                <div className="mt-3 max-w-3xl space-y-2 md:max-w-none md:space-y-3">
                   {loggerBreakdown.rows.length ? (
                     <>
                       {(loggerBreakdownExpanded ? loggerBreakdown.rows : loggerBreakdown.rows.slice(0, 10)).map((row, index) => {
                         const share = loggerBreakdown.totalHours > 0 ? (row.hours / loggerBreakdown.totalHours) * 100 : 0;
                         const barPercent = loggerBreakdown.maxHours > 0 ? (row.hours / loggerBreakdown.maxHours) * 100 : 0;
                         const tone = loggerCategoryTone(row.colour);
+                        const editable = loggerBreakdownMode === "tasks" && loggerTaskById[row.id] && !loggerTaskById[row.id].loggerOnly;
                         return (
-                          <div key={row.id} className="grid gap-1.5">
+                          <div key={row.id}>
+                            <div className="grid min-w-0 gap-1 text-xs md:hidden">
+                              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
+                                <div className="flex min-w-0 items-baseline gap-1.5 font-medium text-slate-800">
+                                  <span className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${tone.accent}`} style={categoryAppearance(row.colour).style} aria-hidden />
+                                  {editable ? <button type="button" onClick={() => openEdit(loggerTaskById[row.id])} title="Edit task" className="min-w-0 truncate text-left hover:underline">{row.title}</button> :
+                                    <span className="min-w-0 truncate">{row.title}</span>}
+                                </div>
+                                <span className="font-medium tabular-nums text-slate-600">{formatDuration(row.hours)}</span>
+                              </div>
+                              <div className="flex items-center gap-2 pl-3">
+                                <div className="h-1 min-w-0 flex-1 rounded-full bg-slate-100" role="progressbar" aria-label={`${row.title} share of logged time`} aria-valuenow={share}>
+                                  <div className={`h-full rounded-full ${tone.accent}`} style={{ ...categoryAppearance(row.colour).style, width: `${share}%` }} />
+                                </div>
+                                <span className="w-8 shrink-0 text-right text-[10px] tabular-nums text-slate-500">{Math.round(share)}%</span>
+                              </div>
+                            </div>
+                            <div className="hidden gap-1.5 md:grid">
                             <div className="grid grid-cols-[24px_1fr] gap-2 text-xs sm:grid-cols-[28px_1fr_auto_auto] sm:items-baseline sm:gap-3">
                               <div className="tabular-nums text-slate-400">{index + 1}</div>
                               <div className="min-w-0">
@@ -12931,6 +12965,7 @@ useEffect(() => {
                                 className={`h-2 rounded-full ${tone.accent}`}
                                 style={{ width: `${barPercent > 0 ? Math.max(3, barPercent) : 0}%` }}
                               />
+                            </div>
                             </div>
                           </div>
                         );

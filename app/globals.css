@@ -206,3 +206,8 @@
   box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06);
   cursor: pointer;
 }
+
+
+:root {
+  --mobile-navigation-height: calc(4.125rem + env(safe-area-inset-bottom, 0px));
+}
