@@ -28,12 +28,13 @@ function closed(log, endDate, endTime) {
   return { ...log, ...working, pausedAt: null, endDate, endTime };
 }
 
-function database(log = openLog(), { migrated = true } = {}) {
+function database(log = openLog(), { migrated = true, timingMigrated = true } = {}) {
   const scope = "TEST-LOGGER";
   const rowFromLog = (value) => ({
     id: value.id, sync_code: scope, task_id: value.taskId || null, date: value.date,
     start_time: value.startTime ? value.startTime + ":00" : null, end_date: value.endDate ?? null,
     end_time: value.endTime ? value.endTime + ":00" : null, hours: value.hours, note: value.note,
+    ...(timingMigrated ? { timing: value.timing ?? null } : {}),
     ...(migrated ? { paused_at: value.pausedAt ?? null, paused_seconds: value.pausedSeconds ?? 0 } : {}),
   });
   const rows = new Map([[log.id, rowFromLog(log)]]);
@@ -56,9 +57,12 @@ function database(log = openLog(), { migrated = true } = {}) {
       if (!migrated && (columns.includes("paused_") || (payload && Object.keys(payload).some((key) => key.startsWith("paused_"))))) {
         return { data: null, error: { code: "42703", message: "column time_logs.paused_at does not exist" } };
       }
+      if (!timingMigrated && (columns.split(",").includes("timing") || payload?.timing)) {
+        return { data: null, error: { code: "42703", message: "column time_logs.timing does not exist" } };
+      }
       if (action !== "read" && state.beforeMutation) { const hook = state.beforeMutation; state.beforeMutation = null; hook(rows); }
       if (action !== "read" && state.fail) return { data: null, error: { message: "Mock failure" } };
-      const matching = [...rows.values()].filter((row) => filters.every(([column, value]) => row[column] === value));
+      const matching = [...rows.values()].filter((row) => filters.every(([column, value]) => (column === "timing" && row[column] != null ? JSON.stringify(row[column]) : row[column]) === value));
       if (action === "upsert") { rows.set(payload.id, { ...rows.get(payload.id), ...clone(payload) }); state.writes.push(clone(payload)); }
       if (action === "update") for (const row of matching) { Object.assign(row, clone(payload)); state.writes.push(clone(row)); }
       if (action === "delete") for (const row of matching) { rows.delete(row.id); state.writes.push({ deleted: row.id }); }
@@ -382,10 +386,64 @@ test("old backup pause defaults are compatible and malformed pause metadata is r
   assert.equal(pause.normalizeTimeLogPause({ pausedAt: "not a date" }), null);
 });
 
-test("existing Day/Week block positions remain based on full start/end spans", () => {
-  const segmentation = sourceFunction("loggerHourlySegments");
-  assert(!segmentation.includes("pausedAt"));
-  assert(!segmentation.includes("pausedSeconds"));
-  assert(segmentation.includes("log.startTime"));
-  assert(segmentation.includes("log.endTime"));
+const timeline = loadModule("loggerTimeline.ts", { "../taskStore/taskTypes": types, "./timeLogPause": pause });
+
+test("exact pauses survive refresh and old retry cannot duplicate a closed pause", async () => {
+  const started = pause.establishLogTiming(openLog(), at("09:00").getTime());
+  const db = database(started);
+  let log = (await db.store.loadTimeLogs(db.scope)).logs[0];
+  const firstPause = pause.toggleTimeLogPause(log, new Date("2026-11-21T09:30:25+01:00"));
+  assert((await db.store.updateTimeLogIfUnchanged(db.scope, log, firstPause)).ok);
+  log = (await db.store.loadTimeLogs(db.scope)).logs[0];
+  assert.equal(log.pausedAt, "2026-11-21T08:30:25.000Z");
+  const next = pause.toggleTimeLogPause(log, at("09:45"));
+  assert((await db.store.updateTimeLogIfUnchanged(db.scope, log, next)).ok);
+  assert.equal((await db.store.updateTimeLogIfUnchanged(db.scope, log, next)).reason, "conflict");
+  const again = pause.toggleTimeLogPause(next, at("10:30"));
+  assert((await db.store.updateTimeLogIfUnchanged(db.scope, next, again)).ok);
+  const loaded = (await db.store.loadTimeLogs(db.scope)).logs[0];
+  const stopped = closed(loaded, loaded.date, "11:00");
+  assert((await db.store.updateTimeLogIfUnchanged(db.scope, loaded, stopped)).ok);
+  const result = (await db.store.loadTimeLogs(db.scope)).logs[0];
+  assert.equal(result.timing.pauses.length, 2);
+  assert.equal(result.pausedSeconds, 2675);
+  assert.equal(result.hours * 3600, 4525);
+  assert.deepEqual(clone(timeline.loggerSessionParts(result).map(({kind}) => kind)), ["work","pause","work","pause"]);
+  assert.equal(pause.adjustLogStart(result, result.date, "10:00"), null);
+});
+
+test("old pause schema keeps legacy logs readable and rejects unpersistable timing data", async () => {
+  const db = database(openLog(), { timingMigrated: false });
+  const result = await db.store.loadTimeLogs(db.scope);
+  assert(result.ok && result.pauseSupported);
+  const log = result.logs[0];
+  assert.equal((await db.store.updateTimeLogIfUnchanged(db.scope, log, pause.establishLogTiming(log))).reason, "unavailable");
+});
+
+test("history stays honest, and overlapping work is shown in separate lanes", () => {
+  const base = { ...openLog(), startTime:"09:00", endTime:"11:00", hours:2 };
+  const unknown = {...base, id:"u", hours:1.75, pausedSeconds:900};
+  const durationOnly = {...base, id:"d", startTime:undefined, endTime:undefined, hours:1};
+  assert.equal(timeline.loggerSessionParts(unknown)[0].kind, "envelope");
+  assert.equal(timeline.loggerSessionParts(durationOnly).length, 0);
+  const day = timeline.loggerDay(base.date, timeline.indexLoggerDays([base, unknown, durationOnly]).get(base.date));
+  assert.equal(day.hours, 4.75);
+  assert.equal(day.lanes, 2);
+  const ring = timeline.donutShares([6, 3]);
+  assert.deepEqual(clone(ring.fractions), [0.25, 0.125]);
+  assert.equal(ring.unlogged, 0.625);
+});
+
+test("cross-midnight and DST use local boundaries and reconcile saved totals", () => {
+  const log = { ...openLog(), date:"2024-12-31", startTime:"23:00", endDate:"2025-01-01", endTime:"02:00", hours:3 };
+  const index = timeline.indexLoggerDays([log]);
+  assert.equal(timeline.loggerDay("2024-12-31", index.get("2024-12-31")).hours, 1);
+  assert.equal(timeline.loggerDay("2025-01-01", index.get("2025-01-01")).hours, 2);
+  assert.equal(timeline.clockHours(timeline.loggerDay("2026-03-29")).length, 23);
+  assert.equal(timeline.clockHours(timeline.loggerDay("2026-10-25")).length, 25);
+  assert.equal(timeline.loggerDateList("2024-02-01","2024-02-29").length, 29);
+  assert.equal(timeline.loggerDateList("2025-02-01","2025-02-28").length, 28);
+  const timed = pause.establishLogTiming({...log, date:"2026-10-25", startTime:"01:45", hours:null});
+  const stop = pause.calculateTimeLogWorkingDuration(timed, "2026-10-25", "02:15", new Date("2026-10-25T02:15:00+01:00"));
+  assert.equal(stop.hours, 1.5);
 });

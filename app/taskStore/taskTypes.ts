@@ -31,6 +31,12 @@ export type Task = {
   mode?: "task" | "practice";
 };
 
+export type LogTiming = {
+  start: string;
+  end: string | null;
+  pauses: { start: string; end: string }[];
+};
+
 export type TimeLog = {
   id: string;
   taskId: string;
@@ -42,6 +48,7 @@ export type TimeLog = {
   note: string;
   pausedAt?: string | null;
   pausedSeconds?: number;
+  timing?: LogTiming;
 };
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
