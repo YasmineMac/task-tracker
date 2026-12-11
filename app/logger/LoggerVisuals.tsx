@@ -1,12 +1,11 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import type { TimeLog } from "../taskStore/taskTypes";
-import { clockHours, donutShares, loggerDateList, loggerDay, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
+import { clockHours, loggerDateList, loggerDay, type DaySession } from "../timeLogStore/loggerTimeline";
 
 export type LoggerIdentity = { task: string; category: string; colour: string; categoryId?: string };
-type Row = { id: string; title: string; hours: number; colour: string; categoryId?: string | null };
 type Common = {
   identity: (log: TimeLog) => LoggerIdentity;
   onEdit: (log: TimeLog) => void;
@@ -18,7 +17,7 @@ const dayFormatter = new Intl.DateTimeFormat("en", { weekday: "long", day: "nume
 const monthFormatter = new Intl.DateTimeFormat("en", { month: "short" });
 const clockFormatter = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function labelDate(date: string) { return dayFormatter.format(new Date(`${date}T00:00:00`)); }
-function sessionRange(log: TimeLog) {
+export function sessionRange(log: TimeLog) {
   if (log.timing?.end) {
     const start = new Date(log.timing.start);
     const end = new Date(log.timing.end);
@@ -45,88 +44,6 @@ export function LoggerPeriodSummary({ hours, activeDays, formatHours }: { hours:
       </div>
     ))}
   </section>;
-}
-
-export function LoggerDayView({ day, categoryRows, identity, onEdit, formatHours }: Common & {
-  day: LoggerDay; categoryRows: Row[];
-}) {
-  const layout = donutShares(categoryRows.map((row) => row.hours));
-  const parts = day.sessions.flatMap((session) => session.parts);
-  const first = parts.length ? Math.min(...parts.map((part) => part.start)) : day.start;
-  const scroll = useRef<HTMLDivElement>(null);
-  const hourHeight = 62;
-  const pixels = (time: number) => (time - day.start) / HOUR_MS * hourHeight;
-  useLayoutEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = Math.max(0, Math.floor((first - day.start) / HOUR_MS) * hourHeight - 22);
-  }, [day.start, first]);
-  let segmentStart = 0;
-  return <>
-    <section className={`${loggerCard} grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-6`} aria-label="Daily working time">
-      <div className="relative grid aspect-square place-items-center">
-        <svg aria-hidden className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 100 100">
-          <circle cx="50" cy="50" r="44" stroke="#edf0f3" strokeWidth="8" fill="none" />
-          {categoryRows.map((row, i) => {
-            const start = segmentStart;
-            const size = layout.fractions[i] * 100;
-            segmentStart += size;
-            return <circle key={row.id} data-donut-share={size} cx="50" cy="50" r="44" pathLength="100" stroke={row.colour}
-              strokeWidth="8" fill="none" strokeDasharray={`${size} 100`} strokeDashoffset={-start} />;
-          })}
-        </svg>
-        <span className="relative text-base font-semibold tabular-nums sm:text-xl">{formatHours(day.hours)}</span>
-      </div>
-      <ul className="max-h-36 min-w-0 space-y-2 overflow-y-auto">
-        {categoryRows.map((row) => (
-          <li key={row.id}>
-            <div className="flex items-start justify-between gap-2 text-[11px] leading-tight">
-              <span className="min-w-0 break-words">{row.title}</span><span className="shrink-0 tabular-nums text-slate-600">{formatHours(row.hours)}</span>
-            </div>
-            <div className="mt-1 h-[3px] rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ backgroundColor: row.colour, width: `${row.hours / layout.total * 100}%` }} /></div>
-          </li>
-        ))}
-        {!categoryRows.length ? <li className="text-xs text-slate-500">No time logged</li> : null}
-      </ul>
-    </section>
-    <section className={loggerCard} aria-label="Daily timeline">
-      {parts.length ? (
-        <div ref={scroll} className="relative max-h-[440px] overflow-y-auto overscroll-contain sm:max-h-[520px]" tabIndex={0} aria-label="Hours of the day">
-          <div className="relative" style={{ height: pixels(day.end) }}>
-            {clockHours(day).map(({ timestamp, hour }) => (
-              <div key={timestamp} className="absolute inset-x-0 flex items-start gap-2 text-[10px] text-slate-500" style={{ top: pixels(timestamp) }}>
-                <span className="w-6 shrink-0 tabular-nums">{hour.padStart(2, "0")}</span><span className="mt-2 flex-1 border-t border-slate-100" />
-              </div>
-            ))}
-            <div className="absolute inset-y-0 left-8 right-1">
-              {day.sessions.map((session) => {
-                const info = identity(session.log);
-                const titlePart = session.parts.find((part) => part.kind !== "pause" && pixels(part.end) - pixels(part.start) >= 26);
-                return session.parts.map((part) => {
-                  const left = session.lane / day.lanes * 100;
-                  const width = 100 / day.lanes;
-                  const height = pixels(part.end) - pixels(part.start);
-                  if (part.kind === "pause") return <span key={part.start} aria-hidden data-pause-connector
-                    className="pointer-events-none absolute w-px" style={{ top: pixels(part.start), height, left: `calc(${left}% + 8px)`, backgroundColor: info.colour }} />;
-                  return <button key={part.start} type="button" onClick={() => onEdit(session.log)} aria-label={segmentLabel(session, info, formatHours)}
-                    title={segmentLabel(session, info, formatHours)}
-                    className={`absolute overflow-hidden rounded-xl border-l-[3px] text-left focus-visible:z-10 focus-visible:outline focus-visible:outline-2 ${part.kind === "envelope" ? "border border-dashed" : ""}`}
-                    data-timeline-kind={part.kind} style={{
-                      top: pixels(part.start), height, left: `calc(${left}% + 1px)`, width: `calc(${width}% - 3px)`,
-                      borderColor: info.colour,
-                      backgroundColor: `color-mix(in srgb, ${info.colour} ${part.kind === "work" ? 16 : 5}%, white)`,
-                    }}>
-                    {titlePart === part ? <span className="block min-w-0 px-2">
-                      <span className="block truncate text-xs font-medium">{info.task}</span>
-                      {height >= 46 ? <span className="block truncate text-[10px] text-slate-600">{sessionRange(session.log)} · {formatHours(session.log.hours ?? 0)}</span> : null}
-                    </span> : null}
-                  </button>;
-                });
-              })}
-            </div>
-          </div>
-        </div>
-      ) : <p className="text-xs text-slate-500">No timed sessions</p>}
-    </section>
-  </>;
 }
 
 export function LoggerHorizontalView({ dates, index, mode, today, identity, onEdit, openDay, formatHours }: Common & {
@@ -261,11 +178,14 @@ export function LoggerYearView({ year, totals, today, formatHours, openDay, open
   </section>;
 }
 
-export function LoggerAllLogs({ index, identity, onEdit, formatHours }: Common & { index: Map<string, DaySession[]> }) {
+export function LoggerAllLogs({ index, identity, onEdit, formatHours, children, compact = false }: Common & { index: Map<string, DaySession[]>; children?: ReactNode; compact?: boolean }) {
   const [limit, setLimit] = useState(14);
   const dates = useMemo(() => [...index.keys()].sort().reverse(), [index]);
-  return <details className={loggerCard}>
-    <summary className="min-h-8 cursor-pointer text-sm font-semibold">All logs</summary>
+  return <details className={compact ? "group rounded-[26px] bg-white px-3 sm:px-5" : loggerCard}>
+    {compact ? <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+      All logs <ChevronDown size={14} className="text-slate-500 group-open:rotate-180" aria-hidden />
+    </summary> : <summary className="min-h-8 cursor-pointer text-sm font-semibold">All logs</summary>}
+    {children}
     {dates.slice(0, limit).map((date) => {
       const entries = (index.get(date) ?? []).slice().sort((a, b) => (b.parts[0]?.start ?? 0) - (a.parts[0]?.start ?? 0));
       const hours = entries.reduce((sum, entry) => sum + entry.hours, 0);
@@ -288,6 +208,6 @@ export function LoggerAllLogs({ index, identity, onEdit, formatHours }: Common &
       </section>;
     })}
     {dates.length > limit ? <button type="button" onClick={() => setLimit(limit + 14)} className="min-h-11 rounded-full bg-slate-100 px-3 text-xs">Show older logs</button> : null}
-    {!dates.length ? <p className="text-xs text-slate-500">No logs yet</p> : null}
+    {!dates.length && !children ? <p className="text-xs text-slate-500">No logs yet</p> : null}
   </details>;
 }

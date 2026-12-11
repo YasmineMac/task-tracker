@@ -3,8 +3,9 @@
 // @refresh reset
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
-import { LoggerAllLogs, LoggerDayView, LoggerHorizontalView, LoggerPeriodSummary, LoggerYearView, loggerCard } from "./logger/LoggerVisuals";
-import { indexLoggerDays, loggerDateList, loggerDay } from "./timeLogStore/loggerTimeline";
+import { LoggerDayView } from "./logger/LoggerDayView";
+import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, LoggerYearView, loggerCard } from "./logger/LoggerVisuals";
+import { indexLoggerDays, loggerDateList } from "./timeLogStore/loggerTimeline";
 import { FocusWindowCard } from "./medicationStore/FocusWindowCard";
 import { CategoryTemplateEditor } from "./CategoryTemplateEditor";
 import { attentionSection, commitmentLogTotals, deadlineCountdown, defaultCategoryTemplate, fieldsForCommitment, validWeeklyTarget, weeklyTargetFor, type Commitment, type EditorField } from "./taskStore/commitments";
@@ -11976,8 +11977,8 @@ useEffect(() => {
             )}
           </div>
         ) : mode === "logger" ? (
-          <div className="mx-auto grid min-w-0 max-w-5xl gap-3 sm:gap-4">
-            <header className="grid gap-2">
+          <div className={`mx-auto grid min-w-0 max-w-5xl ${loggerRangeMode === "day" ? "gap-2 sm:gap-3" : "gap-3 sm:gap-4"}`}>
+            <header className={`grid ${loggerRangeMode === "day" ? "gap-1" : "gap-2"}`}>
               <div className="flex items-center gap-2">
                 <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Logger</h1>
                 <button type="button" aria-label="Logger settings" onClick={() => setDashboardSettingsOpen(true)}
@@ -12029,7 +12030,7 @@ useEffect(() => {
               </div> : null}
             </header>
             {loggerActionError ? <p role="alert" className="rounded-2xl bg-rose-50 p-3 text-xs text-rose-700">{loggerActionError}</p> : null}
-            {openTimeLogs.length ? (
+            {loggerRangeMode !== "day" && openTimeLogs.length ? (
               <div className={loggerCard}>
                 <div className="mb-2 text-xs font-semibold text-slate-600">
                   Open sessions
@@ -12095,9 +12096,12 @@ useEffect(() => {
             ) : null}
 
             {loggerRangeMode === "day" ? (
-              <LoggerDayView day={loggerDay(loggerDateRange.start, loggerDayIndex.get(loggerDateRange.start))}
-                categoryRows={loggerBreakdown.categoryRows.map((row) => ({ ...row, colour: assignedLoggerColour(row.colour) ?? "#94a3b8" }))}
-                identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime} />
+              <LoggerDayView date={loggerDateRange.start} closedDay={loggerDayIndex.get(loggerDateRange.start) ?? []}
+                history={loggerHistoryIndex} openLogs={openTimeLogs} taskFilter={loggerTaskFilter}
+                identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}
+                busy={Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId || logSaving)}
+                canPause={timeLogPauseSupported} onPause={pauseOrResumeTimeLog}
+                onStop={endOpenTimeLogNow} onDelete={(log) => deleteTimeLog(log.id)} />
             ) : <>
               {loggerRangeMode === "week" ? (
                 <div className="px-1 text-sm font-semibold tabular-nums">{formatLoggedTime(loggerRangeSummary.totalHours)} worked this week</div>
@@ -12113,7 +12117,6 @@ useEffect(() => {
                 dates={loggerDays} index={loggerDayIndex} mode={loggerRangeMode} today={clientToday}
                 identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}
                 openDay={(date) => drillLoggerRange(date, "day")} />}
-            </>}
             <section className={loggerCard} aria-label="Where my time went">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">Where my time went</h2>
@@ -12146,6 +12149,7 @@ useEffect(() => {
                 className="mt-2 min-h-10 rounded-full bg-slate-100 px-3 text-xs">{loggerBreakdownExpanded ? "Show less" : "Show all"}</button> : null}
             </section>
             <LoggerAllLogs index={loggerHistoryIndex} identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime} />
+            </>}
           </div>
         ) : (
           <div className="mt-3 min-w-0 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] xl:items-start xl:gap-8">

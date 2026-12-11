@@ -447,3 +447,66 @@ test("cross-midnight and DST use local boundaries and reconcile saved totals", (
   const stop = pause.calculateTimeLogWorkingDuration(timed, "2026-10-25", "02:15", new Date("2026-10-25T02:15:00+01:00"));
   assert.equal(stop.hours, 1.5);
 });
+
+const dayV3 = loadModule("loggerDay.ts", { "../taskStore/taskTypes": types, "./timeLogPause": pause, "./loggerTimeline": timeline });
+const closeAt = (log, wall, instant) => {
+  const working = pause.calculateTimeLogWorkingDuration(log, log.date, wall, instant);
+  return { ...log, ...working, endTime: wall, endDate: log.date, pausedAt: null };
+};
+
+test("Day V3 projects live work, freezes during pauses, and reconciles the completed session", () => {
+  const started = pause.establishLogTiming(openLog(), at("09:00").getTime());
+  const frame = (log, time) => dayV3.liveLoggerDay(started.date, [], [log], at(time).getTime());
+  assert.equal(frame(started, "09:00").sessions.length, 1);
+  assert.equal(frame(started, "09:30").hours, 0.5);
+  assert.equal(frame(started, "10:00").hours, 1);
+  const paused = pause.toggleTimeLogPause(started, at("10:00"));
+  const at1020 = frame(paused, "10:20"), at1040 = frame(clone(paused), "10:40");
+  assert.equal(at1020.hours, at1040.hours);
+  assert.equal(at1020.sessions[0].parts[0].end, at1040.sessions[0].parts[0].end);
+  assert.equal(at1040.sessions[0].parts.at(-1).kind, "pause");
+  assert.equal(at1040.sessions[0].parts.at(-1).end, at("10:40").getTime());
+  const resumed = pause.toggleTimeLogPause(paused, at("10:45"));
+  const beforeStop = frame(clone(resumed), "11:00");
+  assert.deepEqual(clone(beforeStop.sessions[0].parts.map(({ kind }) => kind)), ["work", "pause", "work"]);
+  assert.equal(beforeStop.hours, 1.25);
+  const closed = closeAt(resumed, "11:00", at("11:00"));
+  const stopped = dayV3.liveLoggerDay(started.date, timeline.indexLoggerDays([closed]).get(started.date), [resumed], at("11:00").getTime());
+  assert.equal(stopped.hours, beforeStop.hours);
+  assert.equal(stopped.sessions.length, 1);
+});
+
+test("Day V3 reconstructs time from persisted instants after reload or a jump in wall clock", () => {
+  const log = pause.establishLogTiming({ ...openLog(), startTime: "23:00" });
+  const now = new Date("2026-11-22T01:30:00+01:00").getTime();
+  assert.equal(dayV3.projectOpenSession(clone(log), now).hours, 2.5);
+  assert.equal(dayV3.liveLoggerDay("2026-11-21", [], [log], now).hours, 1);
+  assert.equal(dayV3.liveLoggerDay("2026-11-22", [], [log], now).hours, 1.5);
+  const unknown = { ...log, pausedSeconds: 1800 };
+  assert.equal(dayV3.projectOpenSession(unknown, now).parts[0].kind, "envelope");
+  assert.equal(dayV3.liveLoggerDay("2026-11-21", [], [unknown], now).hours, 2);
+  assert.equal(dayV3.liveLoggerDay("2026-11-22", [], [unknown], now).hours, 0);
+});
+
+test("Day V3 timeline defaults to 08–22 and scales early and late work by timestamp", () => {
+  const empty = timeline.loggerDay("2026-11-21");
+  const baseline = dayV3.dailyTimelineRange(empty);
+  assert.deepEqual(clone(baseline.ticks.map(({hour}) => hour)), ["8","10","12","14","16","18","20","22"]);
+  const early = { ...openLog(), startTime:"06:30", hours:1, endTime:"07:30" };
+  const late = { ...early, id:"late", startTime:"22:00", endTime:"23:00" };
+  const day = timeline.loggerDay(early.date, timeline.indexLoggerDays([early, late]).get(early.date));
+  const range = dayV3.dailyTimelineRange(day);
+  assert.equal(range.start, at("06:00").getTime());
+  assert.equal(range.end, at("23:00").getTime());
+  assert(Math.abs(dayV3.dayPosition(at("06:30").getTime(),range.start,range.end)-100/34) < 1e-10);
+});
+
+test("Day V3 doughnut uses 12 hours and does not wrap totals above its reference", () => {
+  assert.deepEqual(clone(dayV3.dayDoughnut([])), { total:0, fractions:[], unlogged:1, percent:0 });
+  const sample = dayV3.dayDoughnut([3.5,2,1]);
+  assert.equal(sample.percent,54);
+  assert.equal(sample.total,6.5);
+  assert.equal(sample.fractions[0],3.5/12);
+  assert.equal(dayV3.dayDoughnut([7,5]).percent,100);
+  assert.deepEqual(clone(dayV3.dayDoughnut([12,4])), { total:16, fractions:[0.75,0.25], unlogged:0, percent:133 });
+});
