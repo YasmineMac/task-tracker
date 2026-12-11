@@ -2,7 +2,7 @@ const MINUTE_MS = 60_000;
 
 export const FOCUS_PHASES = [
   { minutes: 60, status: "Warming up", timeLabel: "Starts at", colour: "#e5e9ec" },
-  { minutes: 45, status: "Start work now", timeLabel: "Until", colour: "#b9e3ca" },
+  { minutes: 45, status: "Start work now", timeLabel: "Until", colour: "#99E1FF" },
   { minutes: 75, status: "Stay on task", timeLabel: "Until", colour: "#eddbb6" },
 ] as const;
 
