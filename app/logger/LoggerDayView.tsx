@@ -6,6 +6,7 @@ import { categoryHexForeground } from "../categoryAppearance";
 import type { TimeLog } from "../taskStore/taskTypes";
 import { dailyTimelineRange, dayDoughnut, dayPosition, liveLoggerDay, projectOpenSession } from "../timeLogStore/loggerDay";
 import { localLogDate, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
+import { LoggerCapsule } from "./LoggerCapsule";
 import { LoggerAllLogs, sessionRange, type LoggerIdentity } from "./LoggerVisuals";
 
 const dayCard = "min-w-0 rounded-[26px] bg-white px-3 py-2.5 sm:px-5 sm:py-3";
@@ -134,17 +135,15 @@ function DayTimeline({ day, now, identity, formatHours }: { day: LoggerDay; now:
           const info = identity(session.log);
           const projection = now === null ? null : projectOpenSession(session.log, now);
           const range = projection ? describeLiveRange(projection.start, now!) : sessionRange(session.log);
-          const title = `${info.task}, ${range}, ${formatHours(projection?.hours ?? session.log.hours ?? 0)} worked`;
+          const title = `${info.task}, ${range}, ${formatHours(projection?.hours ?? session.log.hours ?? 0)} worked${session.parts.some(({ kind }) => kind === "envelope") ? ", historical pause positions unavailable" : ""}`;
           return session.parts.map((part) => {
             const left = x(part.start);
             const width = x(part.end) - left;
             const y = session.lane * laneHeight;
-            if (part.kind === "pause") return <span key={part.start} data-pause-connector aria-hidden className="absolute h-px" style={{ left: `${left}%`, width: `${width}%`, top: y + 14, background: info.colour }} />;
             return <div key={part.start} className="absolute h-3" style={{ left: `${left}%`, width: `${width}%`, top: y + 8 }}>
-              <span data-timeline-kind={part.kind} aria-hidden className={`absolute inset-0 rounded-full ${part.kind === "envelope" ? "border border-dashed" : ""}`}
-                style={{ borderColor: info.colour, backgroundColor: part.kind === "envelope" ? `color-mix(in srgb, ${info.colour} 12%, white)` : info.colour }} />
-              <button type="button" data-day-session-trigger aria-label={title} aria-expanded={selectedId === session.log.id} onClick={(event) => choose(event, session, left + width / 2)}
-                className="absolute -top-1.5 left-1/2 h-6 w-full min-w-5 -translate-x-1/2 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-950" />
+              <LoggerCapsule kind={part.kind} colour={info.colour} />
+              {part.kind !== "pause" ? <button type="button" data-day-session-trigger aria-label={title} aria-expanded={selectedId === session.log.id} onClick={(event) => choose(event, session, left + width / 2)}
+                className="absolute -top-1.5 left-1/2 h-6 w-full min-w-5 -translate-x-1/2 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-950" /> : null}
             </div>;
           });
         })}
@@ -159,15 +158,16 @@ function DayTimeline({ day, now, identity, formatHours }: { day: LoggerDay; now:
       <div title={identity(selected.log).task} className="line-clamp-3 break-words text-xs font-semibold">{identity(selected.log).task}</div>
       <div className="mt-1 text-[11px] tabular-nums">{live && now !== null ? describeLiveRange(live.start, now) : sessionRange(selected.log)}</div>
       <div className="text-[11px] tabular-nums">{formatHours(live?.hours ?? selected.log.hours ?? 0)} worked</div>
+      {selected.parts.some(({ kind }) => kind === "envelope") ? <p className="mt-1 text-[10px] text-slate-200">Historical pause positions unavailable</p> : null}
       <button type="button" aria-label="Close session details" onClick={() => setSelectedId(null)} className="absolute right-0 top-0 grid size-8 place-items-center rounded-full"><X size={14} /></button>
     </div> : null}
   </section>;
 }
 
-function DayBreakdown({ day, identity, formatHours }: { day: LoggerDay } & Pick<Controls, "identity" | "formatHours">) {
+export function LoggerComposition({ sessions, identity, formatHours, monthly = false }: { sessions: DaySession[]; monthly?: boolean } & Pick<Controls, "identity" | "formatHours">) {
   const [percent, setPercent] = useState(false);
   const groups = new Map<string, { info: LoggerIdentity; hours: number; tasks: Map<string, { title: string; hours: number }> }>();
-  for (const { log, hours } of day.sessions) {
+  for (const { log, hours } of sessions) {
     if (hours <= 0) continue;
     const info = identity(log);
     const key = info.categoryId ?? "unassigned";
@@ -181,13 +181,14 @@ function DayBreakdown({ day, identity, formatHours }: { day: LoggerDay } & Pick<
   const categories = [...groups.entries()].sort(([,a], [,b]) => b.hours - a.hours || a.info.category.localeCompare(b.info.category));
   const ring = dayDoughnut(categories.map(([, { hours }]) => hours));
   let offset = 0;
-  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label="Daily working time">
-    <button type="button" aria-label={percent ? "Show worked duration" : "Show percentage of 12 hours"} aria-pressed={percent} onClick={() => setPercent(!percent)}
+  const toggleLabel = monthly ? (percent ? "Show category durations" : "Show category percentages") : (percent ? "Show worked duration" : "Show percentage of 12 hours");
+  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={monthly ? "Monthly working time" : "Daily working time"}>
+    <button type="button" aria-label={toggleLabel} aria-pressed={percent} onClick={() => setPercent(!percent)}
       className="relative grid aspect-square w-full place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500">
       <svg aria-hidden className="absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100">
         <circle cx="50" cy="50" r="43" stroke="#edf0f3" strokeWidth="12" fill="none" />
         {categories.map(([id, { info }], i) => {
-          const size = ring.fractions[i] * 100;
+          const size = (monthly ? categories[i][1].hours / ring.total : ring.fractions[i]) * 100;
           const gap = categories.length > 1 ? Math.min(1, size / 4) : 0;
           const start = offset + gap / 2;
           offset += size;
@@ -196,9 +197,9 @@ function DayBreakdown({ day, identity, formatHours }: { day: LoggerDay } & Pick<
         })}
       </svg>
       <span key={String(percent)} className="relative grid justify-items-center text-center motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
-        <span className="text-[17px] font-semibold leading-5 tabular-nums sm:text-xl">{percent ? `${ring.percent}%` : formatHours(ring.total)}</span>
-        <span className="text-[10px] leading-4 text-slate-600">{percent ? "of 12 hr" : "Worked"}</span>
-        {!percent ? <span className="text-[9px] leading-3 text-slate-500">12 hr reference</span> : null}
+        <span className="text-[17px] font-semibold leading-5 tabular-nums sm:text-xl">{percent && !monthly ? `${ring.percent}%` : formatHours(ring.total)}</span>
+        <span className="text-[10px] leading-4 text-slate-600">{percent && !monthly ? "of 12 hr" : "Worked"}</span>
+        {!percent && !monthly ? <span className="text-[9px] leading-3 text-slate-500">12 hr</span> : null}
       </span>
     </button>
     <div className="min-w-0 self-center">
@@ -207,7 +208,7 @@ function DayBreakdown({ day, identity, formatHours }: { day: LoggerDay } & Pick<
           <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-xs [&::-webkit-details-marker]:hidden">
             <span className="size-1.5 shrink-0 rounded-full" aria-hidden style={{ background: info.colour }} />
             <span className="min-w-0 flex-1 break-words font-medium">{info.category}</span>
-            <span className="shrink-0 tabular-nums text-slate-600">{formatHours(hours)}</span>
+            <span className="shrink-0 tabular-nums text-slate-600">{monthly && percent ? `${Math.round(hours / ring.total * 100)}%` : formatHours(hours)}</span>
             <ChevronDown size={12} aria-hidden className="shrink-0 text-slate-500 group-open:rotate-180" />
           </summary>
           <ul className="mb-1 space-y-1 border-l border-slate-200 pl-2">
@@ -238,7 +239,7 @@ export function LoggerDayView({ date, closedDay, history, openLogs, taskFilter, 
   return <>
     {openLogs.map((log) => <LiveSessionCard key={log.id} log={log} now={now} {...controls} />)}
     <DayTimeline key={`timeline-${date}`} day={day} now={now} identity={controls.identity} formatHours={controls.formatHours} />
-    <DayBreakdown key={`breakdown-${date}`} day={day} identity={controls.identity} formatHours={controls.formatHours} />
+    <LoggerComposition key={`breakdown-${date}`} sessions={day.sessions} identity={controls.identity} formatHours={controls.formatHours} />
     <LoggerAllLogs compact index={history} identity={controls.identity} formatHours={controls.formatHours} onEdit={onEdit}>
       {openLogs.length ? <div className="divide-y divide-slate-100">
         {openLogs.map((log) => <div key={log.id} className="flex items-center gap-2 py-1 text-xs">

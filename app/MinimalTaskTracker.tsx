@@ -4,6 +4,7 @@
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
 import { LoggerDayView } from "./logger/LoggerDayView";
+import { LoggerMonthView } from "./logger/LoggerMonthView";
 import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, LoggerYearView, loggerCard } from "./logger/LoggerVisuals";
 import { indexLoggerDays, loggerDateList } from "./timeLogStore/loggerTimeline";
 import { FocusWindowCard } from "./medicationStore/FocusWindowCard";
@@ -12102,6 +12103,10 @@ useEffect(() => {
                 busy={Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId || logSaving)}
                 canPause={timeLogPauseSupported} onPause={pauseOrResumeTimeLog}
                 onStop={endOpenTimeLogNow} onDelete={(log) => deleteTimeLog(log.id)} />
+            ) : loggerRangeMode === "month" ? (
+              <LoggerMonthView dates={loggerDays} today={clientToday} index={loggerDayIndex}
+                history={loggerHistoryIndex} totals={activityMap.calendar} identity={loggerIdentity} assignedColour={assignedLoggerColour}
+                onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
             ) : <>
               {loggerRangeMode === "week" ? (
                 <div className="px-1 text-sm font-semibold tabular-nums">{formatLoggedTime(loggerRangeSummary.totalHours)} worked this week</div>

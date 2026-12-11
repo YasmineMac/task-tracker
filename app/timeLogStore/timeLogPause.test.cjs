@@ -510,3 +510,22 @@ test("Day V3 doughnut uses 12 hours and does not wrap totals above its reference
   assert.equal(dayV3.dayDoughnut([7,5]).percent,100);
   assert.deepEqual(clone(dayV3.dayDoughnut([12,4])), { total:16, fractions:[0.75,0.25], unlogged:0, percent:133 });
 });
+
+const monthV3 = loadModule("loggerMonth.ts", { "./loggerDay": dayV3 });
+test("Month average includes zero-work elapsed dates and does not divide by future dates", () => {
+  const days = [
+    { date:"2024-02-01", hours:3 }, { date:"2024-02-02", hours:0 },
+    { date:"2024-02-03", hours:1.5 }, { date:"2024-02-04", hours:0 },
+  ];
+  assert.deepEqual(clone(monthV3.monthWorkingSummary(days,"2024-02-03")), { total:4.5, active:2, average:1.5 });
+  assert.equal(monthV3.monthWorkingSummary(days,"2024-03-01").average,1.125);
+  assert.equal(monthV3.monthWorkingSummary(days,"2024-01-31").average,0);
+});
+test("Month uses one extended axis and a fixed continuous 12-hour heat scale", () => {
+  assert.deepEqual(clone(monthV3.monthTimelineHours([timeline.loggerDay("2024-02-01")])), { first:8, last:22 });
+  const date="2024-02-02";
+  const logs=[{...openLog(),date,startTime:"06:30",endTime:"07:30",hours:1},{...openLog(),date,startTime:"22:10",endTime:"23:10",hours:1}];
+  const day=timeline.loggerDay(date,timeline.indexLoggerDays(logs).get(date));
+  assert.deepEqual(clone(monthV3.monthTimelineHours([day])), { first:6, last:24 });
+  assert.deepEqual([0,1.5,3,6,9,12,17].map(monthV3.monthHeatIntensity), [0,0.125,0.25,0.5,0.75,1,1]);
+});

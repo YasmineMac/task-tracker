@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { LoggerCapsule } from "./LoggerCapsule";
 import type { TimeLog } from "../taskStore/taskTypes";
 import { clockHours, loggerDateList, loggerDay, type DaySession } from "../timeLogStore/loggerTimeline";
 
@@ -26,9 +27,9 @@ export function sessionRange(log: TimeLog) {
   if (!log.startTime || !log.endTime) return "Time not recorded";
   return `${log.startTime}–${log.endDate && log.endDate !== log.date ? `${monthFormatter.format(new Date(`${log.endDate}T00:00:00`))} ${Number(log.endDate.slice(-2))} ` : ""}${log.endTime}`;
 }
-function segmentLabel(session: DaySession, identity: LoggerIdentity, formatHours: Common["formatHours"]) {
+export function segmentLabel(session: DaySession, identity: LoggerIdentity, formatHours: Common["formatHours"]) {
   const unknown = session.parts[0]?.kind === "envelope";
-  return `${identity.task}, ${sessionRange(session.log)}, ${formatHours(session.log.hours ?? 0)} worked${unknown ? ", elapsed session with unknown work intervals" : ""}`;
+  return `${identity.task}, ${sessionRange(session.log)}, ${formatHours(session.log.hours ?? 0)} worked${unknown ? ", historical pause positions unavailable" : ""}`;
 }
 
 export function LoggerPeriodSummary({ hours, activeDays, formatHours }: { hours: number; activeDays: number; formatHours: Common["formatHours"] }) {
@@ -112,12 +113,15 @@ export function LoggerHorizontalView({ dates, index, mode, today, identity, onEd
                   const left = `${(part.start - day.start) / HOUR_MS / maxHours * 100}%`;
                   const width = `${(part.end - part.start) / HOUR_MS / maxHours * 100}%`;
                   const top = 4 + axisHeight + session.lane * 14;
-                  if (part.kind === "pause") return <span key={part.start} data-pause-connector aria-hidden className="absolute h-px"
-                    style={{ left, width, top: top + 6, backgroundColor: info.colour }} />;
-                  return <button type="button" key={part.start} data-timeline-kind={part.kind} aria-label={segmentLabel(session, info, formatHours)}
+                  if (part.kind === "pause") return <div key={part.start} className="absolute h-3" style={{ left, width, top }}>
+                    <LoggerCapsule kind={part.kind} colour={info.colour} />
+                  </div>;
+                  return <button type="button" key={part.start} aria-label={segmentLabel(session, info, formatHours)}
                     title={segmentLabel(session, info, formatHours)} onClick={() => onEdit(session.log)}
-                    className={`absolute h-3 rounded-full focus-visible:z-10 focus-visible:outline focus-visible:outline-2 ${part.kind === "envelope" ? "border border-dashed" : ""}`}
-                    style={{ left, width, top, borderColor: info.colour, backgroundColor: part.kind === "envelope" ? `color-mix(in srgb, ${info.colour} 10%, white)` : info.colour }} />;
+                    className="absolute h-3 rounded-full focus-visible:z-10 focus-visible:outline focus-visible:outline-2"
+                    style={{ left, width, top }}>
+                    <LoggerCapsule kind={part.kind} colour={info.colour} />
+                  </button>;
                 });
               })}
             </div>
