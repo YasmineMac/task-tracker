@@ -7458,6 +7458,24 @@ useEffect(() => {
     );
   }, [customEndDate, customStartDate, loggerAnchorDate, loggerRangeMode]);
 
+  const loggerWeekCommitments = useMemo(() => {
+    if (mode !== "logger" || loggerRangeMode !== "week") return [];
+    return [
+      ...expandRecurringPlannerEvents(calendarEvents, loggerDateRange.start, loggerDateRange.end)
+        .filter((event) => event.recurrenceStatus !== "cancelled")
+        .map((event) => ({
+          ...event,
+          colour: PLANNER_EVENT_PALETTE[event.eventType].color,
+          daypartLabel: PLANNER_DAYPART_OPTIONS.find(({ id }) => id === getCalendarEventDaypart(event))?.label,
+        })),
+      ...googleCalendarEvents.map((event) => ({
+        ...googleEventAsPlannerCalendarEvent(event),
+        colour: event.calendarColor || PLANNER_EVENT_PALETTE[googleEventPlannerCategory(event)].color,
+        exclusiveEndDate: true,
+      })),
+    ];
+  }, [calendarEvents, googleCalendarEvents, loggerDateRange, loggerRangeMode, mode]);
+
   const loggerPeriodLabel = useMemo(() => {
     return formatLoggerPeriod(loggerRangeMode, loggerDateRange, loggerAnchorDate || todayISO());
   }, [loggerAnchorDate, loggerDateRange, loggerRangeMode]);
@@ -11996,7 +12014,7 @@ useEffect(() => {
                 onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "week" ? (
               <LoggerWeekView key={loggerDateRange.start} dates={loggerDays} today={loggerToday} index={loggerDayIndex}
-                identity={loggerIdentity} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
+                commitments={loggerWeekCommitments} identity={loggerIdentity} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "year" ? (
               <LoggerYearView key={loggerDateRange.start} year={Number(loggerDateRange.start.slice(0, 4))}
                 totals={activityMap} today={loggerToday || todayISO()} earliestDate={firstLoggerDate} index={loggerDayIndex}

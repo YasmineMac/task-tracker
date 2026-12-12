@@ -574,3 +574,19 @@ test("Logger loads older history beyond the first API page", async () => {
   assert.equal(loaded.logs.length,503);
   assert.equal(loaded.logs.at(-1).date,"2023-12-01");
 });
+
+test("weekly calendar commitments extend the axis, split overlapping events and remain separate from logged time", () => {
+  const week = loadModule("loggerWeek.ts", { "./loggerMonth": monthV3 });
+  const day = timeline.loggerDay("2026-11-21");
+  const early = { id: "early", startAt: "2026-11-21T06:30:00+01:00", endAt: "2026-11-21T09:00:00+01:00" };
+  const overlap = { id: "overlap", startAt: "2026-11-21T08:30:00+01:00", endAt: "2026-11-21T09:00:00+01:00" };
+  const midnight = { id: "midnight", startAt: "2026-11-21T23:30:00+01:00", endAt: "2026-11-22T00:30:00+01:00" };
+  const allDay = { id: "all-day", allDay: true, startDate: "2026-11-20", endDate: "2026-11-21", exclusiveEndDate: true };
+  const commitmentLayout = week.weekCommitments(day, [overlap, early, midnight, allDay]);
+  assert.equal(commitmentLayout.allDay.length, 0);
+  assert.deepEqual(clone(commitmentLayout.timed.map(({ lane }) => lane)), [0, 1, 0]);
+  assert.equal(commitmentLayout.timed[2].end, day.end);
+  assert.deepEqual(clone(week.weekCalendarHours([day], [commitmentLayout])), { first: 6, last: 24 });
+  assert.equal(day.hours, 0);
+  assert.deepEqual([0, 9, 12, 15, 21, 24].map(week.weekHourLabel), ["12am", "9am", "12pm", "3pm", "9pm", "12am"]);
+});
