@@ -1,21 +1,23 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Pause, Play, Square, X } from "lucide-react";
+import { ChevronDown, Pause, Play, Square } from "lucide-react";
 import { categoryHexForeground } from "../categoryAppearance";
 import type { TimeLog } from "../taskStore/taskTypes";
-import { dailyTimelineRange, dayDoughnut, dayPosition, projectOpenSession } from "../timeLogStore/loggerDay";
-import { localLogDate, loggerDay, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
+import { dayDoughnut, dayPosition, projectOpenSession } from "../timeLogStore/loggerDay";
+import { clockHours, localLogDate, loggerDay, type DaySession, type LoggerDay } from "../timeLogStore/loggerTimeline";
 import { LoggerCapsule } from "./LoggerCapsule";
-import { sessionRange, type LoggerIdentity } from "./LoggerVisuals";
+import type { LoggerIdentity } from "./LoggerVisuals";
 
 const dayCard = "min-w-0 rounded-[26px] bg-white px-3 py-2.5 sm:px-5 sm:py-3";
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-function describeLiveRange(start: number, now: number) {
-  const started = new Date(start);
-  const end = new Date(now);
-  return `${localLogDate(started) === localLogDate(end) ? "" : `${started.getDate()}/${started.getMonth()+1} `}${clock.format(started)}–${clock.format(end)}`;
+function formatSegmentDuration(milliseconds: number) {
+  const seconds = Math.floor(milliseconds / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const remainder = seconds % 60;
+  return [hours && `${hours}h`, minutes && `${minutes}m`, remainder && `${remainder}s`].filter(Boolean).join(" ") || "<1s";
 }
 
 export function useSessionClock(enabled: boolean, active: boolean) {
@@ -85,82 +87,123 @@ export function LiveSessionCard({ log, now, identity, formatHours, busy, canPaus
 }
 
 function DayTimeline({ day, now, identity, formatHours }: { day: LoggerDay; now: number | null } & Pick<Controls, "identity" | "formatHours">) {
-  const { start, end, ticks } = dailyTimelineRange(day);
+  const { start, end } = day;
+  const ticks = [...clockHours(day).filter(({ hour }) => Number(hour) % 2 === 0), { timestamp: end, hour: "24" }];
   const x = (time: number) => dayPosition(time, start, end);
   const today = now !== null && localLogDate(new Date(now)) === day.date;
-  const marker = today && now >= start && now <= end ? x(now) : null;
+  const marker = today ? x(now) : null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState({ position: 50, above: false });
-  const selected = day.sessions.find(({ log }) => log.id === selectedId);
   const card = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const positioned = useRef(false);
+  const initialScroll = useRef<number | null>(null);
+  const pointer = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const latest = day.sessions.reduce<number | null>((value, { parts }) => {
+    const end = parts.at(-1)?.end;
+    return end === undefined ? value : Math.max(value ?? end, end);
+  }, null);
+  const focusTime = today ? now : latest;
+
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || positioned.current || (focusTime === null && initialScroll.current !== null)) return;
+    const plot = element.querySelector<HTMLElement>("[data-day-timeline-plot]");
+    if (!plot) return;
+    const target = focusTime ?? Date.parse(`${day.date}T12:00:00`);
+    element.scrollLeft = plot.offsetLeft + (target - start) / (end - start) * plot.offsetWidth - element.clientWidth / 2;
+    initialScroll.current = element.scrollLeft;
+    positioned.current = focusTime !== null;
+  }, [day.date, end, focusTime, start]);
+
   useEffect(() => {
     if (!selectedId) return;
     const dismiss = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (!target?.closest("[data-day-session-trigger], [data-day-session-popover]")) setSelectedId(null);
+      if (!target?.closest("[data-day-session-trigger]")) setSelectedId(null);
     };
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedId(null); };
+    const timeout = window.setTimeout(() => setSelectedId(null), 5000);
     document.addEventListener("pointerdown", dismiss);
     window.addEventListener("keydown", close);
     return () => {
+      window.clearTimeout(timeout);
       document.removeEventListener("pointerdown", dismiss);
       window.removeEventListener("keydown", close);
     };
   }, [selectedId]);
+
   const laneHeight = 24;
   const plotHeight = Math.max(29, day.lanes * laneHeight + 4);
-  const live = selected && now !== null ? projectOpenSession(selected.log, now) : null;
-  const choose = (event: React.MouseEvent<HTMLButtonElement>, session: DaySession, position: number) => {
-    const bottom = card.current?.getBoundingClientRect().bottom ?? 0;
+  const segments = day.sessions.flatMap((session) => session.parts.filter((part) => part.end > part.start).map((part) =>
+    ({ session, part, id: `${session.log.id}:${part.start}:${part.kind}` })));
+  const selected = segments.find(({ id }) => id === selectedId);
+  const choose = (event: React.MouseEvent<HTMLButtonElement>, id: string) => {
+    if (event.detail && pointer.current?.moved) return;
+    const rect = card.current!.getBoundingClientRect();
+    const block = event.currentTarget.getBoundingClientRect();
     const navTop = document.querySelector<HTMLElement>('[aria-label="Mobile navigation"]')?.getBoundingClientRect().top || Infinity;
     const viewport = window.visualViewport?.height ?? window.innerHeight;
-    setAnchor({ position, above: Math.min(navTop, viewport) - bottom < 106 && event.currentTarget.getBoundingClientRect().top > 120 });
-    setSelectedId(selectedId === session.log.id ? null : session.log.id);
+    const centre = event.detail ? event.clientX : block.left + block.width / 2;
+    setAnchor({
+      position: (centre - rect.left) / rect.width * 100,
+      above: Math.min(navTop, viewport) - rect.bottom < 80 && block.top > 80,
+    });
+    setSelectedId(selectedId === id ? null : id);
   };
   return <section ref={card} className={`${dayCard} relative`} aria-label="Daily timeline">
     <div className="flex items-center justify-between gap-2">
       <h2 className="text-xs font-semibold">Timeline</h2>
       {today ? <time className="text-[11px] font-medium tabular-nums text-slate-600">{clock.format(now)}</time> : null}
     </div>
-    <div className="relative mt-2 px-1" data-timeline-start={start} data-timeline-end={end}>
+    <div ref={scroller} data-day-timeline-scroll className="mt-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      onScroll={(event) => {
+        if (event.currentTarget.scrollLeft !== initialScroll.current) positioned.current = true;
+        setSelectedId(null);
+      }}
+      onPointerDown={(event) => { pointer.current = { x: event.clientX, y: event.clientY, moved: false }; }}
+      onPointerMove={(event) => {
+        const gesture = pointer.current;
+        if (gesture && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) gesture.moved = true;
+      }}
+      onPointerCancel={() => { if (pointer.current) pointer.current.moved = true; }}>
+      <div className="relative px-1" style={{ width: `${(end - start) / (7 * 3_600_000) * 100}%` }}
+        data-timeline-start={start} data-timeline-end={end}>
       <div className="relative h-4 text-[10px] tabular-nums text-slate-500">
-        {ticks.filter(({ timestamp }, i) => i === 0 || timestamp === end || (x(timestamp) >= 5 && x(timestamp) <= 95)).map(({ timestamp, hour }) => (
+        {ticks.map(({ timestamp, hour }) => (
           <span key={timestamp} className={`absolute ${timestamp === start ? "" : timestamp === end ? "-translate-x-full" : "-translate-x-1/2"}`}
             style={{ left: `${x(timestamp)}%` }}>{hour}</span>
         ))}
       </div>
-      <div className="relative" style={{ height: plotHeight }}>
+      <div className="relative" data-day-timeline-plot style={{ height: plotHeight }}>
         {ticks.map(({ timestamp }) => <span key={timestamp} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-slate-200/60" style={{ left: `${x(timestamp)}%` }} />)}
         {Array.from({ length: day.lanes }, (_, lane) => <span key={lane} aria-hidden className="absolute inset-x-0 h-3 rounded-full bg-slate-100/80" style={{ top: lane * laneHeight + 8 }} />)}
-        {day.sessions.map((session) => {
+        {segments.map(({ session, part, id }) => {
+          const left = x(part.start);
+          const width = x(part.end) - left;
           const info = identity(session.log);
-          const projection = now === null ? null : projectOpenSession(session.log, now);
-          const range = projection ? describeLiveRange(projection.start, now!) : sessionRange(session.log);
-          const title = `${info.task}, ${range}, ${formatHours(projection?.hours ?? session.log.hours ?? 0)} worked${session.parts.some(({ kind }) => kind === "envelope") ? ", historical pause positions unavailable" : ""}`;
-          return session.parts.map((part) => {
-            const left = x(part.start);
-            const width = x(part.end) - left;
-            const y = session.lane * laneHeight;
-            return <div key={part.start} className="absolute h-3" style={{ left: `${left}%`, width: `${width}%`, top: y + 8 }}>
-              <LoggerCapsule kind={part.kind} colour={info.colour} />
-              {part.kind !== "pause" ? <button type="button" data-day-session-trigger aria-label={title} aria-expanded={selectedId === session.log.id} onClick={(event) => choose(event, session, left + width / 2)}
-                className="absolute -top-1.5 left-1/2 h-6 w-full min-w-5 -translate-x-1/2 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-950" /> : null}
-            </div>;
-          });
+          const label = part.kind === "pause" ? "Break" : "Worked";
+          return <div key={id} className="absolute h-3" style={{ left: `${left}%`, width: `${width}%`, top: session.lane * laneHeight + 8 }}>
+            <LoggerCapsule kind={part.kind} colour={info.colour} />
+            <button type="button" data-day-session-trigger={part.kind} aria-label={`${label}: ${info.task}`} aria-expanded={selectedId === id}
+              onClick={(event) => choose(event, id)}
+              className="absolute -top-1.5 left-0 h-6 w-full rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-950" />
+          </div>;
         })}
         {marker !== null ? <span data-now-marker aria-hidden className="pointer-events-none absolute inset-y-0 z-[1] w-px bg-[#14263f]" style={{ left: `${marker}%` }}>
           <span className="absolute -top-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-[#14263f]" />
         </span> : null}
       </div>
     </div>
-    {selected ? <div role="dialog" data-day-session-popover aria-label="Session details"
-      className={`absolute z-30 w-56 max-w-[calc(100%-1rem)] -translate-x-1/2 rounded-2xl bg-slate-900 p-3 pr-9 text-white shadow-md ${anchor.above ? "bottom-full mb-1" : "top-full mt-1"}`}
-      style={{ left: `clamp(7.5rem, ${anchor.position}%, calc(100% - 7.5rem))` }}>
-      <div title={identity(selected.log).task} className="line-clamp-3 break-words text-xs font-semibold">{identity(selected.log).task}</div>
-      <div className="mt-1 text-[11px] tabular-nums">{live && now !== null ? describeLiveRange(live.start, now) : sessionRange(selected.log)}</div>
-      <div className="text-[11px] tabular-nums">{formatHours(live?.hours ?? selected.log.hours ?? 0)} worked</div>
-      {selected.parts.some(({ kind }) => kind === "envelope") ? <p className="mt-1 text-[10px] text-slate-200">Historical pause positions unavailable</p> : null}
-      <button type="button" aria-label="Close session details" onClick={() => setSelectedId(null)} className="absolute right-0 top-0 grid size-8 place-items-center rounded-full"><X size={14} /></button>
+    </div>
+    {selected ? <div role="status" data-day-session-popover
+      className={`pointer-events-none absolute z-30 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 rounded-2xl bg-slate-900 px-3 py-2 text-xs text-white shadow-md ${anchor.above ? "bottom-full mb-1" : "top-full mt-1"}`}
+      style={{ left: `clamp(7rem, ${anchor.position}%, calc(100% - 7rem))` }}>
+      <span className="font-semibold">{selected.part.kind === "pause" ? "Break" : "Worked"}</span>{" "}
+      <span className="tabular-nums">{selected.part.kind === "envelope"
+        ? formatHours(selected.session.live?.hours ?? selected.session.log.hours ?? 0)
+        : formatSegmentDuration(selected.part.end - selected.part.start)}</span>
+      {selected.part.kind === "envelope" ? <p className="mt-1 text-[10px] text-slate-200">Historical pause positions unavailable</p> : null}
     </div> : null}
   </section>;
 }
