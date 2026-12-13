@@ -870,7 +870,16 @@ test("graph tabs change only the graph choice, not the selected range or offset"
 test("compact navigation preserves previous/current/next behaviour and shows a historical date label", () => {
   const helper = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["localDateISO", "signalRangeReferenceLabel"].includes(node.name?.text)).map((node) => node.getText(ast)).join("\n");
   const context = { React: require("react"), Date, Intl, ChevronLeft: "left", ChevronRight: "right", medsRangeOffset: 0, medsVisibleRange: { startMs: Date.parse("2026-11-21T10:00:00Z"), endMs: Date.parse("2026-11-22T10:00:00Z") } };
-  context.setMedsRangeOffset = (value) => { context.medsRangeOffset = typeof value === "function" ? value(context.medsRangeOffset) : value; };
+  context.manualMedsRange = null;
+  context.hasOlderMedsRange = false;
+  context.goToCurrentSignalRange = () => {
+    context.medsRangeOffset = 0;
+    context.hasOlderMedsRange = false;
+  };
+  context.stepSignalRange = (direction) => {
+    context.medsRangeOffset = Math.max(0, context.medsRangeOffset - direction);
+    context.hasOlderMedsRange = context.medsRangeOffset > 0;
+  };
   vm.createContext(context);
   vm.runInContext(ts.transpileModule(`${helper}\nfunction render() { return (${jsxByLabel("Chart time navigation")}); }`, { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText, context);
   let buttons = context.render().props.children;
@@ -884,10 +893,38 @@ test("compact navigation preserves previous/current/next behaviour and shows a h
   buttons[0].props.onClick(); context.render().props.children[1].props.onClick(); assert.equal(context.medsRangeOffset, 0);
 });
 
+test("panning each Signals range moves continuously, keeps its span and stops at the live edge", () => {
+  const functions = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["buildMedsRange", "panMedsRange", "medsRangeAxisTimes"].includes(node.name?.text))
+    .map((node) => node.getText(ast)).join("\n");
+  const hour = 3600000;
+  const config = { now: 12, "24h": 24, "2d": 48, week: 168 };
+  const context = vm.createContext({ MEDS_CURRENT_WINDOW_FUTURE_HOURS: 6, MEDS_RANGE_CONFIG: Object.fromEntries(
+    Object.entries(config).map(([key, durationHours]) => [key, { durationHours }])) });
+  vm.runInContext(ts.transpileModule(functions, {}).outputText, context);
+  const now = Date.parse("2026-12-13T00:10:00Z");
+  for (const [mode, hours] of Object.entries(config)) {
+    for (const offset of [0, 1]) {
+      const original = context.buildMedsRange(mode, offset, now);
+      const duration = (hours + (offset ? 0 : 6)) * hour;
+      const latestEnd = now + 6 * hour;
+      const past = context.panMedsRange(original, -0.5, latestEnd);
+      assert.equal(past.startMs, original.startMs - duration / 2);
+      const partial = context.panMedsRange(original, -0.125, latestEnd);
+      assert.equal(context.medsRangeAxisTimes(partial)[0], original.startMs);
+      assert.equal(context.medsRangeAxisTimes(partial)[0] - partial.startMs, duration / 8);
+      assert.equal(past.endMs - past.startMs, duration);
+      const future = context.panMedsRange(past, 10, latestEnd);
+      assert.equal(future.endMs, latestEnd);
+      assert.equal(future.endMs - future.startMs, duration);
+      assert.equal(context.panMedsRange(future, 1, latestEnd), future);
+    }
+  }
+});
+
 test("dot coordinates, radii and colours stay unchanged; Signals dots have no white strokes at any width", () => {
   const chart = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MedsChartCard");
   const React = require("react");
-  const context = { React, useRef: () => ({ current: null }), medsSmoothCurvePath: () => "curve", medicationChartY: () => 117, CAFFEINE_SLEEP_THRESHOLD_MG: 25, clamp: (n, lo, hi) => Math.max(lo, Math.min(hi, n)) };
+  const context = { React, useEffect: () => {}, useRef: () => ({ current: null }), medsSmoothCurvePath: () => "curve", medicationChartY: () => 117, CAFFEINE_SLEEP_THRESHOLD_MG: 25, clamp: (n, lo, hi) => Math.max(lo, Math.min(hi, n)) };
   vm.createContext(context);
   vm.runInContext(ts.transpileModule(chart.getText(ast), { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText, context);
   const props = { title: "Vyvanse", subtitle: "metadata", meta: "30mg", tone: "#ff6b1a", softTone: "#fff0e7", points: [], dots: [{ key: "intake", x: 45, y: 67 }], nowX: 100, axisLabels: [], maxPercent: 125 };

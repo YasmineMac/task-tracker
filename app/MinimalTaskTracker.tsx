@@ -3577,6 +3577,22 @@ function buildMedsRange(range: MedsLevelRange, offset: number, nowMs: number) {
   return { startMs: endMs - durationMs, endMs, durationMs };
 }
 
+type MedsChartRange = ReturnType<typeof buildMedsRange> & { tickOriginMs?: number };
+
+function panMedsRange(range: MedsChartRange, fraction: number, latestEndMs: number): MedsChartRange {
+  const endMs = Math.min(latestEndMs, range.endMs + fraction * range.durationMs);
+  if (endMs === range.endMs) return range;
+  return { ...range, endMs, startMs: endMs - range.durationMs, tickOriginMs: range.tickOriginMs ?? range.startMs };
+}
+
+function medsRangeAxisTimes(range: MedsChartRange) {
+  const step = range.durationMs / 4;
+  const origin = range.tickOriginMs ?? range.startMs;
+  const first = Math.ceil((range.startMs - origin) / step);
+  const last = Math.floor((range.endMs - origin) / step);
+  return Array.from({ length: last - first + 1 }, (_, index) => origin + (first + index) * step);
+}
+
 function buildMedsCurveSeries({
   entries,
   startMs,
@@ -3719,9 +3735,9 @@ function MedsChartCard({
   dots,
   nowX,
   axisLabels,
+  axisPositions,
   maxPercent,
-  onSwipePrevious,
-  onSwipeNext,
+  onPan,
   mobileDashboard = false,
   unit = "%",
   bedtimeXs = [],
@@ -3736,14 +3752,51 @@ function MedsChartCard({
   dots: MedsChartDot[];
   nowX: number | null;
   axisLabels: string[];
+  axisPositions?: number[];
   maxPercent: number;
-  onSwipePrevious?: () => void;
-  onSwipeNext?: () => void;
+  onPan?: (fraction: number) => void;
   mobileDashboard?: boolean;
   unit?: "%" | "mg";
   bedtimeXs?: number[];
 }) {
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const graph = useRef<SVGSVGElement>(null);
+  const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean } | null>(null);
+  const pending = useRef({ fraction: 0, frame: 0 });
+  const pan = useRef(onPan);
+  useEffect(() => { pan.current = onPan; }, [onPan]);
+
+  function queuePan(pixels: number, element: SVGSVGElement) {
+    const scale = element.getScreenCTM()?.a;
+    if (!scale || !pan.current) return;
+    const movement = pending.current;
+    movement.fraction += pixels / (278 * scale);
+    if (movement.frame) return;
+    movement.frame = requestAnimationFrame(() => {
+      const fraction = movement.fraction;
+      movement.fraction = 0;
+      movement.frame = 0;
+      if (fraction) pan.current?.(fraction);
+    });
+  }
+
+  useEffect(() => {
+    const element = graph.current;
+    if (!element) return;
+    const movement = pending.current;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaX || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+      queuePan(event.deltaX * multiplier, element);
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", wheel);
+      cancelAnimationFrame(movement.frame);
+      movement.frame = 0;
+      movement.fraction = 0;
+    };
+  }, []);
   const gradientId = `meds-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-fill`;
   const path = medsSmoothCurvePath(points);
   const area = points.length ? `${path} L ${points[points.length - 1].x} 132 L ${points[0].x} 132 Z` : "";
@@ -3774,28 +3827,32 @@ function MedsChartCard({
         className="mt-1.5 h-[170px] w-full overflow-visible sm:mt-3 sm:h-[220px]"
         role="img"
         aria-label={`${title} estimated levels`}
-        style={{ touchAction: "pan-y" }}
-        onTouchStart={(event) => {
-          const touch = event.touches[0];
-          touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+        ref={graph}
+        style={{ touchAction: "pan-y pinch-zoom" }}
+        onPointerDown={(pointer) => {
+          if (!pointer.isPrimary || pointer.pointerType === "mouse") return;
+          gesture.current = { id: pointer.pointerId, x: pointer.clientX, y: pointer.clientY, horizontal: false };
         }}
-        onTouchEnd={(event) => {
-          const start = touchStartRef.current;
-          touchStartRef.current = null;
-          if (!start || window.matchMedia("(min-width: 640px)").matches) return;
-
-          const touch = event.changedTouches[0];
-          if (!touch) return;
-          const deltaX = touch.clientX - start.x;
-          const deltaY = touch.clientY - start.y;
-          if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.25) return;
-
-          if (deltaX > 0) onSwipePrevious?.();
-          else onSwipeNext?.();
+        onPointerMove={(pointer) => {
+          const start = gesture.current;
+          if (!start || pointer.pointerId !== start.id) return;
+          const dx = pointer.clientX - start.x;
+          if (!start.horizontal) {
+            const dy = pointer.clientY - start.y;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+            if (Math.abs(dx) <= Math.abs(dy) * 1.25) {
+              gesture.current = null;
+              return;
+            }
+            start.horizontal = true;
+            pointer.currentTarget.setPointerCapture(pointer.pointerId);
+          }
+          queuePan(-dx, pointer.currentTarget);
+          start.x = pointer.clientX;
         }}
-        onTouchCancel={() => {
-          touchStartRef.current = null;
-        }}
+        onPointerUp={() => { gesture.current = null; }}
+        onPointerCancel={() => { gesture.current = null; }}
+        onLostPointerCapture={() => { gesture.current = null; }}
       >
         <defs>
           <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
@@ -3809,7 +3866,7 @@ function MedsChartCard({
           const y = medicationChartY(value, maxPercent);
           return <line className={mobileDashboard ? "max-sm:opacity-50" : undefined} key={value} x1="36" y1={y} x2="314" y2={y} stroke="#e2e8f0" strokeOpacity="0.65" />;
         })}
-        {[36, 106, 176, 246, 314].map((x) => (
+        {(axisPositions ?? [36, 106, 176, 246, 314]).map((x) => (
           <line className={mobileDashboard ? "max-sm:opacity-50" : undefined} key={`grid-x-${x}`} x1={x} y1="28" x2={x} y2="132" stroke="#e2e8f0" strokeOpacity="0.45" />
         ))}
         {ticks.map((value) => (
@@ -3818,7 +3875,7 @@ function MedsChartCard({
           </text>
         ))}
         {axisLabels.map((label, index) => (
-          <text key={`${label}-${index}`} x={36 + index * 69.5} y="154" textAnchor="middle" className="fill-slate-500 text-[11px]">
+          <text key={`${label}-${index}`} x={axisPositions?.[index] ?? 36 + index * 69.5} y="154" textAnchor="middle" className="fill-slate-500 text-[11px]">
             {label}
           </text>
         ))}
@@ -5138,6 +5195,7 @@ export default function MinimalTaskTracker() {
   const visibleHistoryFilter = medsHistoryFilter;
   const [medsLevelRange, setMedsLevelRange] = useState<MedsLevelRange>("24h");
   const [medsRangeOffset, setMedsRangeOffset] = useState(0);
+  const [pannedMedsRange, setPannedMedsRange] = useState<MedsChartRange | null>(null);
   const [mobileSignalGraph, setMobileSignalGraph] = useState<"vyvanse" | "caffeine">("vyvanse");
   const [signalAssumptions, setSignalAssumptions] = useState<SignalEstimateAssumptions>(EMPTY_SIGNAL_ASSUMPTIONS);
   const [signalMetricNowMs, setSignalMetricNowMs] = useState(0);
@@ -6035,10 +6093,43 @@ useEffect(() => {
       .slice()
       .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   }, [clientToday, sortedMedicationEntries]);
-  const medsVisibleRange = useMemo(
-    () => buildMedsRange(medsLevelRange, medsRangeOffset, clientNowMs || Date.now()),
-    [clientNowMs, medsLevelRange, medsRangeOffset]
+  const medsChartNow = (signalsDayView ? signalMetricNowMs : 0) || clientNowMs;
+  const presetMedsRange = useMemo(
+    () => buildMedsRange(medsLevelRange, medsRangeOffset, medsChartNow || Date.now()),
+    [medsChartNow, medsLevelRange, medsRangeOffset]
   );
+  const manualMedsRange = signalsDayView ? pannedMedsRange : null;
+  const medsVisibleRange = manualMedsRange ?? presetMedsRange;
+  const latestMedsEnd = (medsChartNow || Date.now()) + MEDS_CURRENT_WINDOW_FUTURE_HOURS * 3_600_000;
+  const hasOlderMedsRange = manualMedsRange ? manualMedsRange.endMs < latestMedsEnd : medsRangeOffset > 0;
+
+  function panSignalGraph(fraction: number) {
+    setPannedMedsRange((previous) => {
+      const base = previous ?? presetMedsRange;
+      const next = panMedsRange(base, fraction, latestMedsEnd);
+      return next === base ? previous : next;
+    });
+  }
+
+  function goToCurrentSignalRange() {
+    setMedsRangeOffset(0);
+    setPannedMedsRange(null);
+  }
+
+  function stepSignalRange(direction: -1 | 1) {
+    if (!signalsDayView) {
+      setMedsRangeOffset((offset) => Math.max(0, offset - direction));
+    } else if (!manualMedsRange) {
+      const offset = Math.max(0, medsRangeOffset - direction);
+      if (offset) setPannedMedsRange(buildMedsRange(medsLevelRange, offset, medsChartNow || Date.now()));
+      else goToCurrentSignalRange();
+    } else if (direction === 1 && manualMedsRange.endMs + manualMedsRange.durationMs >= (medsChartNow || Date.now())) {
+      goToCurrentSignalRange();
+    } else {
+      panSignalGraph(direction);
+    }
+  }
+
   const vyvanseEntries = useMemo(
     () => sortedMedicationEntries.filter(isVyvanseEntry),
     [sortedMedicationEntries]
@@ -6097,19 +6188,17 @@ useEffect(() => {
     [caffeineChartSeries.points, caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
   );
   const medsNowX =
-    clientNowMs >= medsVisibleRange.startMs && clientNowMs <= medsVisibleRange.endMs
-      ? medicationChartX(clientNowMs, medsVisibleRange.startMs, medsVisibleRange.endMs)
+    medsChartNow >= medsVisibleRange.startMs && medsChartNow <= medsVisibleRange.endMs
+      ? medicationChartX(medsChartNow, medsVisibleRange.startMs, medsVisibleRange.endMs)
       : null;
-  const medsAxisLabels = useMemo(
-    () =>
-      Array.from({ length: 5 }, (_, index) =>
-        formatMedsRangeTimeLabel(
-          medsVisibleRange.startMs + ((medsVisibleRange.endMs - medsVisibleRange.startMs) * index) / 4,
-          medsLevelRange
-        )
-      ),
-    [medsLevelRange, medsVisibleRange.endMs, medsVisibleRange.startMs]
-  );
+  const medsAxis = useMemo(() => {
+    const times = medsRangeAxisTimes(medsVisibleRange);
+    return {
+      labels: times.map((time) => formatMedsRangeTimeLabel(time, medsLevelRange)),
+      positions: manualMedsRange?.tickOriginMs === undefined ? undefined
+        : times.map((time) => medicationChartX(time, medsVisibleRange.startMs, medsVisibleRange.endMs)),
+    };
+  }, [manualMedsRange?.tickOriginMs, medsLevelRange, medsVisibleRange]);
   const latestVyvanseInRange = useMemo(
     () =>
       vyvanseEntries.find((entry) => {
@@ -10291,7 +10380,7 @@ useEffect(() => {
                           type="button"
                           onClick={() => {
                             setMedsLevelRange(range);
-                            setMedsRangeOffset(0);
+                            goToCurrentSignalRange();
                           }}
                           className={`rounded-full px-1.5 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
                         >
@@ -10302,9 +10391,9 @@ useEffect(() => {
                   </div>
                   <div className="mb-3 flex justify-end">
                     <div className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-slate-200/70 bg-white/70 p-0.5" role="group" aria-label="Chart time navigation">
-                      <button type="button" onClick={() => setMedsRangeOffset((value) => value + 1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
-                      <button type="button" onClick={() => setMedsRangeOffset(0)} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, medsRangeOffset)}</button>
-                      <button type="button" onClick={() => setMedsRangeOffset((value) => Math.max(0, value - 1))} disabled={medsRangeOffset === 0} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
+                      <button type="button" onClick={() => stepSignalRange(-1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
+                      <button type="button" onClick={goToCurrentSignalRange} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, manualMedsRange ? Number(hasOlderMedsRange) : medsRangeOffset)}</button>
+                      <button type="button" onClick={() => stepSignalRange(1)} disabled={!hasOlderMedsRange} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
                     </div>
                   </div>
                   <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
@@ -10330,14 +10419,10 @@ useEffect(() => {
                           points={vyvanseChartSeries.points}
                           dots={vyvanseChartDots}
                           nowX={medsNowX}
-                          axisLabels={medsAxisLabels}
+                          axisLabels={medsAxis.labels}
+                          axisPositions={medsAxis.positions}
                           maxPercent={vyvanseChartSeries.maxPercent}
-                          onSwipePrevious={() => setMedsRangeOffset((value) => value + 1)}
-                          onSwipeNext={
-                            medsRangeOffset > 0
-                              ? () => setMedsRangeOffset((value) => Math.max(0, value - 1))
-                              : undefined
-                          }
+                          onPan={panSignalGraph}
                         />
                         </div>
 
@@ -10354,14 +10439,10 @@ useEffect(() => {
                           points={caffeineChartSeries.points}
                           dots={caffeineChartDots}
                           nowX={medsNowX}
-                          axisLabels={medsAxisLabels}
+                          axisLabels={medsAxis.labels}
+                          axisPositions={medsAxis.positions}
                           maxPercent={caffeineChartSeries.maxPercent}
-                          onSwipePrevious={() => setMedsRangeOffset((value) => value + 1)}
-                          onSwipeNext={
-                            medsRangeOffset > 0
-                              ? () => setMedsRangeOffset((value) => Math.max(0, value - 1))
-                              : undefined
-                          }
+                          onPan={panSignalGraph}
                         />
                         </div>
                       </>
