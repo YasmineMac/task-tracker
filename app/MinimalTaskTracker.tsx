@@ -175,6 +175,7 @@ import {
   type PlannerYearMonth,
   withCalendarTimingMetadata,
 } from "./planner/plannerDomain";
+import { PlannerDayAgenda, PlannerWeekAgenda } from "./planner/PlannerAgenda";
 import {
   deleteMedicationEntry,
   loadMedicationEntries,
@@ -256,7 +257,7 @@ const ATTENTION_CATEGORY_SCOPE_KEY = isDemoMode
 const SYNC_CODE = isDemoMode ? "DEMO-TASKS" : "YAS-TEST-001";
 
 type ViewMode = "board" | "planner" | "list" | "logger" | "meds";
-type PlannerView = "week" | "month" | "three_month" | "year";
+type PlannerView = "day" | "week" | "month" | "three_month" | "year";
 type MedsView = "today" | "history" | "tracker";
 type MedicationModalMode = "dose" | "feeling" | "alcohol";
 type PlannerEventModalMode = "create" | "edit";
@@ -494,9 +495,6 @@ const TIME_LEFT_MAX = 365;
 const PLANNER_START_HOUR = 6;
 const PLANNER_END_HOUR = 24;
 const PLANNER_HOUR_HEIGHT = 56;
-const PLANNER_MOBILE_START_HOUR = 7;
-const PLANNER_MOBILE_END_HOUR = 23;
-const PLANNER_MOBILE_HOUR_HEIGHT = 56;
 const PLANNER_SNAP_MINUTES = 15;
 const PLANNER_EVENT_TYPES: { id: CalendarEventType; label: string }[] = [
   { id: "work", label: "Work" },
@@ -512,6 +510,10 @@ const PLANNER_EVENT_TYPES: { id: CalendarEventType; label: string }[] = [
 ];
 const PLANNER_LEGACY_EVENT_TYPES: { id: CalendarEventType; label: string }[] = [
   { id: "milestone", label: "Milestone" },
+];
+const plannerViews: { id: PlannerView; label: string }[] = [
+  { id: "day", label: "Day" }, { id: "week", label: "Week" }, { id: "month", label: "Month" },
+  { id: "three_month", label: "3 Months" }, { id: "year", label: "Year" },
 ];
 const PLANNER_EVENT_PALETTE: Record<CalendarEventType, { label: string; color: string }> = {
   work: { label: "Denim", color: "#5FA9FF" },
@@ -4317,8 +4319,8 @@ function plannerEventTone(eventType: CalendarEventType, temporalState: PlannerTe
   return `border-[#8293B9]/30 bg-[#8293B9]/12 text-[#465777] ${temporal}${today}`;
 }
 
-function PlannerEventTypeIcon({ eventType }: { eventType: CalendarEventType }) {
-  const iconClassName = "h-2.5 w-2.5 text-white";
+function PlannerEventTypeIcon({ eventType, standalone = false }: { eventType: CalendarEventType; standalone?: boolean }) {
+  const iconClassName = standalone ? "size-4 shrink-0" : "h-2.5 w-2.5 text-white";
   const iconProps = { className: iconClassName, strokeWidth: 2.4, "aria-hidden": "true" as const };
   let icon: React.ReactNode;
 
@@ -4334,6 +4336,7 @@ function PlannerEventTypeIcon({ eventType }: { eventType: CalendarEventType }) {
   else if (eventType === "admin") icon = <FileText {...iconProps} />;
   else icon = <UserRound {...iconProps} />;
 
+  if (standalone) return icon;
   return (
     <span
       className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-white"
@@ -5124,8 +5127,8 @@ export default function MinimalTaskTracker() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarPreferenceLoaded, setSidebarPreferenceLoaded] = useState(false);
   const [plannerView, setPlannerView] = useState<PlannerView>("week");
+  const [plannerSettingsOpen, setPlannerSettingsOpen] = useState(false);
   const [plannerAnchorDate, setPlannerAnchorDate] = useState<string>("");
-  const [plannerMobileSelectedDate, setPlannerMobileSelectedDate] = useState<string>("");
   const [plannerMobileMonthSelectedDate, setPlannerMobileMonthSelectedDate] = useState<string | null>(null);
   const [plannerEventModalOpen, setPlannerEventModalOpen] = useState(false);
   const [plannerEventModalMode, setPlannerEventModalMode] = useState<PlannerEventModalMode>("create");
@@ -7174,6 +7177,7 @@ useEffect(() => {
   const plannerWeekStart = plannerWeekDays[0] ?? plannerAnchor;
   const plannerWeekEnd = plannerWeekDays[6] ?? plannerAnchor;
   const plannerVisibleRange = useMemo(() => {
+    if (plannerView === "day") return { start: plannerAnchor, end: plannerAnchor };
     if (plannerView === "week") return { start: plannerWeekStart, end: plannerWeekEnd };
     if (plannerView === "month") {
       return {
@@ -7294,37 +7298,6 @@ useEffect(() => {
       return groups;
     }, {});
   }, [plannerWeekDays, plannerWeekGoogleEvents]);
-  const plannerMobileWeekDate = plannerWeekDays.includes(plannerMobileSelectedDate)
-    ? plannerMobileSelectedDate
-    : plannerWeekDays.includes(clientToday)
-      ? clientToday
-      : plannerWeekDays[0] ?? plannerAnchor;
-  const plannerMobileWeekItems = useMemo(() => {
-    return plannerItemsForDate(
-      plannerMobileWeekDate,
-      plannerCalendarEventsForRender,
-      plannerTaskDeadlinesByDate,
-      plannerGoogleEventsForRender
-    );
-  }, [plannerCalendarEventsForRender, plannerGoogleEventsForRender, plannerMobileWeekDate, plannerTaskDeadlinesByDate]);
-  const plannerMobileAllDayItems = useMemo(() => {
-    return plannerMobileWeekItems.filter((item) => {
-      if (item.sourceType === "task_deadline") return true;
-      if (item.sourceType === "google_event") return item.event.allDay || !item.event.startAt;
-      return (
-        plannerEventRendersAsAllDaySpan(item.event) ||
-        (!item.event.startAt && getCalendarEventTimeMode(item.event) !== "daypart")
-      );
-    });
-  }, [plannerMobileWeekItems]);
-  const plannerMobileTimedLayouts = plannerTimedLayoutsByDate[plannerMobileWeekDate] ?? [];
-  const plannerMobileGoogleTimedLayouts = plannerGoogleTimedLayoutsByDate[plannerMobileWeekDate] ?? [];
-  const plannerMobileTimedLayoutItems = useMemo(() => {
-    return [
-      ...plannerMobileTimedLayouts.map((layout) => ({ ...layout, sourceType: "calendar_event" as const })),
-      ...plannerMobileGoogleTimedLayouts.map((layout) => ({ ...layout, sourceType: "google_event" as const })),
-    ].sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes);
-  }, [plannerMobileGoogleTimedLayouts, plannerMobileTimedLayouts]);
   const plannerMonthGrid = useMemo(() => {
     const month = plannerThreeMonths[0];
     return buildPlannerMonthGridData(
@@ -8089,9 +8062,9 @@ useEffect(() => {
     setPlannerAnchorDate(today);
   }
 
-  function openPlannerEventTypeChooser() {
+  function openPlannerEventTypeChooser(date = plannerAnchor) {
     setPlannerEventModalMode("create");
-    setPlannerEventDraft(defaultPlannerEventDraft("admin", clientToday || plannerWeekDays[0] || todayISO()));
+    setPlannerEventDraft(defaultPlannerEventDraft("admin", date));
     setPlannerEventMoreDetailsOpen(false);
     setPlannerEventTypeChooserOpen(false);
     setPlannerEventError(null);
@@ -9526,11 +9499,6 @@ useEffect(() => {
 
   const pageTitle = modeLabel(mode);
   const pageSubtitle = modeSubtitle(mode);
-  const plannerMobileHours = Array.from(
-    { length: PLANNER_MOBILE_END_HOUR - PLANNER_MOBILE_START_HOUR + 1 },
-    (_, index) => `${String(PLANNER_MOBILE_START_HOUR + index).padStart(2, "0")}:00`
-  );
-
   function plannerDateItemKey(item: PlannerDateItem, prefix: string) {
     const id =
       item.sourceType === "calendar_event"
@@ -9570,17 +9538,13 @@ useEffect(() => {
   }
 
   function movePlannerCurrentView(direction: -1 | 1) {
-    if (plannerView === "week") movePlannerWeek(direction);
+    if (plannerView === "day") setPlannerAnchorDate(addDaysISO(plannerAnchor, direction));
+    else if (plannerView === "week") movePlannerWeek(direction);
     else if (plannerView === "month") {
       setPlannerMobileMonthSelectedDate(null);
       movePlannerMonth(direction);
     } else if (plannerView === "three_month") movePlannerThreeMonth(direction);
     else movePlannerYear(direction);
-  }
-
-  function selectPlannerMobileWeekDate(day: string) {
-    setPlannerMobileSelectedDate(day);
-    if (!plannerWeekDays.includes(day)) setPlannerAnchorDate(day);
   }
 
   function formatPlannerSheetDate(date: string) {
@@ -9592,174 +9556,18 @@ useEffect(() => {
     }).format(new Date(`${date}T00:00:00`));
   }
 
-  function plannerMobileLayoutPosition(layout: { startMinutes: number; endMinutes: number; columnIndex: number; columnCount: number }) {
-    const rangeStart = PLANNER_MOBILE_START_HOUR * 60;
-    const rangeEnd = PLANNER_MOBILE_END_HOUR * 60;
-    const startMinutes = Math.max(layout.startMinutes, rangeStart);
-    const endMinutes = Math.min(layout.endMinutes, rangeEnd);
-    if (endMinutes <= startMinutes) return null;
-    const gutter = 6;
-    return {
-      top: ((startMinutes - rangeStart) / 60) * PLANNER_MOBILE_HOUR_HEIGHT,
-      height: Math.max(28, ((endMinutes - startMinutes) / 60) * PLANNER_MOBILE_HOUR_HEIGHT),
-      left: `calc(${(layout.columnIndex * 100) / layout.columnCount}% + ${gutter / 2}px)`,
-      width: `calc(${100 / layout.columnCount}% - ${gutter}px)`,
-    };
+  function plannerAgendaItems(date: string) {
+    return plannerItemsForDate(date, plannerCalendarEventsForRender, plannerTaskDeadlinesByDate, plannerGoogleEventsForRender);
   }
 
-  function renderPlannerMobileWeek() {
-    const selectedDate = new Date(`${plannerMobileWeekDate}T00:00:00`);
-    const currentDate = clientNowMs ? localDateISO(new Date(clientNowMs)) : "";
-    const currentDateTime = clientNowMs ? new Date(clientNowMs) : null;
-    const currentMinutes = currentDateTime ? currentDateTime.getHours() * 60 + currentDateTime.getMinutes() : null;
-    const showCurrentTime =
-      plannerMobileWeekDate === currentDate &&
-      currentMinutes !== null &&
-      currentMinutes >= PLANNER_MOBILE_START_HOUR * 60 &&
-      currentMinutes <= PLANNER_MOBILE_END_HOUR * 60;
-    const currentTimeTop =
-      currentMinutes === null
-        ? null
-        : ((currentMinutes - PLANNER_MOBILE_START_HOUR * 60) / 60) * PLANNER_MOBILE_HOUR_HEIGHT;
-
-    return (
-      <div className="md:hidden">
-        <div className="grid grid-cols-7 gap-1">
-          {plannerWeekDays.map((day) => {
-            const date = new Date(`${day}T00:00:00`);
-            const isToday = day === clientToday;
-            const isSelected = day === plannerMobileWeekDate;
-            const dayTemporalState = plannerTemporalStateForDate(day, clientToday);
-
-            return (
-              <button
-                key={`mobile-week-${day}`}
-                type="button"
-                onClick={() => selectPlannerMobileWeekDate(day)}
-                className="rounded-2xl px-1 py-1.5 text-center transition-colors"
-              >
-                <div className={`text-[9px] font-semibold uppercase tracking-[0.08em] ${isSelected ? "text-slate-900" : "text-slate-400"}`}>
-                  {new Intl.DateTimeFormat("en", { weekday: "short" }).format(date)}
-                </div>
-                <div
-                  className={`mx-auto mt-1 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
-                    isSelected
-                      ? "bg-slate-900 text-white"
-                      : isToday
-                        ? "bg-slate-100 text-slate-900"
-                        : dayTemporalState === "past"
-                          ? "text-slate-400"
-                          : "text-slate-600"
-                  }`}
-                >
-                  {date.getDate()}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-3 grid grid-cols-[48px_1fr] gap-2 border-y border-slate-100 py-2">
-          <div className="pt-1 text-[11px] font-medium text-slate-400">All day</div>
-          <div className="min-w-0 space-y-1">
-            {plannerMobileAllDayItems.length ? (
-              plannerMobileAllDayItems.map((item) => (
-                <button
-                  key={plannerDateItemKey(item, `mobile-all-day-${plannerMobileWeekDate}`)}
-                  type="button"
-                  onClick={() => openPlannerDateItem(item)}
-                  className={`flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 text-left text-[11px] font-medium ${plannerDateItemTone(
-                    item,
-                    plannerMobileWeekDate
-                  )}`}
-                >
-                  {item.sourceType === "task_deadline" ? (
-                    <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <PlannerEventTypeIcon eventType={plannerYearItemEventType(item)} />
-                  )}
-                  <span className="truncate">{plannerItemTitle(item)}</span>
-                  <ChevronRight className="ml-auto h-3 w-3 shrink-0 opacity-50" aria-hidden="true" />
-                </button>
-              ))
-            ) : (
-              <div className="h-7 rounded-lg border border-dashed border-slate-100 text-[11px] leading-7 text-slate-300">No all-day events</div>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-3 overflow-hidden rounded-[18px] border border-slate-100 bg-white">
-          <div
-            className="relative grid grid-cols-[48px_1fr]"
-            style={{ height: (PLANNER_MOBILE_END_HOUR - PLANNER_MOBILE_START_HOUR) * PLANNER_MOBILE_HOUR_HEIGHT }}
-          >
-            <div className="relative border-r border-slate-100 bg-white">
-              {plannerMobileHours.slice(0, -1).map((hour, index) => (
-                <div
-                  key={`mobile-hour-${hour}`}
-                  className="absolute right-2 -translate-y-2 text-[10px] tabular-nums text-slate-300"
-                  style={{ top: index * PLANNER_MOBILE_HOUR_HEIGHT }}
-                >
-                  {hour}
-                </div>
-              ))}
-            </div>
-            <div className="relative bg-white">
-              {plannerMobileHours.slice(0, -1).map((hour, index) => (
-                <div
-                  key={`mobile-grid-${hour}`}
-                  className="absolute left-0 right-0 border-t border-slate-100/80"
-                  style={{ top: index * PLANNER_MOBILE_HOUR_HEIGHT }}
-                />
-              ))}
-              {showCurrentTime && currentTimeTop !== null ? (
-                <div className="absolute left-0 right-2 z-30 flex items-center" style={{ top: currentTimeTop }}>
-                  <span className="-ml-[46px] w-10 pr-1 text-right text-[10px] tabular-nums text-rose-500">
-                    {localTimeInput(new Date(clientNowMs))}
-                  </span>
-                  <span className="h-2 w-2 rounded-full bg-rose-400" />
-                  <span className="h-px flex-1 bg-rose-300" />
-                </div>
-              ) : null}
-              {plannerMobileTimedLayoutItems.map((layout) => {
-                const position = plannerMobileLayoutPosition(layout);
-                if (!position) return null;
-                const timeRange = `${formatPlannerEventTime(layout.event.startAt)}${
-                  layout.event.endAt ? `-${formatPlannerEventTime(layout.event.endAt)}` : ""
-                }`;
-                const temporalState = plannerEventTemporalState(layout.event, clientToday);
-                const googleEvent = layout.sourceType === "google_event" ? layout.googleEvent : null;
-                return (
-                  <button
-                    key={`mobile-day-${layout.sourceType}-${layout.event.id}`}
-                    type="button"
-                    onClick={() => (googleEvent ? setGoogleEventDetail(googleEvent) : openPlannerEventEdit(layout.event))}
-                    className={`absolute z-20 overflow-hidden rounded-xl border px-2 py-1.5 text-left text-[11px] ${plannerEventTone(
-                      layout.event.eventType,
-                      temporalState
-                    )}`}
-                    style={{
-                      top: position.top,
-                      height: position.height,
-                      left: position.left,
-                      width: position.width,
-                    }}
-                  >
-                    <div className="flex min-w-0 items-center gap-1 font-semibold leading-tight">
-                      <PlannerEventTypeIcon eventType={layout.event.eventType} />
-                      <span className="truncate">{layout.event.title}</span>
-                    </div>
-                    {position.height >= 38 ? (
-                      <div className="mt-0.5 truncate text-[10px] opacity-70">{timeRange}</div>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+  function plannerAgendaAppearance(item: PlannerDateItem) {
+    const type = plannerYearItemEventType(item) ?? "personal";
+    return {
+      key: plannerDateItemKey(item, "agenda"),
+      colour: PLANNER_EVENT_PALETTE[type].color,
+      label: plannerEventTypeLabel(type),
+      icon: <PlannerEventTypeIcon eventType={type} standalone />,
+    };
   }
 
   function renderPlannerMobileMonth() {
@@ -10211,16 +10019,16 @@ useEffect(() => {
         </div>
       </nav>
 
-      <main className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#f4f5f9]" : mode === "logger" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+      <main className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#f4f5f9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <div className={`mx-auto max-w-[1440px] px-4 pb-5 ${mode === "meds" && medsView === "today" ? "pt-[calc(env(safe-area-inset-top)+0.5rem)]" : "pt-[calc(env(safe-area-inset-top)+1rem)]"} sm:px-6 sm:py-5 lg:px-8`}>
-          {mode === "meds" || mode === "logger" ? null : (
+          {mode === "meds" || mode === "logger" || mode === "planner" ? null : (
           <div className={mode === "board" ? "" : "border-b border-slate-200/70 pb-4"}>
             <div className={mode === "board" ? "flex flex-wrap items-center justify-between gap-3" : "space-y-1"}>
               <div className={`text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400 ${mode === "board" ? "hidden" : ""}`}>
                 {isDemoMode ? "Task Tracker Playground" : "Yasmine's Tracker"}
               </div>
               <h1 className={`font-semibold tracking-tight text-slate-950 ${mode === "board" ? "text-2xl" : "text-xl"}`}>{pageTitle}</h1>
-              <p className={`max-w-xl text-sm text-slate-500 ${mode === "board" ? "hidden" : mode === "planner" ? "hidden md:block" : ""}`}>{pageSubtitle}</p>
+              <p className={`max-w-xl text-sm text-slate-500 ${mode === "board" ? "hidden" : ""}`}>{pageSubtitle}</p>
 {mode === "board" ? <div className="flex items-center gap-2"><button type="button" onClick={()=>setDashboardSettingsOpen(true)} title="Settings" aria-label="Settings" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><Settings className="h-4 w-4" /></button><button type="button" onClick={()=>setNewOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white"><Plus className="h-3.5 w-3.5" />New task</button></div> : null}
             </div>
         </div>
@@ -11104,148 +10912,48 @@ useEffect(() => {
             ) : null}
           </>
         ) : mode === "planner" ? (
-          <div className="mt-2 md:mt-4">
-            <div className="md:hidden">
-              <div className="flex items-center justify-between">
-                <div className="text-lg font-semibold tracking-tight text-slate-950">Planner</div>
-                <button
-                  type="button"
-                  onClick={openPlannerEventTypeChooser}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-lg leading-none text-white"
-                  aria-label="Add calendar event"
-                >
-                  +
-                </button>
-              </div>
-              <div className="mt-3 grid grid-cols-4 rounded-full border border-slate-200 bg-white p-1">
-                {([
-                  { id: "week", label: "Week" },
-                  { id: "month", label: "Month" },
-                  { id: "three_month", label: "3 Months" },
-                  { id: "year", label: "Year" },
-                ] as Array<{ id: PlannerView; label: string }>).map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setPlannerView(option.id)}
-                    className={`rounded-full px-2 py-1.5 text-[12px] font-medium ${
-                      plannerView === option.id
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-500 hover:bg-slate-50"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-2 flex items-center gap-3 px-1">
-                <div className="inline-flex rounded-full border border-slate-200 bg-white p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => movePlannerCurrentView(-1)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-sm text-slate-600 hover:bg-slate-50"
-                    aria-label="Previous period"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => movePlannerCurrentView(1)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-sm text-slate-600 hover:bg-slate-50"
-                    aria-label="Next period"
-                  >
-                    ›
-                  </button>
-                </div>
-                <div className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-700">{plannerMobilePeriodLabel()}</div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlannerMobileMonthSelectedDate(null);
-                    returnPlannerToToday();
-                  }}
-                  className="rounded-full px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Today
-                </button>
-              </div>
-            </div>
-
-            <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
-              <div className="inline-flex rounded-full border border-slate-200 bg-white p-1">
-                  {([
-                    { id: "week", label: "Week" },
-                    { id: "month", label: "Month" },
-                    { id: "three_month", label: "3 Months" },
-                    { id: "year", label: "Year" },
-                  ] as Array<{ id: PlannerView; label: string }>).map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => setPlannerView(option.id)}
-                      className={`rounded-full px-3 py-1.5 text-sm ${
-                        plannerView === option.id
-                          ? "bg-slate-900 text-white"
-                          : "text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-
+          <div className={`mx-auto min-w-0 ${plannerView === "day" ? "max-w-xl" : ""}`}>
+            <header className="grid gap-2">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openSmartImport}
-                  className="flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50"
-                >
-                  <WandSparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  Quick Add
-                </button>
-
-                {googleCalendarConnections.length ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setGoogleCalendarManagerOpen(true)}
-                      className="flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50"
-                    >
-                      <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                      Manage calendars
-                    </button>
-                    <button
-                      type="button"
-                      onClick={syncGoogleCalendarsNow}
-                      disabled={googleCalendarSyncing || !googleCalendars.some((calendar) => calendar.selected)}
-                      className="flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {googleCalendarSyncing ? "Syncing" : "Sync now"}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.location.assign("/api/google/auth/start");
-                    }}
-                    className="flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50"
-                  >
-                    <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                    Connect Google Calendar
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={openPlannerEventTypeChooser}
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-lg leading-none text-slate-700 hover:bg-slate-50"
-                  aria-label="Add calendar event"
-                >
-                  +
-                </button>
+                <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Planner</h1>
+                <div className="relative">
+                  <button type="button" aria-label="Planner settings" aria-expanded={plannerSettingsOpen}
+                    onClick={() => setPlannerSettingsOpen((open) => !open)}
+                    className="grid size-11 shrink-0 place-items-center rounded-full bg-white/85 text-slate-700"><Settings size={17} aria-hidden /></button>
+                  {plannerSettingsOpen ? <div className="absolute right-0 top-full z-30 mt-2 grid w-56 gap-0.5 rounded-2xl bg-white/95 p-1.5 text-sm text-slate-700 shadow-md backdrop-blur-md">
+                    <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setPlannerSettingsOpen(false); openSmartImport(); }}>Quick Add</button>
+                    {googleCalendarConnections.length ? <>
+                      <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setPlannerSettingsOpen(false); setGoogleCalendarManagerOpen(true); }}>Manage calendars</button>
+                      <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-50"
+                        disabled={googleCalendarSyncing || !googleCalendars.some((calendar) => calendar.selected)}
+                        onClick={() => { setPlannerSettingsOpen(false); void syncGoogleCalendarsNow(); }}>Sync now</button>
+                    </> : <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => window.location.assign("/api/google/auth/start")}>Connect Google Calendar</button>}
+                    <details className="px-3 py-2">
+                      <summary className="cursor-pointer">Utilities</summary>
+                      <div className="mt-1 max-h-[50dvh] overflow-y-auto">{renderSettingsUtilities()}</div>
+                    </details>
+                  </div> : null}
+                </div>
+                <button type="button" aria-label="Add calendar event" onClick={() => openPlannerEventTypeChooser()}
+                  className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-900 text-white"><Plus size={19} aria-hidden /></button>
               </div>
-            </div>
+              <div role="group" aria-label="Planner range" className="relative grid grid-cols-5 rounded-full bg-[#e8e8ed] p-1">
+                <span aria-hidden className="absolute inset-y-1 left-1 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none"
+                  style={{ width: "calc((100% - 0.5rem) / 5)", transform: `translateX(${plannerViews.findIndex(({ id }) => id === plannerView) * 100}%)` }} />
+                {plannerViews.map(({ id, label }) => <button key={id} type="button" aria-pressed={plannerView === id} onClick={() => setPlannerView(id)}
+                  className={`relative min-h-10 rounded-full px-0.5 text-xs ${plannerView === id ? "font-semibold text-slate-950" : "text-slate-600"}`}>{label}</button>)}
+              </div>
+              <div className={`grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${plannerView === "day" || plannerView === "week" ? "" : "md:hidden"}`}>
+                <button type="button" aria-label="Previous period" onClick={() => movePlannerCurrentView(-1)}
+                  className="grid size-11 place-items-center rounded-full bg-white/85"><ChevronLeft size={17} aria-hidden /></button>
+                <button type="button" aria-label="Today" onClick={() => { setPlannerMobileMonthSelectedDate(null); returnPlannerToToday(); }}
+                  className="grid min-h-11 place-content-center rounded-full px-1 text-center">
+                  {plannerView === "day" ? <span className="text-xs font-semibold">Today</span> : <><span className="text-sm font-semibold">{plannerMobilePeriodLabel()}</span><span className="text-[11px] text-slate-500">Today</span></>}
+                </button>
+                <button type="button" aria-label="Next period" onClick={() => movePlannerCurrentView(1)}
+                  className="grid size-11 place-items-center rounded-full bg-white/85"><ChevronRight size={17} aria-hidden /></button>
+              </div>
+            </header>
 
             {googleCalendarConnectionMessage ? (
               <div className="mt-2 px-1 text-xs text-slate-500">
@@ -11253,191 +10961,18 @@ useEffect(() => {
               </div>
             ) : null}
 
-            {plannerView === "week" ? (
-              <div className="pt-3">
-                <div className="mb-3 hidden flex-col gap-2 md:flex md:flex-row md:items-center md:justify-between">
-                  <div className="text-xs font-medium text-slate-500">{plannerWeekLabel}</div>
-                  <div className="inline-flex w-fit rounded-full border border-slate-200 bg-white p-1">
-                    <button
-                      type="button"
-                      onClick={() => movePlannerWeek(-1)}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                      aria-label="Previous week"
-                    >
-                      &lt;
-                    </button>
-                    <button
-                      type="button"
-                      onClick={returnPlannerToToday}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                    >
-                      Today
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => movePlannerWeek(1)}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                      aria-label="Next week"
-                    >
-                      &gt;
-                    </button>
-	                  </div>
-	                </div>
-	                <div className="mb-3 hidden md:block">{renderPlannerEventLegend()}</div>
-	                {renderPlannerMobileWeek()}
-
-	                <div className="hidden">
-                  <div className="grid grid-cols-7 gap-1">
-                    {plannerWeekDays.map((day) => {
-                      const date = new Date(day + "T00:00:00");
-                      const isToday = day === clientToday;
-                      const isSelected = day === plannerMobileWeekDate;
-                      const dayTemporalState = plannerTemporalStateForDate(day, clientToday);
-
-                      return (
-                        <button
-                          key={`mobile-week-${day}`}
-                          type="button"
-                          onClick={() => setPlannerMobileSelectedDate(day)}
-                          className={`rounded-2xl border px-1 py-2 text-center transition-colors ${
-                            isSelected
-                              ? "border-slate-900 bg-white text-slate-950"
-                              : "border-slate-200/80 bg-white/70 text-slate-500 hover:bg-white"
-                          }`}
-                        >
-                          <div className="text-[9px] font-semibold uppercase tracking-[0.1em]">
-                            {new Intl.DateTimeFormat("en", { weekday: "short" }).format(date)}
-                          </div>
-                          <div
-                            className={`mx-auto mt-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
-                              isToday
-                                ? "bg-slate-900 text-white"
-                                : dayTemporalState === "past"
-                                  ? "text-slate-400"
-                                  : ""
-                            }`}
-                          >
-                            {date.getDate()}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-3 rounded-[18px] border border-slate-200/70 bg-white p-3">
-                    {!plannerMobileAllDayItems.length && !plannerMobileTimedLayouts.length && !plannerMobileGoogleTimedLayouts.length ? (
-                      <div className="py-1 text-xs text-slate-400">No events</div>
-                    ) : (
-                      <>
-                        {plannerMobileAllDayItems.length ? (
-                          <div className="mb-3 space-y-1.5">
-                            {plannerMobileAllDayItems.map((item) => {
-                              const timingLabel = plannerItemTimingLabel(item);
-                              const temporalState = plannerItemTemporalState(item, clientToday, plannerMobileWeekDate);
-                              return (
-                                <button
-                                  key={`mobile-all-day-${plannerMobileWeekDate}-${
-                                    item.sourceType === "task_deadline" ? item.task.id : item.event.id
-                                  }`}
-                                  type="button"
-                                  onClick={() =>
-                                    item.sourceType === "calendar_event"
-                                      ? openPlannerEventEdit(item.event)
-                                      : item.sourceType === "google_event"
-                                        ? setGoogleEventDetail(item.event)
-                                        : openPlannerTaskDeadlineEdit(item.task)
-                                  }
-                                  className={`flex w-full min-w-0 items-center gap-2 rounded-xl border px-2 py-1.5 text-left text-xs font-medium ${
-                                    plannerDateItemTone(item, plannerMobileWeekDate)
-                                  }`}
-                                >
-                                  {item.sourceType === "calendar_event" ? (
-                                    <PlannerEventTypeIcon eventType={item.event.eventType} />
-                                  ) : item.sourceType === "google_event" ? (
-                                    <PlannerEventTypeIcon eventType={googleEventPlannerCategory(item.event)} />
-                                  ) : (
-                                    <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                  )}
-                                  {timingLabel ? (
-                                    <span className="shrink-0 opacity-70">{timingLabel}</span>
-                                  ) : null}
-                                  <span className="truncate">{plannerItemTitle(item)}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-
-                        <div className="space-y-2">
-                          {plannerMobileTimedLayouts.map((layout) => {
-                            const timeRange = layout.displayOnly
-                              ? ""
-                              : `${formatPlannerEventTime(layout.event.startAt)}${
-                                  layout.event.endAt ? `-${formatPlannerEventTime(layout.event.endAt)}` : ""
-                                }`;
-                            const inlineStartTime =
-                              !layout.displayOnly && layout.event.startAt && !layout.event.endAt
-                                ? formatPlannerEventTime(layout.event.startAt)
-                                : "";
-                            const temporalState = plannerEventTemporalState(layout.event, clientToday);
-                            return (
-                              <button
-                                key={`mobile-timed-${plannerMobileWeekDate}-${layout.event.id}`}
-                                type="button"
-                                onClick={() => openPlannerEventEdit(layout.event)}
-                                className={`flex w-full min-w-0 items-start gap-2 rounded-2xl border px-3 py-2 text-left text-xs ${plannerEventTone(
-                                  layout.event.eventType,
-                                  temporalState
-                                )}`}
-                              >
-                                <PlannerEventTypeIcon eventType={layout.event.eventType} />
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-medium">
-                                    {inlineStartTime ? <span className="mr-1 tabular-nums opacity-70">{inlineStartTime}</span> : null}
-                                    {layout.event.title}
-                                  </span>
-                                  {timeRange && layout.event.endAt ? (
-                                    <span className="mt-0.5 block text-[11px] opacity-70">{timeRange}</span>
-                                  ) : null}
-                                </span>
-                              </button>
-                            );
-                          })}
-                          {plannerMobileGoogleTimedLayouts.map((layout) => {
-                            const event = layout.googleEvent;
-                            const timeRange = `${formatPlannerEventTime(event.startAt)}${
-                              event.endAt ? `-${formatPlannerEventTime(event.endAt)}` : ""
-                            }`;
-                            const temporalState = googleEventTemporalState(event, clientToday);
-                            return (
-                              <button
-                                key={`mobile-google-timed-${plannerMobileWeekDate}-${event.id}`}
-                                type="button"
-                                onClick={() => setGoogleEventDetail(event)}
-                                className={`flex w-full min-w-0 items-start gap-2 rounded-2xl border px-3 py-2 text-left text-xs ${plannerEventTone(
-                                  googleEventPlannerCategory(event),
-                                  temporalState
-                                )}`}
-                              >
-                                <PlannerEventTypeIcon eventType={googleEventPlannerCategory(event)} />
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-medium">
-                                    <span className="mr-1 tabular-nums opacity-70">{formatPlannerEventTime(event.startAt)}</span>
-                                    {event.title}
-                                  </span>
-                                  {timeRange && event.endAt ? (
-                                    <span className="mt-0.5 block text-[11px] opacity-70">{timeRange}</span>
-                                  ) : null}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </>
-                    )}
-                  </div>
+            {plannerView === "day" ? (
+              <div className="pt-4">
+                <PlannerDayAgenda date={plannerAnchor} itemsForDate={plannerAgendaItems} appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} />
+              </div>
+            ) : plannerView === "week" ? (
+              <div className="pt-4">
+                <div className="md:hidden">
+                  <PlannerWeekAgenda dates={plannerWeekDays} today={clientToday} itemsForDate={plannerAgendaItems}
+                    appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} addEvent={openPlannerEventTypeChooser}
+                    openDay={(date) => { setPlannerAnchorDate(date); setPlannerView("day"); }} />
                 </div>
-
+                <div className="mb-3 hidden md:block">{renderPlannerEventLegend()}</div>
                 <div className="hidden md:block md:overflow-x-auto">
                   <div className="min-w-[860px] overflow-hidden rounded-[18px] border border-slate-200/70 bg-white">
                     <div className="grid grid-cols-[64px_repeat(7,minmax(96px,1fr))] border-b border-slate-100/80 bg-white">
@@ -12372,7 +11907,7 @@ useEffect(() => {
           </label>
           {loggerTaskFilter !== "all" ? <button type="button" onClick={() => setLoggerTaskFilter("all")} className="min-h-9 justify-self-start rounded-full bg-white px-3 text-xs">Reset task filter</button> : null}
         </div>}{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
-        {mode !== "meds" ? (
+        {mode !== "meds" && !(mode === "planner" && (plannerView === "day" || plannerView === "week")) ? (
         <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
