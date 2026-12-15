@@ -1,28 +1,30 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { MapPin, Plus } from "lucide-react";
-import { plannerItemTitle, plannerYearItemEventType, type PlannerDateItem } from "./plannerDomain";
+import { MapPin, Plane, Plus } from "lucide-react";
+import { eventLocalDate, plannerItemTitle, type PlannerDateItem } from "./plannerDomain";
 import { plannerAgenda } from "./plannerAgenda";
+import { normalizePlannerTitle, plannerIsContext, type SemanticType } from "./plannerSemantics";
 
 const weekday = new Intl.DateTimeFormat("en", { weekday: "long" });
 const weekdayShort = new Intl.DateTimeFormat("en", { weekday: "short" });
 const month = new Intl.DateTimeFormat("en", { month: "long" });
 const monthShort = new Intl.DateTimeFormat("en", { month: "short" });
 const fullDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long" });
-const weekColours = ["#FD925E", "#C29EFF", "#FC889F", "#88E18E", "#5FA9FF", "#04E6F7", "#8293B9"];
 const hourMarks = Array.from({ length: 24 }, (_, hour) => hour);
 
 type AgendaProps = {
   itemsForDate: (date: string) => PlannerDateItem[];
-  appearance: (item: PlannerDateItem) => { key: string; colour: string; label: string; icon: ReactNode };
+  appearance: (item: PlannerDateItem) => { key: string; colour: string; label: string; icon: ReactNode; type: SemanticType; multiDayTrip: boolean };
   openItem: (item: PlannerDateItem) => void;
 };
 
 export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem }: AgendaProps & { date: string }) {
   const day = new Date(`${date}T00:00:00`);
-  const { timed, untimed, minutes } = plannerAgenda(date, itemsForDate(date));
+  const { timed, untimed } = plannerAgenda(date, itemsForDate(date));
   const events = [...untimed, ...timed];
+  const minutes = timed.reduce((total, { item, minutes }) =>
+    total + (plannerIsContext(item) || appearance(item).multiDayTrip ? 0 : minutes), 0);
   const roundedMinutes = Math.round(minutes);
   const planned = `${String(Math.floor(roundedMinutes / 60)).padStart(2, "0")}h ${String(roundedMinutes % 60).padStart(2, "0")}m`;
   return <section aria-label="Planner Day" className="grid gap-5">
@@ -40,7 +42,8 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem }: A
     <div className="grid gap-3">
       {events.map(({ item, time }) => {
         const visual = appearance(item);
-        const location = item.sourceType === "task_deadline" ? null : item.event.location;
+        const location = item.sourceType === "task_deadline" ? null : item.event.location?.trim();
+        const showLocation = location && normalizePlannerTitle(location) !== normalizePlannerTitle(visual.label);
         return <button key={visual.key} type="button" onClick={() => openItem(item)}
           className="min-w-0 rounded-[24px] px-4 py-4 text-left text-slate-950 sm:px-5"
           style={{ backgroundColor: `color-mix(in srgb, ${visual.colour} 61%, #f8f8fb)`, backgroundImage: "linear-gradient(115deg,#ffffff30,transparent 58%)" }}>
@@ -50,7 +53,7 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem }: A
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-800">
             <span className="inline-flex items-center gap-2">{visual.icon}{visual.label}</span>
-            {location ? <span className="inline-flex min-w-0 items-center gap-1 break-all"><MapPin size={13} className="shrink-0" aria-hidden />{location}</span> : null}
+            {showLocation ? <span className="inline-flex min-w-0 items-center gap-1 break-all"><MapPin size={13} className="shrink-0" aria-hidden />{location}</span> : null}
           </div>
         </button>;
       })}
@@ -76,19 +79,27 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
   return <section aria-label="Planner Week" className="grid min-w-0 gap-2.5">
     {dates.map((iso, index) => {
       const date = new Date(`${iso}T00:00:00`);
-      const { timed, untimed, lanes } = plannerAgenda(iso, itemsForDate(iso));
-      const weekdayIndex = date.getDay();
-      const saturday = weekdayIndex === 6;
+      const events = itemsForDate(iso);
+      const scheduled = events.filter((item) => !appearance(item).multiDayTrip && !plannerIsContext(item));
+      const { timed, untimed, lanes } = plannerAgenda(iso, scheduled);
+      const context = plannerAgenda(iso, events.filter(plannerIsContext));
+      const dayNotes = [...untimed, ...context.untimed, ...context.timed].filter(({ item }) => !appearance(item).multiDayTrip);
+      const flights = events.filter((item) => item.sourceType !== "task_deadline" && !item.event.allDay &&
+        eventLocalDate(item.event.startAt) === iso && appearance(item).type === "flight");
       return <article key={iso} data-planner-week-day={iso}
-        className={`grid min-w-0 grid-cols-[3.55rem_minmax(0,1fr)_2.35rem] gap-x-1 rounded-[19px] px-1.5 py-2.5 ${saturday ? "text-white" : "text-slate-950"}`}
-        style={{ backgroundColor: saturday ? "#414e65" : `color-mix(in srgb, ${weekColours[weekdayIndex]} 33%, #f7f6fa)`,
-          backgroundImage: "linear-gradient(120deg,#ffffff22,transparent 65%)" }}>
-        <button type="button" onClick={() => openDay(iso)} aria-label={`Open ${fullDate.format(date)}`} aria-current={iso === today ? "date" : undefined}
-          className={`self-stretch rounded-l-xl border-r text-center ${saturday ? "border-white/45" : "border-slate-900/15"}`}>
+        className="grid min-w-0 grid-cols-[3.55rem_minmax(0,1fr)_2.35rem] gap-x-1 rounded-[19px] border border-white/95 bg-gradient-to-br from-white/95 to-slate-100/85 px-1.5 py-2.5 text-slate-950 shadow-[0_1px_4px_rgba(15,23,42,0.06)]">
+        <div className="grid content-center border-r border-slate-200/85">
+          <button type="button" onClick={() => openDay(iso)} aria-label={`Open ${fullDate.format(date)}`} aria-current={iso === today ? "date" : undefined}
+            className="rounded-l-xl text-center">
           <span className="block text-[11px] font-medium uppercase tracking-wide">{weekdayShort.format(date)}</span>
           <span className="block text-[30px] font-semibold leading-[1.05] tabular-nums">{date.getDate()}</span>
           <span className="block text-[11px] font-medium uppercase tracking-wide">{monthShort.format(date)}</span>
-        </button>
+          </button>
+          {flights.length ? <div className="flex flex-wrap justify-center gap-0.5 pt-1">
+            {flights.map((item) => <button key={appearance(item).key} type="button" className="grid size-5 place-items-center rounded-full bg-[#91AEDB]/45"
+              aria-label={`Flight: ${plannerItemTitle(item)}`} onClick={() => openItem(item)}><Plane size={12} aria-hidden /></button>)}
+          </div> : null}
+        </div>
         <div className="min-w-0">
           <div ref={(element) => { scrollers.current[index] = element; }} data-planner-week-scroll
             className="overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -108,15 +119,14 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
               {hourMarks.map((hour) => {
                 const major = hour >= 9 && hour <= 18 && hour % 3 === 0;
                 const show = major || hour % 3 === 0;
-                return <div key={hour} className={`pointer-events-none absolute inset-y-0 border-l ${saturday ? major ? "border-white/45" : "border-white/8" : major ? "border-slate-900/22" : "border-slate-900/4"}`}
+                return <div key={hour} className={`pointer-events-none absolute inset-y-0 border-l ${major ? "border-slate-900/22" : "border-slate-900/4"}`}
                   style={{ left: `${hour / 24 * 100}%` }}>
                   {show ? <span className={`absolute left-1 whitespace-nowrap text-[10px] tabular-nums ${major ? "font-semibold" : ""}`}>{hour % 12 || 12}{hour < 12 ? "am" : "pm"}</span> : null}
                 </div>;
               })}
               {timed.map(({ item, time, start, end, lane }) => {
                 const visual = appearance(item);
-                const type = plannerYearItemEventType(item);
-                const showIcon = (type === "travel" || type === "class" || type === "deadline") && end - start >= 55;
+                const showIcon = (["flight", "class", "exam", "deadline"].includes(visual.type)) && end - start >= 55;
                 return <button key={visual.key} type="button" aria-label={`${plannerItemTitle(item)}, ${time}`}
                   title={`${plannerItemTitle(item)} · ${time}`}
                   onClick={(event) => {
@@ -133,8 +143,8 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
               })}
             </div>
           </div>
-          {untimed.length ? <div className="flex flex-wrap gap-1 pt-1.5">
-            {untimed.map(({ item, time }) => {
+          {dayNotes.length ? <div className="flex flex-wrap gap-1 pt-1.5">
+            {dayNotes.map(({ item, time }) => {
               const visual = appearance(item);
               return <button key={visual.key} type="button" onClick={() => openItem(item)} title={time || visual.label} aria-label={[plannerItemTitle(item), time].filter(Boolean).join(", ")}
                 className="flex min-h-6 max-w-full items-center gap-1 rounded-full px-1.5 text-[11px] font-semibold text-slate-950"
@@ -145,7 +155,7 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
           </div> : null}
         </div>
         <button type="button" onClick={() => addEvent(iso)} aria-label={`Add event on ${fullDate.format(date)}`}
-          className={`grid size-9 place-items-center self-end rounded-full ${saturday ? "bg-white/18" : "bg-white/45"}`}>
+          className="grid size-9 place-items-center self-end rounded-full bg-white/90 text-slate-800 ring-1 ring-slate-200/80">
           <Plus size={18} aria-hidden />
         </button>
       </article>;

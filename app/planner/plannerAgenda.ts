@@ -24,16 +24,12 @@ export function plannerAgenda(date: string, items: PlannerDateItem[]) {
     }
     const { event } = item;
     if (event.allDay) {
-      if (item.sourceType === "google_event" && event.endDate && date >= event.endDate) continue;
       const label = item.sourceType === "calendar_event" && getCalendarEventTimeMode(item.event) === "daypart"
         ? getCalendarEventDaypart(item.event) : null;
       const firstDate = event.startDate;
-      let lastDate = event.endDate;
-      if (lastDate && item.sourceType === "google_event") {
-        const last = new Date(`${lastDate}T00:00:00`);
-        last.setDate(last.getDate() - 1);
-        lastDate = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}-${String(last.getDate()).padStart(2, "0")}`;
-      }
+      // The Google cache already converts all-day ends to inclusive dates.
+      const lastDate = event.endDate;
+      if (!firstDate || firstDate > date || date > (lastDate ?? firstDate)) continue;
       const time = firstDate && lastDate && firstDate < lastDate
         ? `${monthDay.format(new Date(`${firstDate}T00:00:00`))} – ${monthDay.format(new Date(`${lastDate}T00:00:00`))}`
         : label ? label[0].toUpperCase() + label.slice(1) : "All day";

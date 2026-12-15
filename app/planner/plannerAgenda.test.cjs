@@ -30,12 +30,12 @@ test("agenda orders timed commitments, stacks overlap and does not invent planne
   assert.equal(agenda.minutes, 240);
 });
 
-test("agenda clips overnight events to each local day and respects Google’s exclusive end date", () => {
+test("agenda clips overnight events to each local day and respects the Google cache’s inclusive end date", () => {
   const input = [
     item({ title: "Flight", startAt: "2026-12-31T23:30:00+01:00", endAt: "2027-01-01T01:00:00+01:00" }),
     item({ title: "Ends at midnight", startAt: "2026-12-31T22:00:00+01:00", endAt: "2027-01-01T00:00:00+01:00" }),
     item({ title: "Trip", allDay: true, startDate: "2026-12-30", endDate: "2027-01-01" }),
-    item({ title: "Holiday", allDay: true, startDate: "2026-12-30", endDate: "2027-01-01" }, "google_event"),
+    item({ title: "Holiday", allDay: true, startDate: "2026-12-30", endDate: "2026-12-31" }, "google_event"),
   ];
   const first = plannerAgenda("2026-12-31", input);
   const second = plannerAgenda("2027-01-01", input);
@@ -56,4 +56,64 @@ test("agenda totals use elapsed time when the local clock changes", () => {
   assert.equal(spring.timed[0].time, "01:30 – 03:30");
   assert.equal(spring.minutes, 60);
   assert.equal(plannerAgenda("2026-03-29", []).lanes, 0);
+});
+
+const semantics = load("plannerSemantics.ts");
+const classify = (title, overrides = {}) => semantics.classifyPlannerItem(item({ title, ...overrides }, "google_event"), {});
+
+test("approved title rules are punctuation tolerant and scoped to the entire title", () => {
+  const cases = {
+    career: ["Aleksandra call", "Aleksandra minutes", "Andrea call", "Ben Harrison call", "Ecosystem + actions", "Geoff Kim meeting", "Yasmine and Alex - SV Clotho"],
+    university: ["Business presentation", "Hasan business", "Business Innovation coursework", "Algorithmic Design thesis clusters"],
+    social: ["Brooklyn", "William"],
+    culture: ["lighting for workspaces"],
+  };
+  for (const [category, titles] of Object.entries(cases)) {
+    for (const title of titles) assert.equal(classify(`  ${title.toUpperCase()}!  `).category, category, title);
+  }
+  for (const title of ["William Smith", "Brooklyn appointment planning", "Business", "Call", "Meeting", "Andrea", "A William novel", "Flight school"]) {
+    assert.equal(classify(title, { calendarSummary: "University" }).category, "uncategorised", title);
+  }
+  assert.equal(classify("Spanish hw").category, "languages");
+  assert.equal(classify("Blood test").category, "health");
+  assert.equal(classify("Run").category, "fitness");
+  assert.equal(classify("Room cleaning").category, "admin");
+  assert.equal(classify("Independent learning").category, "skillset");
+  assert.equal(classify("IAAC drinks").category, "social");
+  assert.equal(classify("Barcelona International Boat Show").category, "career");
+  assert.equal(classify("Business presentation", { calendarColor: "#000000", calendarSummary: "Personal" }).type, "presentation");
+});
+
+test("explicit corrections beat recurring and future title rules, and hiding scopes to one original occurrence", () => {
+  const original = item({ id: "cache-row-1", googleCalendarId: "school", googleInstanceId: "series:2024-01-01", googleEventId: "instance1",
+    recurringEventId: "series", title: "Spanish class", startAt: "2024-01-01T10:00:00Z" }, "google_event");
+  const refreshed = item({ ...original.event, id: "cache-row-2", title: "Updated title", startAt: "2024-01-01T14:00:00Z" }, "google_event");
+  const following = item({ ...original.event, googleInstanceId: "series:2024-01-08", startAt: "2024-01-08T10:00:00Z" }, "google_event");
+  const differentCalendar = item({ ...original.event, googleCalendarId: "another" }, "google_event");
+  const key = semantics.plannerIdentity(original);
+  const preferences = {
+    ["event:" + key.event]: { kind: "event", classification: { category: "health", type: "appointment" } },
+    ["hidden:" + key.event]: { kind: "hidden", label: "Spanish class" },
+    ["series:" + key.series]: { kind: "series", classification: { category: "university", type: "exam" } },
+    "title:spanish class": { kind: "title", classification: { category: "culture", type: "general" }, effectiveAfter: Date.parse("2024-01-02") },
+  };
+  assert.equal(semantics.classifyPlannerItem(refreshed, preferences).category, "health");
+  assert.equal(semantics.classifyPlannerItem(following, preferences).type, "exam");
+  assert.equal(semantics.classifyPlannerItem(differentCalendar, preferences).category, "languages");
+  assert.equal(semantics.classifyPlannerItem(item({ ...differentCalendar.event, startAt: following.event.startAt }, "google_event"), preferences).category, "culture");
+  assert.equal(semantics.plannerHidden(refreshed, preferences), true);
+  assert.equal(semantics.plannerHidden(following, preferences), false);
+  assert.equal(semantics.plannerHidden(differentCalendar, preferences), false);
+  delete preferences["hidden:" + key.event];
+  assert.equal(semantics.plannerHidden(refreshed, preferences), false);
+});
+
+test("flight badges need an explicitly timed flight; trips and closures stay distinct", () => {
+  const trip = item({ eventType: "travel", title: "Valencia trip", allDay: true, startDate: "2024-01-01", endDate: "2024-01-03" });
+  assert.equal(semantics.plannerIsMultiDayTrip(trip, semantics.classifyPlannerItem(trip, {})), true);
+  assert.equal(semantics.classifyPlannerItem(trip, {}).type, "trip");
+  assert.equal(classify("Flight to London", { startAt: "2024-01-01T12:00:00Z" }).type, "flight");
+  assert.notEqual(classify("Flight to London", { allDay: true, startDate: "2024-01-01" }).type, "flight");
+  assert.equal(semantics.plannerIsContext(item({ title: "University closure" })), true);
+  assert.equal(semantics.plannerIsContext(item({ title: "Winter breaks" })), true);
 });

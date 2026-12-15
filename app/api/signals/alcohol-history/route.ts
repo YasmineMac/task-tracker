@@ -1,10 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 
-const COOKIE_NAME = "__Host-pineapple-alcohol-history";
+import { hashDeviceToken, PAIRED_DEVICE_COOKIE, PAIRED_DEVICE_TOKEN, validatePairedDevice } from "@/lib/pairedDeviceServer";
 const DEVICE_SECONDS = 180 * 24 * 60 * 60;
-const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 
 function reply(body: object, status = 200) {
   return NextResponse.json(body, {
@@ -13,28 +12,16 @@ function reply(body: object, status = 200) {
   });
 }
 
-function digest(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 export async function GET(request: NextRequest) {
-  const token = request.cookies.get(COOKIE_NAME)?.value ?? "";
-  if (!TOKEN_PATTERN.test(token)) return reply({ error: "Device not paired" }, 401);
+  const token = request.cookies.get(PAIRED_DEVICE_COOKIE)?.value ?? "";
+  if (!PAIRED_DEVICE_TOKEN.test(token)) return reply({ error: "Device not paired" }, 401);
 
   const syncCode = process.env.ALCOHOL_HISTORY_SYNC_CODE;
   if (!syncCode) return reply({ error: "History unavailable" }, 503);
 
   try {
     const database = createSupabaseServerClient();
-    const { data: device, error: deviceError } = await database.from("alcohol_history_devices")
-      .select("id")
-      .eq("sync_code", syncCode)
-      .eq("session_hash", digest(token))
-      .is("revoked_at", null)
-      .gt("session_expires_at", new Date().toISOString())
-      .maybeSingle();
-
-    if (deviceError) return reply({ error: "History unavailable" }, 503);
+    const device = await validatePairedDevice(database, token, syncCode);
     if (!device) return reply({ error: "Device not paired" }, 401);
 
     const { data, error } = await database.from("alcohol_history_daily")
@@ -108,7 +95,7 @@ export async function POST(request: NextRequest) {
     return reply({ error: "Invalid pairing link" }, 400);
   }
   const pairingToken = new TextDecoder().decode(bytes.subarray(0, length));
-  if (!TOKEN_PATTERN.test(pairingToken)) return reply({ error: "Invalid pairing link" }, 400);
+  if (!PAIRED_DEVICE_TOKEN.test(pairingToken)) return reply({ error: "Invalid pairing link" }, 400);
 
   const sessionToken = randomBytes(32).toString("hex");
   const now = new Date();
@@ -118,11 +105,11 @@ export async function POST(request: NextRequest) {
     const { data, error } = await database.from("alcohol_history_devices")
       .update({
         paired_at: now.toISOString(),
-        session_hash: digest(sessionToken),
+        session_hash: hashDeviceToken(sessionToken),
         session_expires_at: new Date(now.getTime() + DEVICE_SECONDS * 1000).toISOString(),
       })
       .eq("sync_code", syncCode)
-      .eq("pairing_hash", digest(pairingToken))
+      .eq("pairing_hash", hashDeviceToken(pairingToken))
       .is("paired_at", null)
       .is("revoked_at", null)
       .gt("pairing_expires_at", now.toISOString())
@@ -133,7 +120,7 @@ export async function POST(request: NextRequest) {
     if (!data) return reply({ error: "Pairing link expired, revoked or already used" }, 401);
 
     const response = reply({ paired: true });
-    response.cookies.set(COOKIE_NAME, sessionToken, {
+    response.cookies.set(PAIRED_DEVICE_COOKIE, sessionToken, {
       httpOnly: true,
       secure: true,
       sameSite: "strict",

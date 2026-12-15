@@ -15,6 +15,12 @@ const source = ts.transpileModule(readFileSync(require("node:path").join(__dirna
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
+const pairedSource = ts.transpileModule(readFileSync(require("node:path").join(__dirname, "../../lib/pairedDeviceServer.ts"), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const pairedDevice = {};
+runInNewContext(pairedSource, { exports: pairedDevice, Date, require: (id) => id === "server-only" ? {} : require(id) });
+
 function harness(detailsError = false) {
   const device = {
     id: "device", sync_code: "scope", pairing_hash: hash(token), paired_at: null,
@@ -61,7 +67,7 @@ function harness(detailsError = false) {
       maybeSingle() {
         if (!filters.every((matches) => matches(device))) return { data: null };
         if (update) Object.assign(device, update);
-        return { data: { id: device.id } };
+        return { data: { id: device.id, sync_code: device.sync_code } };
       },
     };
   } };
@@ -70,6 +76,7 @@ function harness(detailsError = false) {
     exports: route, Date, TextDecoder, Uint8Array,
     process: { env: { ALCOHOL_HISTORY_SYNC_CODE: "scope", ALCOHOL_HISTORY_APP_ORIGIN: appOrigin } },
     require(id) {
+      if (id === "@/lib/pairedDeviceServer") return pairedDevice;
       return id === "@/lib/supabaseServer" ? { createSupabaseServerClient: () => database } : require(id);
     },
   });

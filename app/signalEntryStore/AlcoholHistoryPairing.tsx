@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 const LINK_PREFIX = "#alcohol-history-device=";
 
-export default function AlcoholHistoryPairing({ onPaired }: { onPaired: () => void }) {
+export default function AlcoholHistoryPairing({ onPaired, summary = "Enable imported Alcohol History on this device" }: { onPaired: () => void; summary?: string }) {
   const [link, setLink] = useState("");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -46,7 +46,7 @@ export default function AlcoholHistoryPairing({ onPaired }: { onPaired: () => vo
 
   return (
     <details className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-600" open={link ? true : undefined}>
-      <summary className="cursor-pointer">Enable imported Alcohol History on this device</summary>
+      <summary className="cursor-pointer">{summary}</summary>
       <form className="mt-2 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void pair(); }}>
         <input aria-label="Private device link" type="password" autoComplete="off" value={link}
           onChange={(event) => setLink(event.target.value)} placeholder="Paste private device link"

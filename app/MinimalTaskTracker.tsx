@@ -134,7 +134,6 @@ import {
   loadGoogleCalendarSettings,
   syncGoogleCalendarEvents,
   updateGoogleCalendarSettings,
-  updateGoogleEventCategoryOverride,
 } from "./googleCalendar/googleCalendarClient";
 import type {
   GoogleCalendarConnectionSummary,
@@ -168,7 +167,6 @@ import {
   plannerMonthWeeksForDays,
   plannerThreeMonthsForAnchor,
   plannerWeekDaysForAnchor,
-  plannerYearItemEventType,
   plannerYearMonthsForAnchor,
   type PlannerDateItem,
   type PlannerMonthDay,
@@ -176,6 +174,9 @@ import {
   withCalendarTimingMetadata,
 } from "./planner/plannerDomain";
 import { PlannerDayAgenda, PlannerWeekAgenda } from "./planner/PlannerAgenda";
+import { PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
+import { classifyPlannerItem, normalizePlannerTitle, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences } from "./planner/plannerSemantics";
+import { loadPlannerPreferences, savePlannerPreference, type PlannerPreferenceAccess } from "./planner/plannerPreferenceStore";
 import {
   deleteMedicationEntry,
   loadMedicationEntries,
@@ -2082,40 +2083,6 @@ function plannerPastSoftening(temporalState: PlannerTemporalState) {
   if (temporalState === "past") return "saturate-[0.72] text-slate-500";
   if (temporalState === "today") return "ring-1 ring-inset ring-slate-900/10";
   return "";
-}
-
-function plannerYearMarkerTone(_eventType: CalendarEventType, temporalState: PlannerTemporalState = "future") {
-  if (temporalState === "past") return "opacity-70 saturate-[0.72]";
-  if (temporalState === "today") return "ring-1 ring-inset ring-slate-900/10";
-  return "";
-}
-
-function plannerYearPillTone(eventType: CalendarEventType, temporalState: PlannerTemporalState = "future") {
-  const temporal = plannerPastSoftening(temporalState);
-  const today = temporalState === "today" ? " ring-1 ring-inset ring-slate-900/10" : "";
-  if (eventType === "work") return `border-[#5FA9FF]/30 bg-[#5FA9FF]/10 text-[#2D6FAF] ${temporal}${today}`;
-  if (eventType === "class") return `border-[#C29EFF]/35 bg-[#C29EFF]/12 text-[#6F4CB8] ${temporal}${today}`;
-  if (eventType === "meeting") return `border-[#FCB100]/38 bg-[#FCB100]/14 text-[#9B6900] ${temporal}${today}`;
-  if (eventType === "deadline") return `border-[#FE7877]/50 bg-[#FE7877]/16 text-[#B33F3E] font-semibold ${temporal}${today}`;
-  if (eventType === "milestone") return `border-[#FD925E]/38 bg-[#FD925E]/14 text-[#A94F20] ${temporal}${today}`;
-  if (eventType === "personal") return `border-[#88E18E]/35 bg-[#88E18E]/12 text-[#2F7E39] ${temporal}${today}`;
-  if (eventType === "travel") return `border-[#04E6F7]/40 bg-[#04E6F7]/12 text-[#067F89] ${temporal}${today}`;
-  if (eventType === "date") return `border-[#FC889F]/35 bg-[#FC889F]/12 text-[#AE3E56] ${temporal}${today}`;
-  if (eventType === "social") return `border-[#55CDFF]/35 bg-[#55CDFF]/12 text-[#167BA8] ${temporal}${today}`;
-  if (eventType === "active") return `border-[#2DCC70]/35 bg-[#2DCC70]/12 text-[#197C45] ${temporal}${today}`;
-  return `border-[#8293B9]/35 bg-[#8293B9]/12 text-[#465777] ${temporal}${today}`;
-}
-
-function PlannerYearMarkerIcon({ eventType }: { eventType: CalendarEventType }) {
-  return <PlannerEventTypeIcon eventType={eventType} />;
-}
-
-function plannerDeadlineTone(task: Task, temporalState: PlannerTemporalState = "future") {
-  const temporal = plannerPastSoftening(temporalState);
-  const today = temporalState === "today" ? " ring-1 ring-inset ring-[#F04A2D]/15" : "";
-  return task.status === "frozen"
-    ? `border-[#F04A2D]/25 border-l-2 border-l-[#F04A2D]/45 bg-[#F04A2D]/10 text-[#B93822] font-semibold ${temporal}${today}`
-    : `border-[#F04A2D]/35 border-l-2 border-l-[#F04A2D]/65 bg-[#F04A2D]/14 text-[#B93822] font-semibold ${temporal}${today}`;
 }
 
 function plannerWorkResolutionStatus(event: CalendarEvent): PlannerWorkResolutionStatus | null {
@@ -5128,6 +5095,54 @@ export default function MinimalTaskTracker() {
   const [sidebarPreferenceLoaded, setSidebarPreferenceLoaded] = useState(false);
   const [plannerView, setPlannerView] = useState<PlannerView>("week");
   const [plannerSettingsOpen, setPlannerSettingsOpen] = useState(false);
+  const [plannerPreferencesOpen, setPlannerPreferencesOpen] = useState(false);
+  const [plannerPreferences, setPlannerPreferences] = useState<PlannerPreferences>({});
+  const [plannerPreferenceAccess, setPlannerPreferenceAccess] = useState<PlannerPreferenceAccess | null>(null);
+  const [plannerPairingRevision, setPlannerPairingRevision] = useState(0);
+  const plannerPairing = plannerPreferenceAccess === "unpaired" ? <AlcoholHistoryPairing
+    summary="Pair this device to sync Planner preferences"
+    onPaired={() => setPlannerPairingRevision((value) => value + 1)} /> : null;
+  const plannerPreferencesRevision = useRef(0);
+  const [plannerEditingEvent, setPlannerEditingEvent] = useState<CalendarEvent | null>(null);
+  useEffect(() => {
+    if (mode !== "planner") return;
+    let active = true;
+    const refresh = async () => {
+      const revision = ++plannerPreferencesRevision.current;
+      const result = await loadPlannerPreferences();
+      if (!active || revision !== plannerPreferencesRevision.current) return;
+      if (result.preferences) setPlannerPreferences(result.preferences);
+      else if (result.access === "unpaired") setPlannerPreferences({});
+      setPlannerPreferenceAccess(result.access);
+    };
+    void refresh();
+    const onVisible = () => { if (!document.hidden) void refresh(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [mode, plannerPairingRevision]);
+
+  async function writePlannerPreference(key: string, value: PlannerPreference | null) {
+    plannerPreferencesRevision.current++;
+    const result = await savePlannerPreference(key, value);
+    plannerPreferencesRevision.current++;
+    if (result === "unpaired") {
+      setPlannerPreferences({});
+      setPlannerPreferenceAccess("unpaired");
+    }
+    if (result === "saved") setPlannerPreferences((previous) => {
+      const next = { ...previous };
+      if (value) next[key] = value;
+      else delete next[key];
+      return next;
+    });
+    return result === "saved";
+  }
+
   const [plannerAnchorDate, setPlannerAnchorDate] = useState<string>("");
   const [plannerMobileMonthSelectedDate, setPlannerMobileMonthSelectedDate] = useState<string | null>(null);
   const [plannerEventModalOpen, setPlannerEventModalOpen] = useState(false);
@@ -7205,35 +7220,31 @@ useEffect(() => {
     return hasRealEvent ? mapped : [...mapped, plannerInteraction.previewEvent];
   }, [calendarEvents, plannerInteraction]);
   const plannerCalendarEventsForRender = useMemo(() => {
+    if (plannerPreferenceAccess === null) return [];
     return expandRecurringPlannerEvents(
       plannerCalendarBaseEventsForRender,
-      plannerVisibleRange.start,
-      plannerVisibleRange.end
-    );
-  }, [plannerCalendarBaseEventsForRender, plannerVisibleRange]);
+      addDaysISO(plannerVisibleRange.start, -1),
+      addDaysISO(plannerVisibleRange.end, 1)
+    ).filter((event) => !plannerHidden({ sourceType: "calendar_event", event }, plannerPreferences));
+  }, [plannerCalendarBaseEventsForRender, plannerPreferences, plannerPreferenceAccess, plannerVisibleRange]);
   const plannerGoogleEventsForRender = useMemo(() => {
+    if (plannerPreferenceAccess === null) return [];
     return googleCalendarEvents.filter((event) => {
       const span = googleEventDateSpan(event);
-      return Boolean(span && span.start <= plannerVisibleRange.end && span.end >= plannerVisibleRange.start);
+      return Boolean(span && span.start <= plannerVisibleRange.end && span.end >= plannerVisibleRange.start) &&
+        !plannerHidden({ sourceType: "google_event", event }, plannerPreferences);
     });
-  }, [googleCalendarEvents, plannerVisibleRange]);
+  }, [googleCalendarEvents, plannerPreferences, plannerPreferenceAccess, plannerVisibleRange]);
   const plannerTaskDeadlinesByDate = useMemo(() => {
+    if (plannerPreferenceAccess === null) return {};
     return activeTasks.reduce<Record<string, Task[]>>((groups, task) => {
-      const hasFixedDate =
-        task.deadlineMode === "date" || (!task.deadlineMode && Boolean(task.due));
-      if (
-        task.status === "completed" ||
-        !hasFixedDate ||
-        !task.due ||
-        !isValidISODate(task.due)
-      ) {
-        return groups;
-      }
-
+      const hasFixedDate = task.deadlineMode === "date" || (!task.deadlineMode && Boolean(task.due));
+      if (task.status === "completed" || !hasFixedDate || !task.due || !isValidISODate(task.due) ||
+        plannerHidden({ sourceType: "task_deadline", task, date: task.due }, plannerPreferences)) return groups;
       groups[task.due] = [...(groups[task.due] ?? []), task];
       return groups;
     }, {});
-  }, [activeTasks]);
+  }, [activeTasks, plannerPreferences, plannerPreferenceAccess]);
   const plannerWeekEvents = useMemo(() => {
     return plannerCalendarEventsForRender.filter((event) => calendarEventIntersectsWeek(event, plannerWeekStart, plannerWeekEnd));
   }, [plannerCalendarEventsForRender, plannerWeekEnd, plannerWeekStart]);
@@ -7246,13 +7257,22 @@ useEffect(() => {
       return groups;
     }, {});
   }, [plannerTaskDeadlinesByDate, plannerWeekDays]);
+  const plannerWeekBandItems = useMemo(() => {
+    const items: PlannerDateItem[] = [
+      ...plannerWeekEvents.map((event) => ({ sourceType: "calendar_event" as const, event })),
+      ...plannerWeekGoogleEvents.map((event) => ({ sourceType: "google_event" as const, event })),
+    ];
+    return items.filter((item) => plannerIsContext(item) || plannerIsMultiDayTrip(item, classifyPlannerItem(item, plannerPreferences)));
+  }, [plannerPreferences, plannerWeekEvents, plannerWeekGoogleEvents]);
+  const plannerWeekBandKeys = useMemo(() => new Set(plannerWeekBandItems.map((item) => plannerIdentity(item).event)), [plannerWeekBandItems]);
   const plannerWeekAllDaySpans = useMemo(() => {
     const items: PlannerDateItem[] = [
+      ...plannerWeekBandItems,
       ...plannerWeekEvents
-        .filter((event) => plannerEventRendersAsAllDaySpan(event) && event.startDate)
+        .filter((event) => plannerEventRendersAsAllDaySpan(event) && event.startDate && !plannerWeekBandKeys.has(plannerIdentity({ sourceType: "calendar_event", event }).event))
         .map((event) => ({ sourceType: "calendar_event" as const, event })),
       ...plannerWeekGoogleEvents
-        .filter((event) => event.allDay && event.startDate)
+        .filter((event) => event.allDay && event.startDate && !plannerWeekBandKeys.has(plannerIdentity({ sourceType: "google_event", event }).event))
         .map((event) => ({ sourceType: "google_event" as const, event })),
       ...plannerWeekDays.flatMap((day) =>
         (plannerTaskDeadlinesInWeekByDate[day] ?? []).map((task) => ({
@@ -7263,12 +7283,13 @@ useEffect(() => {
       ),
     ];
     return plannerAllDaySpansForDays(plannerWeekDays, items);
-  }, [plannerTaskDeadlinesInWeekByDate, plannerWeekDays, plannerWeekEvents, plannerWeekGoogleEvents]);
+  }, [plannerWeekBandItems, plannerWeekBandKeys, plannerTaskDeadlinesInWeekByDate, plannerWeekDays, plannerWeekEvents, plannerWeekGoogleEvents]);
   const plannerTimedLayoutsByDate = useMemo(() => {
     return plannerWeekDays.reduce<
       Record<string, Array<ReturnType<typeof layoutPlannerTimedEvents>[number]>>
     >((groups, day) => {
       const dayEvents = plannerWeekEvents.filter((event) => {
+        if (plannerWeekBandKeys.has(plannerIdentity({ sourceType: "calendar_event", event }).event)) return false;
         if (getCalendarEventTimeMode(event) === "daypart") {
           return event.startDate === day;
         }
@@ -7280,12 +7301,13 @@ useEffect(() => {
       groups[day] = layoutPlannerTimedEvents(dayEvents, day);
       return groups;
     }, {});
-  }, [plannerWeekDays, plannerWeekEvents]);
+  }, [plannerWeekBandKeys, plannerWeekDays, plannerWeekEvents]);
   const plannerGoogleTimedLayoutsByDate = useMemo(() => {
     return plannerWeekDays.reduce<
       Record<string, Array<ReturnType<typeof layoutPlannerTimedEvents>[number] & { googleEvent: GoogleCalendarEvent }>>
     >((groups, day) => {
       const dayEvents = plannerWeekGoogleEvents.filter((event) => {
+        if (plannerWeekBandKeys.has(plannerIdentity({ sourceType: "google_event", event }).event)) return false;
         if (event.allDay || !event.startAt) return false;
         const startDate = eventLocalDate(event.startAt);
         const endDate = eventLocalDate(event.endAt) || startDate;
@@ -7297,7 +7319,7 @@ useEffect(() => {
       });
       return groups;
     }, {});
-  }, [plannerWeekDays, plannerWeekGoogleEvents]);
+  }, [plannerWeekBandKeys, plannerWeekDays, plannerWeekGoogleEvents]);
   const plannerMonthGrid = useMemo(() => {
     const month = plannerThreeMonths[0];
     return buildPlannerMonthGridData(
@@ -8063,6 +8085,7 @@ useEffect(() => {
   }
 
   function openPlannerEventTypeChooser(date = plannerAnchor) {
+    setPlannerEditingEvent(null);
     setPlannerEventModalMode("create");
     setPlannerEventDraft(defaultPlannerEventDraft("admin", date));
     setPlannerEventMoreDetailsOpen(false);
@@ -8177,19 +8200,6 @@ useEffect(() => {
     setGoogleCalendarSaving(false);
   }
 
-  async function updateGoogleEventLocalCategory(event: GoogleCalendarEvent, categoryOverride: CalendarEventType | null) {
-    if (googleCalendarSaving) return;
-    setGoogleCalendarSaving(true);
-    const result = await updateGoogleEventCategoryOverride(event.id, categoryOverride);
-    if (result.ok && result.event) {
-      setGoogleCalendarEvents((prev) =>
-        prev.map((item) => (item.id === event.id ? result.event ?? item : item))
-      );
-      setGoogleEventDetail(result.event);
-    }
-    setGoogleCalendarSaving(false);
-  }
-
   async function syncGoogleCalendarsNow() {
     if (googleCalendarSyncing) return;
     setGoogleCalendarSyncing(true);
@@ -8298,6 +8308,7 @@ useEffect(() => {
   }
 
   function startPlannerEventCreate(eventType: CalendarEventType) {
+    setPlannerEditingEvent(null);
     setPlannerEventModalMode("create");
     setPlannerEventDraft(defaultPlannerEventDraft(eventType, clientToday || plannerWeekDays[0] || todayISO()));
     setPlannerEventMoreDetailsOpen(false);
@@ -8306,6 +8317,7 @@ useEffect(() => {
   }
 
   function openPlannerEventEdit(event: CalendarEvent) {
+    setPlannerEditingEvent(event);
     const parentId = parentIdForPlannerOccurrence(event);
     const parentEvent = parentId ? calendarEvents.find((item) => item.id === parentId) : null;
     const parentRule = parseWeeklyRecurrenceRule(parentEvent?.recurrenceRule);
@@ -8332,6 +8344,7 @@ useEffect(() => {
   function closePlannerEventModal() {
     if (plannerEventSaving) return;
     setPlannerEventModalOpen(false);
+    setPlannerEditingEvent(null);
     setPlannerEventDraft(null);
     setPlannerEventMoreDetailsOpen(false);
     setPlannerEventTypeChooserOpen(false);
@@ -8463,6 +8476,7 @@ useEffect(() => {
         : [...prev, savedEvent];
     });
     setPlannerEventModalOpen(false);
+    setPlannerEditingEvent(null);
     setPlannerEventDraft(null);
   }
 
@@ -8482,6 +8496,7 @@ useEffect(() => {
 
     setCalendarEvents((prev) => prev.filter((event) => event.id !== plannerEventDraft.id));
     setPlannerEventModalOpen(false);
+    setPlannerEditingEvent(null);
     setPlannerEventDraft(null);
   }
 
@@ -8531,6 +8546,7 @@ useEffect(() => {
         : [...prev, savedEvent];
     });
     setPlannerEventModalOpen(false);
+    setPlannerEditingEvent(null);
     setPlannerEventDraft(null);
   }
 
@@ -9516,9 +9532,19 @@ useEffect(() => {
   }
 
   function plannerDateItemTone(item: PlannerDateItem, date: string) {
-    const temporalState = plannerItemTemporalState(item, clientToday, date);
-    if (item.sourceType === "task_deadline") return plannerDeadlineTone(item.task, temporalState);
-    return plannerEventTone(plannerYearItemEventType(item), temporalState);
+    return `border-slate-900/10 text-slate-950 ${plannerPastSoftening(plannerItemTemporalState(item, clientToday, date))}`;
+  }
+
+  function plannerItemClassification(item: PlannerDateItem) {
+    return classifyPlannerItem(item, plannerPreferences);
+  }
+
+  function plannerItemColour(item: PlannerDateItem) {
+    return PLANNER_CATEGORIES[plannerItemClassification(item).category][1];
+  }
+
+  function plannerItemBackground(item: PlannerDateItem) {
+    return `color-mix(in srgb, ${plannerItemColour(item)} 62%, white)`;
   }
 
   function plannerItemTimeRangeLabel(item: PlannerDateItem, date: string) {
@@ -9561,12 +9587,15 @@ useEffect(() => {
   }
 
   function plannerAgendaAppearance(item: PlannerDateItem) {
-    const type = plannerYearItemEventType(item) ?? "personal";
+    const classification = plannerItemClassification(item);
+    const [label, colour] = PLANNER_CATEGORIES[classification.category];
     return {
       key: plannerDateItemKey(item, "agenda"),
-      colour: PLANNER_EVENT_PALETTE[type].color,
-      label: plannerEventTypeLabel(type),
-      icon: <PlannerEventTypeIcon eventType={type} standalone />,
+      colour,
+      label,
+      type: classification.type,
+      multiDayTrip: plannerIsMultiDayTrip(item, classification),
+      icon: <PlannerSemanticIcon classification={classification} standalone />,
     };
   }
 
@@ -9630,7 +9659,7 @@ useEffect(() => {
                           <span
                             key={plannerDateItemKey(item, `mobile-month-dot-${day.date}`)}
                             className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: PLANNER_EVENT_PALETTE[plannerYearItemEventType(item)].color }}
+                            style={{ backgroundColor: plannerItemColour(item) }}
                           />
                         ))}
                         {hiddenCount ? <span className="text-[9px] font-medium text-slate-400">+{hiddenCount}</span> : null}
@@ -9655,6 +9684,7 @@ useEffect(() => {
                           span.startsBefore ? "rounded-l-sm" : "rounded-l-full"
                         } ${span.endsAfter ? "rounded-r-sm" : "rounded-r-full"} ${plannerDateItemTone(span.item, week[span.startIndex]?.date ?? plannerAnchor)}`}
                         style={{
+                          backgroundColor: plannerItemBackground(span.item),
                           gridColumn: `${span.startIndex + 1} / span ${span.span}`,
                           gridRow: index + 1,
                         }}
@@ -9706,11 +9736,11 @@ useEffect(() => {
                           className="flex w-full items-center gap-3 py-3 text-left"
                         >
                           {item.sourceType === "task_deadline" ? (
-                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#FE7877] text-white">
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-950" style={{ backgroundColor: plannerItemColour(item) }}>
                               <Flag className="h-3.5 w-3.5" aria-hidden="true" />
                             </span>
                           ) : (
-                            <PlannerEventTypeIcon eventType={plannerYearItemEventType(item)} />
+                            <PlannerSemanticIcon classification={plannerItemClassification(item)} />
                           )}
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium text-slate-800">{plannerItemTitle(item)}</span>
@@ -9733,22 +9763,12 @@ useEffect(() => {
   }
 
   function renderPlannerEventLegend() {
-    return (
-      <div className="flex items-center gap-x-3 gap-y-1 overflow-x-auto px-1 pb-1 text-[10px] font-medium text-slate-500 sm:flex-wrap sm:overflow-visible sm:pb-0">
-        {PLANNER_EVENT_TYPES.map((option) => (
-          <div key={option.id} className="inline-flex shrink-0 items-center gap-1.5">
-            <span
-              className={`flex h-4 w-4 items-center justify-center rounded-full ${plannerYearMarkerTone(
-                option.id
-              )}`}
-            >
-              <PlannerYearMarkerIcon eventType={option.id} />
-            </span>
-            <span>{option.label}</span>
-          </div>
-        ))}
-      </div>
-    );
+    return <div className="flex items-center gap-x-3 gap-y-1 overflow-x-auto px-1 pb-1 text-[10px] font-medium text-slate-500 sm:flex-wrap sm:overflow-visible sm:pb-0">
+      {Object.entries(PLANNER_CATEGORIES).map(([id, [label, colour]]) => <div key={id} className="inline-flex shrink-0 items-center gap-1.5">
+        <span className="size-3 rounded-full border border-slate-900/10" style={{ backgroundColor: colour }} aria-hidden />
+        <span>{label}</span>
+      </div>)}
+    </div>;
   }
 
   function renderPlannerMonthGrid(grid: PlannerMonthGridData, density: "normal" | "three_month" = "normal") {
@@ -9846,15 +9866,16 @@ useEffect(() => {
                                 plannerDateItemTone(item, day.date)
                               }`}
                               title={plannerItemTitle(item)}
+                              style={{ backgroundColor: plannerItemBackground(item) }}
                             >
                               {prefix ? (
                                 <span className="shrink-0 tabular-nums opacity-65">{prefix}</span>
                               ) : item.sourceType === "task_deadline" ? (
                                 <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
                               ) : item.sourceType === "google_event" ? (
-                                <PlannerEventTypeIcon eventType={googleEventPlannerCategory(item.event)} />
+                                <PlannerSemanticIcon classification={plannerItemClassification(item)} />
                               ) : (
-                                <PlannerEventTypeIcon eventType={item.event.eventType} />
+                                <PlannerSemanticIcon classification={plannerItemClassification(item)} />
                               )}
                               <span className="truncate">{plannerItemTitle(item)}</span>
                             </button>
@@ -9895,15 +9916,16 @@ useEffect(() => {
                               plannerDateItemTone(span.item, plannerWeekDays[span.startIndex] ?? plannerWeekStart)
                           }`}
                           style={{
+                            backgroundColor: plannerItemBackground(span.item),
                             gridColumn: `${span.startIndex + 1} / span ${span.span}`,
                             gridRow: index + 1,
                           }}
                           title={plannerItemTitle(span.item)}
                         >
                           {span.item.sourceType === "calendar_event" ? (
-                            <PlannerEventTypeIcon eventType={span.item.event.eventType} />
+                            <PlannerSemanticIcon classification={plannerItemClassification(span.item)} />
                           ) : span.item.sourceType === "google_event" ? (
-                            <PlannerEventTypeIcon eventType={googleEventPlannerCategory(span.item.event)} />
+                            <PlannerSemanticIcon classification={plannerItemClassification(span.item)} />
                           ) : (
                             <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
                           )}
@@ -10928,6 +10950,8 @@ useEffect(() => {
                         disabled={googleCalendarSyncing || !googleCalendars.some((calendar) => calendar.selected)}
                         onClick={() => { setPlannerSettingsOpen(false); void syncGoogleCalendarsNow(); }}>Sync now</button>
                     </> : <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => window.location.assign("/api/google/auth/start")}>Connect Google Calendar</button>}
+                    <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100"
+                      onClick={() => { setPlannerSettingsOpen(false); setPlannerPreferencesOpen(true); }}>Hidden events &amp; rules</button>
                     <details className="px-3 py-2">
                       <summary className="cursor-pointer">Utilities</summary>
                       <div className="mt-1 max-h-[50dvh] overflow-y-auto">{renderSettingsUtilities()}</div>
@@ -10992,6 +11016,7 @@ useEffect(() => {
                             <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                               {new Intl.DateTimeFormat("en", { weekday: "short" }).format(date)}
                             </div>
+                            <div className="relative">
                             <div
                               className={`mx-auto mt-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
                                 isToday
@@ -11002,6 +11027,13 @@ useEffect(() => {
                               }`}
                             >
                               {date.getDate()}
+                            </div>
+                              <div className="absolute inset-y-0 right-0 flex items-center gap-0.5">
+                                {plannerAgendaItems(day).filter((item) => item.sourceType !== "task_deadline" && !item.event.allDay &&
+                                  eventLocalDate(item.event.startAt) === day && plannerItemClassification(item).type === "flight").map((item) =>
+                                  <button type="button" key={plannerDateItemKey(item, "flight")} onClick={() => openPlannerDateItem(item)}
+                                    aria-label={`Flight: ${plannerItemTitle(item)}`}><PlannerSemanticIcon classification={plannerItemClassification(item)} /></button>)}
+                              </div>
                             </div>
                           </div>
                         );
@@ -11053,15 +11085,16 @@ useEffect(() => {
                                     plannerDateItemTone(span.item, plannerWeekDays[span.startIndex] ?? plannerWeekStart)
                                   }`}
                                   style={{
+                                    backgroundColor: plannerItemBackground(span.item),
                                     gridColumn: `${span.startIndex + 1} / span ${span.span}`,
                                     gridRow: index + 1,
                                   }}
                                   title={plannerItemTitle(span.item)}
                                 >
                                   {span.item.sourceType === "calendar_event" ? (
-                                    <PlannerEventTypeIcon eventType={span.item.event.eventType} />
+                                    <PlannerSemanticIcon classification={plannerItemClassification(span.item)} />
                                   ) : span.item.sourceType === "google_event" ? (
-                                    <PlannerEventTypeIcon eventType={googleEventPlannerCategory(span.item.event)} />
+                                    <PlannerSemanticIcon classification={plannerItemClassification(span.item)} />
                                   ) : (
                                     <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
                                   )}
@@ -11136,7 +11169,7 @@ useEffect(() => {
                                 clientNowMs
                               );
                               const workActionSaving = plannerWorkActionSavingId === layout.event.id;
-                              const temporalState = plannerEventTemporalState(layout.event, clientToday);
+                              const item: PlannerDateItem = { sourceType: "calendar_event", event: layout.event };
 
                               return (
                                 <div
@@ -11147,11 +11180,9 @@ useEffect(() => {
                                     layout.displayOnly ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
                                   } ${
                                     plannerInteraction?.eventId === layout.event.id ? "ring-2 ring-slate-300" : ""
-                                  } ${plannerEventTone(
-                                    layout.event.eventType,
-                                    temporalState
-                                  )}`}
+                                  } ${plannerDateItemTone(item, day)}`}
                                   style={{
+                                    backgroundColor: plannerItemBackground(item),
                                     top: layout.top,
                                     height: layout.height,
                                     left,
@@ -11172,7 +11203,7 @@ useEffect(() => {
                                   }}
                                 >
                                   <div className="flex min-w-0 items-center gap-1 font-medium leading-tight">
-                                    <PlannerEventTypeIcon eventType={layout.event.eventType} />
+                                    <PlannerSemanticIcon classification={plannerItemClassification(item)} />
                                     {inlineStartTime ? (
                                       <span className="shrink-0 tabular-nums opacity-70">{inlineStartTime}</span>
                                     ) : null}
@@ -11254,18 +11285,16 @@ useEffect(() => {
                               const timeRange = `${formatPlannerEventTime(googleEvent.startAt)}${
                                 googleEvent.endAt ? `-${formatPlannerEventTime(googleEvent.endAt)}` : ""
                               }`;
-                              const temporalState = googleEventTemporalState(googleEvent, clientToday);
+                              const item: PlannerDateItem = { sourceType: "google_event", event: googleEvent };
 
                               return (
                                 <div
                                   key={`${day}-${googleEvent.id}`}
                                   role="button"
                                   tabIndex={0}
-                                  className={`absolute z-20 select-none overflow-hidden rounded-xl border px-2 py-1.5 text-[11px] ${plannerEventTone(
-                                    googleEventPlannerCategory(googleEvent),
-                                    temporalState
-                                  )}`}
+                                  className={`absolute z-20 select-none overflow-hidden rounded-xl border px-2 py-1.5 text-[11px] ${plannerDateItemTone(item, day)}`}
                                   style={{
+                                    backgroundColor: plannerItemBackground(item),
                                     top: layout.top,
                                     height: layout.height,
                                     left,
@@ -11278,7 +11307,7 @@ useEffect(() => {
                                   }}
                                 >
                                   <div className="flex min-w-0 items-center gap-1 font-medium leading-tight">
-                                    <PlannerEventTypeIcon eventType={googleEventPlannerCategory(googleEvent)} />
+                                    <PlannerSemanticIcon classification={plannerItemClassification(item)} />
                                     {!googleEvent.endAt ? (
                                       <span className="shrink-0 tabular-nums opacity-70">{formatPlannerEventTime(googleEvent.startAt)}</span>
                                     ) : null}
@@ -11472,13 +11501,10 @@ useEffect(() => {
                                   const span = plannerItemDateSpan(item);
                                   return !span || span.start === span.end;
                                 });
-                                const markerTypes = Array.from(new Set(items.map(plannerYearItemEventType))).slice(0, 3);
-                                const markerTemporalStates = new Map(
-                                  markerTypes.map((eventType) => {
-                                    const item = items.find((candidate) => plannerYearItemEventType(candidate) === eventType);
-                                    return [eventType, item ? plannerItemTemporalState(item, clientToday, day.date) : plannerTemporalStateForDate(day.date, clientToday)];
-                                  })
-                                );
+                                const markers = [...new Map(items.map((item) => {
+                                  const value = plannerItemClassification(item);
+                                  return [`${value.category}:${value.type}`, value] as const;
+                                })).entries()].slice(0, 3);
                                 const isToday = day.date === clientToday;
                                 const dayTemporalState = plannerTemporalStateForDate(day.date, clientToday);
 
@@ -11515,41 +11541,30 @@ useEffect(() => {
                                     aria-label={`Open week containing ${day.date}`}
                                   >
                                     {Number(day.date.slice(8, 10))}
-                                    {markerTypes.length ? (
+                                    {markers.length ? (
                                       <span className="absolute -bottom-1 left-1/2 flex -translate-x-1/2 gap-0.5">
-                                        {markerTypes.map((eventType) => (
-                                          <span
-                                            key={eventType}
-                                            className={`inline-flex ${plannerYearMarkerTone(
-                                              eventType,
-                                              markerTemporalStates.get(eventType) ?? plannerTemporalStateForDate(day.date, clientToday)
-                                            )}`}
-                                          >
-                                            <PlannerYearMarkerIcon eventType={eventType} />
-                                          </span>
-                                        ))}
+                                        {markers.map(([key, classification]) => <PlannerSemanticIcon key={key} classification={classification} />)}
                                       </span>
                                     ) : null}
                                   </button>
                                 );
                               })}
                               {visibleSpanItems.map((span, spanIndex) => {
-                                const eventType = plannerYearItemEventType(span.item);
-                                const temporalState = plannerItemTemporalState(span.item, clientToday);
                                 return (
                                   <div
                                     key={plannerAllDaySpanKey(span, `${month.id}-year-${weekIndex}`)}
                                     className={`absolute grid h-3.5 min-w-0 grid-cols-[auto_1fr] items-center gap-0.5 overflow-hidden border px-1 text-[8px] font-medium leading-none ${
                                       span.startsBefore ? "rounded-l-sm" : "rounded-l-full"
-                                    } ${span.endsAfter ? "rounded-r-sm" : "rounded-r-full"} ${plannerYearPillTone(eventType, temporalState)}`}
+                                    } ${span.endsAfter ? "rounded-r-sm" : "rounded-r-full"} ${plannerDateItemTone(span.item, plannerAnchor)}`}
                                     style={{
+                                      backgroundColor: plannerItemBackground(span.item),
                                       left: `calc(${(span.startIndex / 7) * 100}% + 2px)`,
                                       right: `calc(${((7 - span.startIndex - span.span) / 7) * 100}% + 2px)`,
                                       top: 25 + spanIndex * 13,
                                     }}
                                     title={plannerItemTitle(span.item)}
                                   >
-                                    <PlannerYearMarkerIcon eventType={eventType} />
+                                    <PlannerSemanticIcon classification={plannerItemClassification(span.item)} />
                                     {span.span >= 3 ? <span className="truncate">{plannerItemTitle(span.item)}</span> : null}
                                   </div>
                                 );
@@ -13093,32 +13108,9 @@ useEffect(() => {
             <div className="rounded-2xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs text-slate-500">
               Read-only from {googleEventDetail.calendarSummary}
             </div>
-            <Field label="Pineapple category">
-              <select
-                value={googleEventDetail.categoryOverride ?? ""}
-                disabled={googleCalendarSaving}
-                onChange={(e) =>
-                  updateGoogleEventLocalCategory(
-                    googleEventDetail,
-                    e.target.value ? (e.target.value as CalendarEventType) : null
-                  )
-                }
-                className="h-10 w-full rounded-[16px] border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-slate-200"
-              >
-                <option value="">
-                  Calendar default ({plannerEventTypeLabel(googleEventDetail.calendarDefaultCategory)})
-                </option>
-                {PLANNER_EVENT_TYPES.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
-                <PlannerEventTypeIcon eventType={googleEventPlannerCategory(googleEventDetail)} />
-                <span>Currently shown as {plannerEventTypeLabel(googleEventPlannerCategory(googleEventDetail))}</span>
-              </div>
-            </Field>
+            <PlannerClassificationEditor key={plannerIdentity({ sourceType: "google_event", event: googleEventDetail }).event}
+              item={{ sourceType: "google_event", event: googleEventDetail }} preferences={plannerPreferences}
+              ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} onHide={() => setGoogleEventDetail(null)} />
             <ReminderPreferenceControl
               sourceType="google_event"
               sourceId={googleEventDetail.id}
@@ -13138,7 +13130,8 @@ useEffect(() => {
                   : `${formatPlannerEventTime(googleEventDetail.startAt)}${googleEventDetail.endAt ? ` - ${formatPlannerEventTime(googleEventDetail.endAt)}` : ""}`}
               </div>
             </div>
-            {googleEventDetail.location ? (
+            {googleEventDetail.location?.trim() && normalizePlannerTitle(googleEventDetail.location) !==
+              normalizePlannerTitle(PLANNER_CATEGORIES[plannerItemClassification({ sourceType: "google_event", event: googleEventDetail }).category][0]) ? (
               <div className="text-sm text-slate-600">
                 <span className="font-medium text-slate-700">Location:</span> {googleEventDetail.location}
               </div>
@@ -13160,6 +13153,11 @@ useEffect(() => {
             ) : null}
           </div>
         ) : null}
+      </Modal>
+
+      <Modal open={plannerPreferencesOpen} title="Planner preferences" ariaLabel="Planner preferences" onClose={() => setPlannerPreferencesOpen(false)}>
+        <PlannerPreferenceSettings preferences={plannerPreferences} ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} />
+        <button type="button" onClick={() => setPlannerPreferencesOpen(false)} className="mt-4 rounded-full border border-slate-200 px-4 py-2 text-sm">Close</button>
       </Modal>
 
       {/* Planner event modal */}
@@ -13222,6 +13220,10 @@ useEffect(() => {
               />
             </Field>
 
+            {plannerEventModalMode === "edit" && plannerEditingEvent ? <PlannerClassificationEditor
+              key={plannerIdentity({ sourceType: "calendar_event", event: plannerEditingEvent }).event}
+              item={{ sourceType: "calendar_event", event: plannerEditingEvent }} preferences={plannerPreferences}
+              ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} onHide={closePlannerEventModal} /> : null}
             {plannerEventError ? (
               <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {plannerEventError}
@@ -14019,6 +14021,9 @@ useEffect(() => {
             <TaskEditorFields task={draft} categories={categories.filter(c=>!c.archived||c.id===draft.courseId)} logged={loggedHoursByTask[draft.id] ?? 0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>setDraft(changes.status ? applyTaskStatus({...draft,...changes},changes.status) : {...draft,...changes})} />
 
 
+            {mode === "planner" && editingPlannerTaskDeadline && draft.due ? <PlannerClassificationEditor
+              item={{ sourceType: "task_deadline", task: draft, date: draft.due }} preferences={plannerPreferences}
+              ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} onHide={closeTaskEdit} /> : null}
             {taskFormError ? <div role="alert" className="text-xs text-rose-600">{taskFormError}</div> : null}
           </div>
         )}
