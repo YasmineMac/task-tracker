@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { MapPin, Plane, Plus } from "lucide-react";
 import { eventLocalDate, plannerItemTitle, type PlannerDateItem } from "./plannerDomain";
-import { plannerAgenda } from "./plannerAgenda";
+import { layoutPlannerWeekLabels, plannerAgenda } from "./plannerAgenda";
 import { normalizePlannerTitle, plannerIsContext, type SemanticType } from "./plannerSemantics";
 
 const weekday = new Intl.DateTimeFormat("en", { weekday: "long" });
@@ -11,7 +11,7 @@ const weekdayShort = new Intl.DateTimeFormat("en", { weekday: "short" });
 const month = new Intl.DateTimeFormat("en", { month: "long" });
 const monthShort = new Intl.DateTimeFormat("en", { month: "short" });
 const fullDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long" });
-const hourMarks = Array.from({ length: 24 }, (_, hour) => hour);
+const hourMarks = [0, 3, 6, 9, 12, 15, 18, 21];
 
 type AgendaProps = {
   itemsForDate: (date: string) => PlannerDateItem[];
@@ -81,13 +81,14 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
       const date = new Date(`${iso}T00:00:00`);
       const events = itemsForDate(iso);
       const scheduled = events.filter((item) => !appearance(item).multiDayTrip && !plannerIsContext(item));
-      const { timed, untimed, lanes } = plannerAgenda(iso, scheduled);
+      const { timed, untimed } = plannerAgenda(iso, scheduled);
+      const { labels, lanes } = layoutPlannerWeekLabels(timed);
       const context = plannerAgenda(iso, events.filter(plannerIsContext));
       const dayNotes = [...untimed, ...context.untimed, ...context.timed].filter(({ item }) => !appearance(item).multiDayTrip);
       const flights = events.filter((item) => item.sourceType !== "task_deadline" && !item.event.allDay &&
         eventLocalDate(item.event.startAt) === iso && appearance(item).type === "flight");
       return <article key={iso} data-planner-week-day={iso}
-        className="grid min-w-0 grid-cols-[3.55rem_minmax(0,1fr)_2.35rem] gap-x-1 rounded-[19px] border border-white/95 bg-gradient-to-br from-white/95 to-slate-100/85 px-1.5 py-2.5 text-slate-950 shadow-[0_1px_4px_rgba(15,23,42,0.06)]">
+        className="grid min-w-0 grid-cols-[3.55rem_minmax(0,1fr)_2.35rem] gap-x-1 rounded-[19px] border border-white/95 bg-gradient-to-br from-white/95 to-slate-100/85 px-1.5 py-2 text-slate-950 shadow-[0_1px_4px_rgba(15,23,42,0.06)]">
         <div className="grid content-center border-r border-slate-200/85">
           <button type="button" onClick={() => openDay(iso)} aria-label={`Open ${fullDate.format(date)}`} aria-current={iso === today ? "date" : undefined}
             className="rounded-l-xl text-center">
@@ -115,18 +116,18 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
               if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) start.moved = true;
             }}
             onPointerCancel={() => { if (gesture.current) gesture.current.moved = true; }}>
-            <div className="relative w-[calc(24*clamp(22px,6.1vw,32px))]" style={{ height: Math.max(61, 23 + lanes * 25) }}>
+            <div className="relative w-[calc(24*clamp(22px,6.1vw,32px))]" style={{ height: Math.max(52, 18 + lanes * 25) }}>
               {hourMarks.map((hour) => {
-                const major = hour >= 9 && hour <= 18 && hour % 3 === 0;
-                const show = major || hour % 3 === 0;
-                return <div key={hour} className={`pointer-events-none absolute inset-y-0 border-l ${major ? "border-slate-900/22" : "border-slate-900/4"}`}
+                const major = hour >= 9 && hour <= 18;
+                return <div key={hour} className={`pointer-events-none absolute inset-y-0 ${major ? "border-l border-slate-900/12" : ""}`}
                   style={{ left: `${hour / 24 * 100}%` }}>
-                  {show ? <span className={`absolute left-1 whitespace-nowrap text-[10px] tabular-nums ${major ? "font-semibold" : ""}`}>{hour % 12 || 12}{hour < 12 ? "am" : "pm"}</span> : null}
+                  <span className="absolute left-1 whitespace-nowrap text-[10px] font-medium tabular-nums text-slate-500">{hour % 12 || 12}{hour < 12 ? "am" : "pm"}</span>
                 </div>;
               })}
-              {timed.map(({ item, time, start, end, lane }) => {
+              {labels.map(({ item, time, start, end, left, right, labelStart, labelWidth, lane }) => {
                 const visual = appearance(item);
-                const showIcon = (["flight", "class", "exam", "deadline"].includes(visual.type)) && end - start >= 55;
+                const footprint = right - left;
+                const showIcon = ["flight", "class", "exam", "deadline"].includes(visual.type) && end - start >= 240;
                 return <button key={visual.key} type="button" aria-label={`${plannerItemTitle(item)}, ${time}`}
                   title={`${plannerItemTitle(item)} · ${time}`}
                   onClick={(event) => {
@@ -135,10 +136,15 @@ export function PlannerWeekAgenda({ dates, today, itemsForDate, appearance, open
                     if (event.detail && initial && (initial.moved || Math.abs((viewport?.scrollLeft ?? 0) - initial.scroll) > 8)) return;
                     openItem(item);
                   }}
-                  className="absolute h-[22px] min-w-[4px] truncate rounded-full text-center text-[11px] font-semibold text-slate-950 focus-visible:z-10 focus-visible:outline focus-visible:outline-2"
-                  style={{ left: `${start / 1440 * 100}%`, width: start === end ? 15 : `${(end - start) / 1440 * 100}%`, top: 21 + lane * 25,
-                    backgroundColor: `color-mix(in srgb, ${visual.colour} 88%, #fff)`, boxShadow: "inset 0 0 0 1px #19263818" }}>
-                  {showIcon ? <span className="flex items-center justify-center gap-0.5 px-0.5 [&_svg]:size-3">{visual.icon}<span className="min-w-0 truncate">{plannerItemTitle(item)}</span></span> : plannerItemTitle(item)}
+                  className="absolute h-[23px] text-left text-[11px] font-semibold text-slate-950 focus-visible:z-10 focus-visible:outline focus-visible:outline-2"
+                  style={{ left: `${left / 1440 * 100}%`, width: `${footprint / 1440 * 100}%`, top: 17 + lane * 25 }}>
+                  <span className="absolute top-0 flex h-[18px] min-w-0 items-center gap-0.5 rounded-[5px] px-1 [&_svg]:size-3"
+                    style={{ left: `${(labelStart - left) / footprint * 100}%`, width: `${labelWidth / footprint * 100}%`,
+                      backgroundColor: `color-mix(in srgb, ${visual.colour} 74%, white)` }}>
+                    {showIcon ? visual.icon : null}<span className="min-w-0 truncate">{plannerItemTitle(item)}</span>
+                  </span>
+                  <span aria-hidden data-planner-event-duration className="absolute bottom-0 h-[3px] min-w-[2px] rounded-sm"
+                    style={{ left: `${(start - left) / footprint * 100}%`, width: `${(end - start) / footprint * 100}%`, backgroundColor: visual.colour }} />
                 </button>;
               })}
             </div>

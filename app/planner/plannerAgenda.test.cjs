@@ -9,7 +9,7 @@ process.env.TZ = "Europe/Madrid";
 function load(file, dependencies = {}) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(join(__dirname, file), "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports, Date, Intl, require: (path) => dependencies[path] });
   return exports;
 }
@@ -116,4 +116,59 @@ test("flight badges need an explicitly timed flight; trips and closures stay dis
   assert.notEqual(classify("Flight to London", { allDay: true, startDate: "2024-01-01" }).type, "flight");
   assert.equal(semantics.plannerIsContext(item({ title: "University closure" })), true);
   assert.equal(semantics.plannerIsContext(item({ title: "Winter breaks" })), true);
+});
+
+test("specific academic assessments retain deadline semantics across Planner sources", () => {
+  const title = "Final thesis presentation";
+  const task = { sourceType: "task_deadline", task: { id: "thesis-task", title, courseId: "thesis", deadlineMode: "date", due: "2026-12-18" }, date: "2026-12-18" };
+  const native = item({ id: "local", eventType: "deadline", title, allDay: true, startDate: task.date, endDate: task.date, timezone: "Europe/Madrid", metadata: { timeMode: "date_only" } });
+  const google = item({
+    id: "cache-deadline", googleCalendarId: "deadlines@example.org", googleEventId: "assessment", googleInstanceId: "assessment",
+    calendarSummary: "Assessment dates", calendarDefaultCategory: "deadline", resolvedCategory: "deadline",
+    title, allDay: true, startDate: task.date, endDate: task.date, timezone: "Europe/Madrid",
+  }, "google_event");
+  for (const candidate of [task, native, google]) {
+    const semantic = semantics.classifyPlannerItem(candidate, {});
+    assert.equal(semantic.category, "university");
+    assert.equal(semantic.type, "deadline");
+  }
+  assert.equal(classify("TERM I FINALS", { calendarSummary: "General calendar" }).type, "exam");
+  assert.equal(classify("TERM I FINALS").category, "university");
+  assert.equal(classify("Cup finals", { calendarSummary: "General calendar" }).category, "uncategorised");
+  assert.equal(classify("Spanish class", { calendarSummary: "University" }).category, "languages");
+  assert.equal(classify("Spanish class", { calendarSummary: "University" }).type, "class");
+});
+
+test("extended non-recurring destination stays become trips, without inferring flights from boundaries", () => {
+  const travel = {
+    id: "cache-trip", googleEventId: "destination", googleInstanceId: "destination", googleCalendarId: "personal@example.org",
+    calendarSummary: "Personal", calendarColor: "#e11d48", title: "Abu Dhabi", allDay: true,
+    startDate: "2026-12-15", endDate: "2027-01-10", timezone: "Europe/Madrid", status: "confirmed",
+  };
+  const trip = item(travel, "google_event");
+  const semantic = semantics.classifyPlannerItem(trip, {});
+  assert.equal(semantic.category, "travel");
+  assert.equal(semantic.type, "trip");
+  assert.equal(semantics.plannerIsMultiDayTrip(trip, semantic), true);
+  assert.equal(classify("Lisbon", { ...travel, title: "Lisbon" }).type, "trip");
+  assert.equal(semantics.classifyPlannerItem(item({ ...travel, endDate: travel.startDate }, "google_event"), {}).category, "uncategorised");
+  assert.equal(semantics.classifyPlannerItem(item({ ...travel, recurringEventId: "recurring" }, "google_event"), {}).category, "uncategorised");
+  assert.equal(semantics.classifyPlannerItem(item({ ...travel, title: "Alex" }, "google_event"), {}).category, "uncategorised");
+  const key = "event:" + semantics.plannerIdentity(trip).event;
+  const override = semantics.classifyPlannerItem(trip, { [key]: { kind: "event", classification: { category: "career", type: "meeting" } } });
+  assert.equal(override.type, "meeting");
+});
+
+test("Week label footprints stay separate and preserve exact timing", () => {
+  const event = (title, startAt, endAt) => item({ title, startAt: "2026-12-13T" + startAt + ":00+01:00", endAt: "2026-12-13T" + endAt + ":00+01:00" });
+  const { timed } = plannerAgenda("2026-12-13", [
+    event("Spanish class", "09:00", "09:40"), event("Next appointment", "10:00", "10:30"), event("Late flight", "23:00", "23:45"),
+  ]);
+  const { labels, lanes } = load("plannerAgenda.ts", { "./plannerDomain": domain }).layoutPlannerWeekLabels(timed);
+  assert.equal(lanes, 2);
+  assert.equal(labels[0].end - labels[0].start, 40);
+  assert.equal(labels[0].labelWidth, 254);
+  assert.notEqual(labels[0].lane, labels[1].lane);
+  assert.equal(labels[2].right, 1440);
+  assert.equal(labels[2].end - labels[2].start, 45);
 });

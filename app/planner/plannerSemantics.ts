@@ -74,6 +74,33 @@ const broad: [SemanticCategory, RegExp][] = [
   ["fitness", /^(run|running|gym)$|\b(exercise session|strength training|running session|yoga class|gym session|marathon training)\b/],
 ];
 
+const academicAssessment = /\bthesis (?:proposal |final )?(?:presentations?|defen[cs]es?|vivas?|submissions?|drafts?|review|deadline)\b|\b(?:presentations?|defen[cs]es?|vivas?|submissions?) (?:of |for )?(?:the )?thesis\b/;
+const termFinals = /\bterm (?:[ivx]+|[1-9][0-9]*|one|two|three) (?:finals|exams|examinations)\b/;
+
+// A bare place name carries travel meaning only when the calendar shape supports it.
+const destinations = new Set([
+  "abu dhabi", "dubai", "ras al khaimah", "united arab emirates", "uae", "doha", "qatar",
+  "barcelona", "madrid", "valencia", "alicante", "malaga", "lisbon", "porto", "london",
+  "paris", "rome", "milan", "amsterdam", "berlin", "new york", "istanbul", "tokyo",
+]);
+
+function hasDestinationStay(item: PlannerDateItem, title: string) {
+  if (item.sourceType === "task_deadline") return false;
+  const event = item.event;
+  const recurring = item.sourceType === "google_event" ? item.event.recurringEventId
+    : item.event.recurrenceRule || item.event.recurrenceParentId;
+  if (recurring) return false;
+  const from = Date.parse(event.allDay ? event.startDate ?? "" : event.startAt ?? "");
+  const to = Date.parse(event.allDay ? event.endDate ?? "" : event.endAt ?? "");
+  // Google and local all-day records both use inclusive end dates in Planner.
+  const length = (to - from) / 86_400_000 + (event.allDay ? 1 : 0);
+  if (!(length >= 3)) return false;
+  const location = normalizePlannerTitle(event.location ?? "");
+  const source = item.sourceType === "google_event" ? normalizePlannerTitle(item.event.calendarSummary ?? "") : "";
+  return destinations.has(title) || (destinations.has(location) && /^(vacation|holiday|away|out of town)$/.test(title)) ||
+    (/\b(travel|trips|vacations)\b/.test(source) && /\b(vacation|holiday|stay in)\b/.test(title));
+}
+
 export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerPreferences): Classification {
   const identity = plannerIdentity(item);
   const title = normalizePlannerTitle(item.sourceType === "task_deadline" ? item.task.title : item.event.title);
@@ -103,6 +130,8 @@ export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerP
 
   const event = item.sourceType === "task_deadline" ? null : item.event;
   const metadata = item.sourceType === "calendar_event" ? item.event.metadata : undefined;
+  const source = item.sourceType === "google_event" ? normalizePlannerTitle(item.event.calendarSummary ?? "") : "";
+  const academicSource = /\b(academic|university|iaac)\b/.test(source);
   const description = normalizePlannerTitle([event?.description, metadata?.origin, metadata?.destination]
     .filter((value): value is string => typeof value === "string").join(" "));
   const content = title + " " + description;
@@ -111,19 +140,25 @@ export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerP
   const explicitFlight = /^(flight($| (to|from|[a-z]{2} ?[0-9])\b)|boarding( a)? flight\b)/.test(title)
     || (legacy === "travel" && /^flight\b/.test(title) && !/\b(school|training|planning|simulation)\b/.test(title));
   const flight = !event?.allDay && !!event?.startAt && explicitFlight;
-  const trip = (/\btrip\b/.test(title) && !/\b(planning|insurance|review)\b/.test(title)) || (legacy === "travel" && event?.allDay && !!event.endDate && event.endDate > (event.startDate ?? ""));
+  const trip = hasDestinationStay(item, title) ||
+    (legacy === "travel" && !!metadata?.origin && !!metadata?.destination && !flight) || (/\btrip\b/.test(title) && !/\b(planning|insurance|review)\b/.test(title)) || (legacy === "travel" && event?.allDay && !!event.endDate && event.endDate > (event.startDate ?? ""));
+  const academicFinals = termFinals.test(title) || academicSource && /^(?:finals|final exams|final examinations)$/.test(title);
+  const academic = academicFinals || academicAssessment.test(title) || academicAssessment.test(description);
   const category = isContext ? "uncategorised" : exact.get(title)
+    ?? (academic ? "university" : undefined)
     ?? specific.find(([, match]) => match.test(content))?.[0]
     ?? broad.find(([, match]) => match.test(title))?.[0]
     ?? (flight || trip || legacy === "travel" ? "travel"
       : legacy === "active" ? "fitness"
         : legacy === "social" ? "social"
-          : item.sourceType === "google_event" && /\b(academic|university|iaac)\b/.test(normalizePlannerTitle(item.event.calendarSummary ?? "")) &&
+          : academicSource &&
             /\b(class|lecture|seminar|submission|coursework)\b/.test(title) ? "university" : "uncategorised");
+  const importedAcademicDeadline = item.sourceType === "google_event" && academic &&
+    item.event.calendarDefaultCategory === "deadline" && (item.event.allDay || !item.event.endAt);
   const type: SemanticType = isContext ? "general"
-    : item.sourceType === "task_deadline" || legacy === "deadline" || /\b(deadline|submission due)\b/.test(title) ? "deadline"
+    : item.sourceType === "task_deadline" || legacy === "deadline" || importedAcademicDeadline || /\b(deadline|submission due)\b/.test(title) ? "deadline"
     : flight ? "flight" : trip ? "trip"
-    : /\b(exam|examination)\b/.test(title) ? "exam"
+    : academicFinals || /\b(exams?|examinations?)\b/.test(title) ? "exam"
     : /\bpresentation\b/.test(title) ? "presentation"
     : /\bcall\b/.test(title) ? "call"
     : legacy === "class" || /\b(class|lecture|seminar)\b/.test(title) ? "class"

@@ -1,4 +1,4 @@
-import { getCalendarEventDaypart, getCalendarEventTimeMode, type PlannerDateItem } from "./plannerDomain";
+import { getCalendarEventDaypart, getCalendarEventTimeMode, plannerItemTitle, type PlannerDateItem } from "./plannerDomain";
 
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const monthDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
@@ -59,4 +59,23 @@ export function plannerAgenda(date: string, items: PlannerDateItem[]) {
     return { ...event, lane };
   });
   return { untimed, timed: events, lanes: laneEnds.length, minutes: timed.reduce((sum, item) => sum + item.minutes, 0) };
+}
+
+export function layoutPlannerWeekLabels(events: ReturnType<typeof plannerAgenda>["timed"]) {
+  const placements = events.map((event) => {
+    // Estimate readable title space at the narrowest timeline scale while keeping brief labels compact.
+    const titleWidth = 46 + [...plannerItemTitle(event.item)].length * 16;
+    const labelWidth = Math.min(330, Math.max(75, titleWidth, event.end - event.start));
+    const labelStart = Math.min(event.start, 1440 - labelWidth);
+    return { ...event, labelStart, labelWidth, left: labelStart, right: Math.max(event.end, labelStart + labelWidth) };
+  }).sort((a, b) => a.left - b.left || a.start - b.start);
+  const laneEnds: number[] = [];
+  const labels = placements.map((event) => {
+    // Reserve the entire painted footprint, including both the label and the duration bar.
+    const available = laneEnds.findIndex((end) => end + 8 <= event.left);
+    const lane = available === -1 ? laneEnds.length : available;
+    laneEnds[lane] = event.right;
+    return { ...event, lane };
+  });
+  return { labels, lanes: laneEnds.length };
 }
