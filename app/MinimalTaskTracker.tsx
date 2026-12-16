@@ -174,6 +174,7 @@ import {
   withCalendarTimingMetadata,
 } from "./planner/plannerDomain";
 import { PlannerDayAgenda, PlannerWeekAgenda } from "./planner/PlannerAgenda";
+import { PlannerMobileMonth } from "./planner/PlannerMobileMonth";
 import { PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
 import { classifyPlannerItem, normalizePlannerTitle, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences } from "./planner/plannerSemantics";
 import { loadPlannerPreferences, savePlannerPreference, type PlannerPreferenceAccess } from "./planner/plannerPreferenceStore";
@@ -7329,12 +7330,6 @@ useEffect(() => {
       plannerGoogleEventsForRender
     );
   }, [plannerCalendarEventsForRender, plannerGoogleEventsForRender, plannerTaskDeadlinesByDate, plannerThreeMonths]);
-  const plannerMobileMonthDate = plannerMobileMonthSelectedDate && plannerMonthGrid.eventsByDate[plannerMobileMonthSelectedDate]
-    ? plannerMobileMonthSelectedDate
-    : null;
-  const plannerMobileMonthSelectedItems = plannerMobileMonthDate
-    ? plannerMonthGrid.eventsByDate[plannerMobileMonthDate] ?? []
-    : [];
   const plannerThreeMonthGrids = useMemo(() => {
     return plannerThreeMonths.map((month) =>
       buildPlannerMonthGridData(month, plannerCalendarEventsForRender, plannerTaskDeadlinesByDate, plannerGoogleEventsForRender)
@@ -9547,15 +9542,6 @@ useEffect(() => {
     return `color-mix(in srgb, ${plannerItemColour(item)} 62%, white)`;
   }
 
-  function plannerItemTimeRangeLabel(item: PlannerDateItem, date: string) {
-    if (item.sourceType === "task_deadline" || item.event.allDay) return "";
-    const startAt = item.event.startAt;
-    if (!startAt || eventLocalDate(startAt) !== date) return "";
-    const start = formatPlannerEventTime(startAt);
-    const end = item.event.endAt ? formatPlannerEventTime(item.event.endAt) : "";
-    return end ? `${start}-${end}` : start;
-  }
-
   function plannerMobilePeriodLabel() {
     if (plannerView === "week") return plannerWeekLabel;
     if (plannerView === "month") return plannerMonthLabel;
@@ -9573,15 +9559,6 @@ useEffect(() => {
     else movePlannerYear(direction);
   }
 
-  function formatPlannerSheetDate(date: string) {
-    return new Intl.DateTimeFormat("en", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }).format(new Date(`${date}T00:00:00`));
-  }
-
   function plannerAgendaItems(date: string) {
     return plannerItemsForDate(date, plannerCalendarEventsForRender, plannerTaskDeadlinesByDate, plannerGoogleEventsForRender);
   }
@@ -9597,169 +9574,6 @@ useEffect(() => {
       multiDayTrip: plannerIsMultiDayTrip(item, classification),
       icon: <PlannerSemanticIcon classification={classification} standalone />,
     };
-  }
-
-  function renderPlannerMobileMonth() {
-    const dotLimit = 4;
-    return (
-      <div className="md:hidden">
-        <div className="overflow-hidden rounded-[18px] border border-slate-100 bg-white">
-          <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50/40">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) => (
-              <div key={`mobile-month-${weekday}`} className="py-2 text-center text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                {weekday}
-              </div>
-            ))}
-          </div>
-          {plannerMonthGrid.weeks.map((week, weekIndex) => {
-            const weekSpans = plannerMonthGrid.allDaySpansByWeek[weekIndex] ?? [];
-            return (
-              <div key={`mobile-month-week-${week[0]?.date ?? weekIndex}`} className="relative grid grid-cols-7">
-                {week.map((day) => {
-                  const items = plannerMonthGrid.eventsByDate[day.date] ?? [];
-                  const dotItems = items.filter((item) => {
-                    if (item.sourceType === "task_deadline") return true;
-                    if (item.sourceType === "google_event") return !item.event.allDay;
-                    return !plannerEventRendersAsAllDaySpan(item.event);
-                  });
-                  const visibleDots = dotItems.slice(0, dotLimit);
-                  const hiddenCount = Math.max(0, dotItems.length - visibleDots.length);
-                  const isToday = day.date === clientToday;
-                  const isSelected = day.date === plannerMobileMonthDate;
-                  const dayTemporalState = plannerTemporalStateForDate(day.date, clientToday);
-
-                  return (
-                    <button
-                      key={`mobile-month-day-${day.date}`}
-                      type="button"
-                      onClick={() => setPlannerMobileMonthSelectedDate(day.date)}
-                      className={`relative min-h-[76px] border-b border-r border-slate-100/80 px-1.5 py-1.5 text-left [&:nth-child(7n)]:border-r-0 ${
-                        isSelected
-                          ? "bg-slate-50 ring-1 ring-inset ring-slate-300"
-                          : day.isCurrentMonth
-                            ? "bg-white"
-                            : "bg-slate-50/40"
-                      }`}
-                    >
-                      <span
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${
-                          isToday
-                            ? "bg-slate-900 text-white"
-                            : day.isCurrentMonth
-                              ? dayTemporalState === "past"
-                                ? "text-slate-400"
-                                : "text-slate-700"
-                              : "text-slate-300"
-                        }`}
-                      >
-                        {Number(day.date.slice(8, 10))}
-                      </span>
-                      <div className="mt-4 flex min-h-[12px] flex-wrap items-center gap-1">
-                        {visibleDots.map((item) => (
-                          <span
-                            key={plannerDateItemKey(item, `mobile-month-dot-${day.date}`)}
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: plannerItemColour(item) }}
-                          />
-                        ))}
-                        {hiddenCount ? <span className="text-[9px] font-medium text-slate-400">+{hiddenCount}</span> : null}
-                      </div>
-                    </button>
-                  );
-                })}
-                {weekSpans.length ? (
-                  <div
-                    className="pointer-events-none absolute inset-x-0 top-8 grid grid-cols-7 gap-y-0.5 px-1"
-                    style={{ gridTemplateRows: `repeat(${weekSpans.length}, 11px)` }}
-                  >
-                    {weekSpans.slice(0, 3).map((span, index) => (
-                      <button
-                        key={plannerAllDaySpanKey(span, `mobile-month-${weekIndex}`)}
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openPlannerDateItem(span.item);
-                        }}
-                        className={`pointer-events-auto flex min-w-0 items-center gap-1 overflow-hidden border px-1 text-left text-[8px] font-medium leading-none ${
-                          span.startsBefore ? "rounded-l-sm" : "rounded-l-full"
-                        } ${span.endsAfter ? "rounded-r-sm" : "rounded-r-full"} ${plannerDateItemTone(span.item, week[span.startIndex]?.date ?? plannerAnchor)}`}
-                        style={{
-                          backgroundColor: plannerItemBackground(span.item),
-                          gridColumn: `${span.startIndex + 1} / span ${span.span}`,
-                          gridRow: index + 1,
-                        }}
-                        title={plannerItemTitle(span.item)}
-                      >
-                        <span className="truncate">{plannerItemTitle(span.item)}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-
-        {plannerMobileMonthDate ? (
-          <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[var(--mobile-navigation-height)]">
-            <div className="mx-auto max-h-[46vh] max-w-lg overflow-hidden rounded-t-[24px] border border-slate-200 bg-white shadow-[0_-12px_32px_rgba(15,23,42,0.12)]">
-              <div className="flex justify-center pt-2">
-                <span className="h-1 w-9 rounded-full bg-slate-200" />
-              </div>
-              <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-950">{formatPlannerSheetDate(plannerMobileMonthDate)}</div>
-                  <div className="mt-0.5 text-xs text-slate-400">
-                    {plannerMobileMonthSelectedItems.length
-                      ? `${plannerMobileMonthSelectedItems.length} item${plannerMobileMonthSelectedItems.length === 1 ? "" : "s"}`
-                      : "No events"}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPlannerMobileMonthSelectedDate(null)}
-                  className="rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-500"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="max-h-[34vh] overflow-y-auto px-4 py-2">
-                {plannerMobileMonthSelectedItems.length ? (
-                  <div className="divide-y divide-slate-100">
-                    {plannerMobileMonthSelectedItems.map((item) => {
-                      const timeRange = plannerItemTimeRangeLabel(item, plannerMobileMonthDate);
-                      return (
-                        <button
-                          key={plannerDateItemKey(item, `mobile-month-sheet-${plannerMobileMonthDate}`)}
-                          type="button"
-                          onClick={() => openPlannerDateItem(item)}
-                          className="flex w-full items-center gap-3 py-3 text-left"
-                        >
-                          {item.sourceType === "task_deadline" ? (
-                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-950" style={{ backgroundColor: plannerItemColour(item) }}>
-                              <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                            </span>
-                          ) : (
-                            <PlannerSemanticIcon classification={plannerItemClassification(item)} />
-                          )}
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-slate-800">{plannerItemTitle(item)}</span>
-                            {timeRange ? <span className="mt-0.5 block text-xs tabular-nums text-slate-400">{timeRange}</span> : null}
-                          </span>
-                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" aria-hidden="true" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="py-8 text-center text-sm text-slate-400">No events for this date.</div>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </div>
-    );
   }
 
   function renderPlannerEventLegend() {
@@ -11358,7 +11172,10 @@ useEffect(() => {
 	                </div>
 	                <div className="mb-3 hidden md:block">{renderPlannerEventLegend()}</div>
 
-	                {renderPlannerMobileMonth()}
+	                <PlannerMobileMonth key={plannerMonthGrid.month.id} weeks={plannerMonthGrid.weeks} today={clientToday}
+                    selected={plannerMobileMonthSelectedDate} itemsByDate={plannerMonthGrid.eventsByDate}
+                    appearance={plannerAgendaAppearance} select={setPlannerMobileMonthSelectedDate}
+                    openItem={openPlannerDateItem} addEvent={openPlannerEventTypeChooser} />
 	                <div className="hidden md:block">{renderPlannerMonthGrid(plannerMonthGrid)}</div>
               </div>
             ) : plannerView === "three_month" ? (
@@ -11923,7 +11740,7 @@ useEffect(() => {
           {loggerTaskFilter !== "all" ? <button type="button" onClick={() => setLoggerTaskFilter("all")} className="min-h-9 justify-self-start rounded-full bg-white px-3 text-xs">Reset task filter</button> : null}
         </div>}{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
         {mode !== "meds" && !(mode === "planner" && (plannerView === "day" || plannerView === "week")) ? (
-        <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+        <div className={`mt-10 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 ${mode === "planner" ? "hidden md:block" : ""}`}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <div className="font-medium text-slate-900">Keyboard</div>

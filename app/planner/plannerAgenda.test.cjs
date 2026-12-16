@@ -172,3 +172,35 @@ test("Week label footprints stay separate and preserve exact timing", () => {
   assert.equal(labels[2].right, 1440);
   assert.equal(labels[2].end - labels[2].start, 45);
 });
+
+const month = load("plannerMonth.ts", { "./plannerDomain": domain });
+
+test("Month workload merges overlapping actual commitments and excludes travel and context", () => {
+  const date = "2026-03-29";
+  const timedEvent = (title, startAt, endAt) => item({ title, startAt: date + "T" + startAt, endAt: date + "T" + endAt });
+  const { timed } = plannerAgenda(date, [
+    timedEvent("Workshop", "01:30:00+01:00", "03:30:00+02:00"),
+    timedEvent("Exam", "03:00:00+02:00", "04:00:00+02:00"),
+    timedEvent("Travel", "04:00:00+02:00", "07:00:00+02:00"),
+    timedEvent("University closure", "07:00:00+02:00", "09:00:00+02:00"),
+    timedEvent("Reminder", "10:00:00+02:00", "10:00:00+02:00"),
+    item({ title: "Bank holiday", allDay: true, startDate: date, endDate: date }),
+  ]);
+  assert.equal(month.monthPlannedMinutes(timed, (entry) => entry.event.title === "Travel" || semantics.plannerIsContext(entry)), 90);
+  assert.equal(month.monthPlannedMinutes([], () => false), 0);
+});
+
+test("Month keeps compact four, five and six-week grids and resolves overlapping trip lanes across year boundaries", () => {
+  for (const [date, count] of [["2021-02-01", 4], ["2026-12-01", 5], ["2027-01-01", 5], ["2026-08-01", 6]]) {
+    assert.equal(domain.plannerMonthWeeksForDays(domain.plannerMonthDaysForAnchor(date)).length, count);
+  }
+  const long = item({ id: "first", title: "Abu Dhabi", allDay: true, startDate: "2026-12-15", endDate: "2027-01-10" }, "google_event");
+  const overlap = item({ id: "second", title: "Lisbon trip", allDay: true, startDate: "2026-12-29", endDate: "2027-01-02" });
+  const december = month.monthTravelLanes(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"], [long, overlap], 0);
+  assert.equal(december.map(({ column, span, lane }) => `${column}:${span}:${lane}`).join(","), "0:4:0,1:3:1");
+  assert.equal(december[0].startsBefore && december[0].endsAfter, true);
+  const onwards = month.monthTravelLanes(["2027-01-01", "2027-01-02", "2027-01-03"], [long, overlap], 4);
+  assert.equal(onwards.map(({ column, span, lane }) => `${column}:${span}:${lane}`).join(","), "4:3:0,4:2:1");
+  const midnight = item({ title: "Night trip", startAt: "2026-12-30T18:00:00+01:00", endAt: "2027-01-01T00:00:00+01:00" });
+  assert.equal(month.monthTravelLanes(["2027-01-01"], [midnight], 4).length, 0);
+});

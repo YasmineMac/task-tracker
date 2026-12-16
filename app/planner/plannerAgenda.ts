@@ -15,7 +15,7 @@ export function plannerAgenda(date: string, items: PlannerDateItem[]) {
     return local.getHours() * 60 + local.getMinutes() + local.getSeconds() / 60;
   };
   const untimed: { item: PlannerDateItem; time: string }[] = [];
-  const timed: { item: PlannerDateItem; time: string; start: number; end: number; minutes: number }[] = [];
+  const timed: { item: PlannerDateItem; time: string; start: number; end: number; minutes: number; actualStart: number; actualEnd: number }[] = [];
 
   for (const item of items) {
     if (item.sourceType === "task_deadline") {
@@ -47,7 +47,7 @@ export function plannerAgenda(date: string, items: PlannerDateItem[]) {
     const time = actualEnd > actualStart
       ? `${clock.format(actualStart)} – ${actualEnd === dayEnd ? "24:00" : clock.format(actualEnd)}`
       : clock.format(actualStart);
-    timed.push({ item, time, start: begin, end: finish, minutes: (actualEnd - actualStart) / 60_000 });
+    timed.push({ item, time, start: begin, end: finish, actualStart, actualEnd, minutes: (actualEnd - actualStart) / 60_000 });
   }
 
   const laneEnds: number[] = [];
