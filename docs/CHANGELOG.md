@@ -7,3 +7,9 @@ As of 18 Dec 2026, conversation-reported baseline, NOT independently verified ag
 - Reported applied migrations: tasks.commitment/categories.editor_template, attention_focus_groups, attention_deferred, tasks.logger_only, time_logs.timing. Do not rerun blindly. Planner preferences migration status uncertain.
 
 Pending approved: Planner V3, Dashboard V3; Projects V1 core design. Sync feasibility pending. App icon unchanged. Earlier wishlist not part of approved package: Planner drag/drop/resizing and allocated-hours sidebar, Logger checklist, Frozen status, older Logger layout/zero-data issues. Do not silently implement these; verify separately if requested. Signals state-map discussion exists outside this package; no implementation status verified, exclude from current scope.
+
+## Planner V3 review branch
+
+- Implemented Day, Week, Month, 3 Months and Year updates with the shared semantic category palette, strategic event treatment and remembered view selection.
+- Verified 36 targeted regressions and checked all five views in WebKit at 320, 375, 393, 430 and 1440px. Production build passed using cached fonts in the review environment.
+- The proposed preference validation migration remains unapplied in production. Existing authorization and stored preferences are preserved.

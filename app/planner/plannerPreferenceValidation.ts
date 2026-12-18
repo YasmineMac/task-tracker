@@ -23,7 +23,7 @@ function preferenceKeyKind(key: string) {
   const kind = key.slice(0, colon);
   const suffix = key.slice(colon + 1);
   if (kind === "title") return suffix && normalizePlannerTitle(suffix) === suffix ? kind : null;
-  if (kind !== "event" && kind !== "series" && kind !== "hidden") return null;
+  if (kind !== "event" && kind !== "series" && kind !== "hidden" && kind !== "important") return null;
   let parts: unknown;
   try { parts = JSON.parse(suffix); } catch { return null; }
   if (!Array.isArray(parts) || JSON.stringify(parts) !== suffix || !validIdentifier(parts[1])) return null;
@@ -47,6 +47,7 @@ export function parsePlannerPreferenceWrite(input: unknown): { key: string; valu
   if (!kind) return null;
   if (value === null) return { key, value: null };
   if (!isPlannerPreference(value) || value.kind !== kind || !lengthBetween(value.label.trim(), 512)) return null;
+  if (value.kind === "important") return onlyKeys(value, ["kind", "label"]) ? { key, value } : null;
   if (value.kind === "hidden") {
     return onlyKeys(value, ["kind", "label", "date"]) && (!("date" in value) || validDate(value.date)) ? { key, value } : null;
   }

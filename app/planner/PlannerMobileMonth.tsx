@@ -1,16 +1,15 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { plannerAgenda } from "./plannerAgenda";
 import { monthPlannedMinutes, monthTravelLanes } from "./plannerMonth";
 import { eventLocalDate, plannerItemTitle, type PlannerDateItem, type PlannerMonthDay } from "./plannerDomain";
-import { normalizePlannerTitle, plannerIsContext, plannerIdentity, PLANNER_CATEGORIES, type SemanticType } from "./plannerSemantics";
-import type { ReactNode } from "react";
+import { plannerIdentity } from "./plannerSemantics";
+import { plannerPassive, PlannerEventCard, PlannerPassiveStrip, type PlannerAppearance } from "./PlannerAgenda";
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const iconTypes = new Set<SemanticType>(["flight", "deadline", "exam", "presentation"]);
-const travelColour = PLANNER_CATEGORIES.travel[1];
+
 
 function formatDate(date: string) {
   return dateFormat.format(new Date(`${date}T00:00:00`));
@@ -28,21 +27,23 @@ type Props = {
   today: string;
   selected: string | null;
   itemsByDate: Record<string, PlannerDateItem[]>;
-  appearance: (item: PlannerDateItem) => { key: string; colour: string; label: string; type: SemanticType; icon: ReactNode; multiDayTrip: boolean };
+  appearance: PlannerAppearance;
+  strategic?: boolean;
+  openDay: (date: string) => void;
   select: (date: string) => void;
   openItem: (item: PlannerDateItem) => void;
   addEvent: (date: string) => void;
 };
 
-export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appearance, select, openItem, addEvent }: Props) {
+export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appearance, select, openItem, addEvent, openDay, strategic = false }: Props) {
   const model = (date: string) => {
-    const agenda = plannerAgenda(date, itemsByDate[date] ?? []);
+    const agenda = plannerAgenda(date, (itemsByDate[date] ?? []).filter((item) => !strategic || appearance(item).strategic));
     const rows = [...agenda.untimed, ...agenda.timed].map((row) => ({ ...row, visual: appearance(row.item) }));
-    const minutes = monthPlannedMinutes(agenda.timed, (item) => plannerIsContext(item) || appearance(item).multiDayTrip);
+    const minutes = strategic ? 0 : monthPlannedMinutes(agenda.timed, (item) => plannerPassive(item, appearance));
     return { rows, minutes };
   };
   const selectedModel = selected && Object.hasOwn(itemsByDate, selected) ? model(selected) : null;
-  return <section aria-label="Planner Month" className="grid min-w-0 gap-2.5 md:hidden">
+  return <section aria-label="Planner Month" className={`grid min-w-0 gap-2.5 ${strategic ? "" : "md:hidden"}`}>
     <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate-500">
       {weekdays.map((weekday) => <span key={weekday}>{weekday}</span>)}
     </div>
@@ -51,43 +52,45 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
         const days = week.map(({ date, isCurrentMonth }) => ({ date, isCurrentMonth, ...model(date) }));
         const inMonth = days.filter(({ isCurrentMonth }) => isCurrentMonth);
         const trips = new Map<string, PlannerDateItem>();
-        for (const day of inMonth) for (const { item, visual } of day.rows) {
-          if (visual.multiDayTrip) trips.set(plannerIdentity(item).event, item);
+        for (const day of inMonth) for (const { item } of day.rows) {
+          if (plannerPassive(item, appearance)) trips.set(plannerIdentity(item).event, item);
         }
         const ranges = monthTravelLanes(inMonth.map(({ date }) => date), [...trips.values()], days.findIndex(({ isCurrentMonth }) => isCurrentMonth));
         const rangeRows = Math.max(0, ...ranges.map(({ lane }) => lane + 1));
         // The range rows share the same column tracks as the date tiles.
         return <div key={week[0]?.date} data-planner-month-week className="relative isolate grid grid-cols-7 gap-x-1"
-          style={{ gridTemplateRows: `clamp(48px, 14.25vw, 56px)${rangeRows ? ` repeat(${rangeRows}, 18px)` : ""}` }}>
+          style={{ gridTemplateRows: `${strategic ? "44px" : "clamp(48px, 14.25vw, 56px)"}${rangeRows ? ` repeat(${rangeRows}, 18px)` : ""}` }}>
           {ranges.map((range) => <div key={plannerIdentity(range.item).event} aria-hidden
             className={`pointer-events-none z-0 row-start-1 border-y border-white/60 ${range.startsBefore ? "rounded-l-md" : "rounded-l-xl"} ${range.endsAfter ? "rounded-r-md" : "rounded-r-xl"}`}
             style={{ gridColumn: `${range.column + 1} / span ${range.span}`, gridRow: "1 / -1",
-              backgroundColor: `color-mix(in srgb, ${travelColour} ${37 + Math.min(range.lane, 3) * 9}%, #f8fafc)` }} />)}
+              backgroundColor: `color-mix(in srgb, ${appearance(range.item).colour} ${37 + Math.min(range.lane, 3) * 9}%, #f8fafc)` }} />)}
           {days.map(({ date, isCurrentMonth, rows, minutes }, index) => {
-            const travelling = ranges.some(({ column, span }) => index >= column && index < column + span);
-            const indicators = rows.filter(({ item, visual }) => !visual.multiDayTrip &&
+            const dayRanges = ranges.filter(({ column, span }) => index >= column && index < column + span);
+            const travelling = dayRanges.length > 0;
+            const indicators = rows.filter(({ item, visual }) => !plannerPassive(item, appearance) &&
               (visual.type !== "flight" || item.sourceType !== "task_deadline" && !item.event.allDay && eventLocalDate(item.event.startAt) === date));
-            const ranked = indicators.slice().sort((a, b) => Number(iconTypes.has(b.visual.type)) - Number(iconTypes.has(a.visual.type)));
-            const shown = ranked.slice(0, ranked.length > 3 ? 2 : 3);
-            const extra = ranked.length - shown.length;
+            const outstanding = rows.length - dayRanges.length;
+            const shown = indicators.slice(0, outstanding > 3 || outstanding > indicators.length ? 2 : 3);
+            const extra = outstanding - shown.length;
             const intensity = Math.min(minutes / 480, 1);
             const isToday = date === today;
             const isSelected = date === selected;
-            return <button key={date} type="button" aria-label={`${formatDate(date)}, ${rows.length} ${rows.length === 1 ? "event" : "events"}, ${formatPlanned(minutes)} planned`}
-              aria-current={isToday ? "date" : undefined} aria-pressed={isSelected} onClick={() => select(date)}
-              className={`relative z-10 col-span-1 row-start-1 flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-slate-800 ${travelling ? "" : "border border-white/90 shadow-[0_1px_2px_rgba(15,23,42,0.05)]"} ${isSelected ? "ring-2 ring-inset ring-slate-800" : ""} ${isCurrentMonth ? "" : "opacity-50"}`}
-              style={{ gridColumnStart: index + 1, backgroundColor: travelling ? undefined : `color-mix(in srgb, #91a4bb ${Math.round(intensity * 58)}%, #fafbfc)` }}
+            return <button key={date} type="button" aria-label={`${formatDate(date)}, ${rows.length} ${rows.length === 1 ? "event" : "events"}${strategic ? "" : `, ${formatPlanned(minutes)} planned`}`}
+              disabled={strategic && !isCurrentMonth} aria-current={isToday ? "date" : undefined} aria-pressed={isSelected} onClick={() => select(date)}
+              className={`relative z-10 col-span-1 row-start-1 flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-slate-800 ${travelling ? "" : "border border-white/90 shadow-[0_1px_2px_rgba(15,23,42,0.05)]"} ${isSelected ? "ring-2 ring-inset ring-[#5271FF]" : ""} ${isCurrentMonth ? "" : "opacity-50"}`}
+              style={{ gridColumnStart: index + 1, backgroundColor: isToday ? "#172033" : travelling ? undefined : "#fafbfc", color: isToday ? "white" : undefined }}
               data-planner-month-date={date}>
-              <span className={`grid size-[22px] place-items-center rounded-full text-xs font-semibold tabular-nums ${isToday ? "bg-slate-900 text-white" : ""}`}>{Number(date.slice(8, 10))}</span>
+              <span className={`grid size-[22px] place-items-center rounded-full text-xs font-semibold tabular-nums`}>{Number(date.slice(8, 10))}</span>
               <span aria-hidden className="flex h-3.5 items-center justify-center gap-px">
-                {shown.map(({ visual }) => iconTypes.has(visual.type)
-                  ? <span key={visual.key} className="grid size-[13px] shrink-0 place-items-center rounded-[3px] text-slate-900 [&>svg]:size-[11px]"
-                    style={{ backgroundColor: visual.colour }} data-month-icon={visual.type}>{visual.icon}</span>
+                {shown.map(({ visual }) => strategic
+                  ? <span key={visual.key} className="grid size-[13px] shrink-0 place-items-center rounded-[3px] [&>svg]:size-[11px]"
+                    style={{ backgroundColor: visual.colour, color: visual.foreground }}>{visual.typeIcon}</span>
                   : <span key={visual.key} className="size-[7px] shrink-0 rounded-full ring-1 ring-black/10" style={{ backgroundColor: visual.colour }} />)}
-                {extra ? <span className="text-[8px] font-medium leading-none text-slate-600">+{extra}</span> : null}
+                {extra ? <span className={`text-[8px] font-medium leading-none ${isToday ? "text-white" : "text-slate-600"}`}>+{extra}</span> : null}
               </span>
-              {travelling && minutes > 0 ? <span aria-hidden data-planner-travel-workload className="absolute bottom-0.5 h-[2px] w-4 rounded-full bg-slate-800"
-                style={{ opacity: 0.18 + intensity * 0.78 }} /> : null}
+              {!strategic ? <span aria-hidden data-planner-month-workload className={`relative block h-[3px] w-6 overflow-hidden rounded-full ${isToday ? "bg-white/25" : "bg-slate-200/90"}`}>
+                <span className={`absolute inset-y-0 left-0 rounded-full ${isToday ? "bg-white" : "bg-slate-500"}`} style={{ width: `${intensity * 100}%` }} />
+              </span> : null}
             </button>;
           })}
           {ranges.map((range) => <button type="button" key={plannerIdentity(range.item).event}
@@ -103,27 +106,16 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
     {selected && selectedModel ? <section aria-label="Selected date agenda" className="mt-2 grid gap-2 pb-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-slate-950">{formatDate(selected)}</h2>
-          <p className="mt-0.5 text-xs text-slate-600">{selectedModel.rows.length} {selectedModel.rows.length === 1 ? "event" : "events"} · {formatPlanned(selectedModel.minutes)} planned</p>
+          <h2 className="text-sm font-semibold text-slate-950"><button type="button" onClick={() => openDay(selected)} className="flex items-center gap-1 text-left">{formatDate(selected)} <ChevronRight size={14} aria-hidden /></button></h2>
+          <p className="mt-0.5 text-xs text-slate-600">{selectedModel.rows.length} {selectedModel.rows.length === 1 ? "event" : "events"}{!strategic ? ` · ${formatPlanned(selectedModel.minutes)} planned` : ""}</p>
         </div>
-        <button type="button" aria-label={`Add event on ${formatDate(selected)}`} onClick={() => addEvent(selected)}
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-900 text-white"><Plus size={16} aria-hidden /></button>
+        {!strategic ? <button type="button" aria-label={`Add event on ${formatDate(selected)}`} onClick={() => addEvent(selected)}
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-900 text-white"><Plus size={16} aria-hidden /></button> : null}
       </div>
-      {selectedModel.rows.map(({ item, visual, time }) => {
-        const location = item.sourceType === "task_deadline" ? null : item.event.location?.trim();
-        const showLocation = location && normalizePlannerTitle(location) !== normalizePlannerTitle(visual.label);
-        return <button key={visual.key} type="button" onClick={() => openItem(item)}
-          className="flex min-w-0 items-start gap-2 rounded-xl px-3 py-2 text-left text-slate-950"
-          style={{ backgroundColor: `color-mix(in srgb, ${visual.colour} 61%, #f8f8fb)` }}>
-          <span className="mt-0.5 shrink-0" aria-hidden>{visual.icon}</span>
-          <span className="min-w-0">
-            <span className="block break-words text-sm font-semibold leading-tight">{plannerItemTitle(item)}</span>
-            {time || showLocation ? <span className="mt-0.5 block break-words text-[11px] tabular-nums text-slate-700">
-              {[time, showLocation ? location : null].filter(Boolean).join(" · ")}
-            </span> : null}
-          </span>
-        </button>;
-      })}
+      {selectedModel.rows.filter(({ item }) => plannerPassive(item, appearance)).map(({ item, visual, time }) =>
+        <PlannerPassiveStrip key={visual.key} item={item} time={time} appearance={appearance} openItem={openItem} />)}
+      {selectedModel.rows.filter(({ item }) => !plannerPassive(item, appearance)).map(({ item, visual, time }) =>
+        <PlannerEventCard key={visual.key} item={item} time={time} appearance={appearance} openItem={openItem} />)}
       {!selectedModel.rows.length ? <p className="text-xs text-slate-500">No events</p> : null}
     </section> : null}
   </section>;

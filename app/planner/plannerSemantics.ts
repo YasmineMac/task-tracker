@@ -1,18 +1,24 @@
 import type { PlannerDateItem } from "./plannerDomain";
 
 export const PLANNER_CATEGORIES = {
-  university: ["University", "#99E1FF"],
-  career: ["Business & Career", "#F4CD59"],
-  skillset: ["Skillset", "#F4AC71"],
-  languages: ["Languages", "#F2C2A6"],
-  social: ["Social", "#EBA9CC"],
-  health: ["Health", "#C5ABED"],
-  fitness: ["Fitness", "#A5D7AD"],
-  culture: ["Culture & Leisure", "#B0BCEB"],
-  travel: ["Travel", "#91AEDB"],
-  admin: ["Life Admin", "#69CFC3"],
-  uncategorised: ["Uncategorised", "#E2E8F0"],
+  university: ["University", "#5FA9FF"],
+  career: ["Business & Career", "#394151"],
+  skillset: ["Skillset", "#FD925E"],
+  languages: ["Languages", "#FCB100"],
+  girlies: ["Girlies", "#FB6A87"],
+  date_night: ["Date night", "#FB88FF"],
+  meetup: ["Meetup", "#99E1FF"],
+  gathering: ["Gathering", "#5271FF"],
+  activity: ["Activity", "#6AD922"],
+  culture: ["Culture & Leisure", "#C29EFF"],
+  travel: ["Travel", "#04E6F7"],
+  admin: ["Life Admin", "#B79470"],
+  uncategorised: ["Uncategorised", "#DBE0EB"],
 } as const;
+
+export function plannerForeground(category: SemanticCategory) {
+  return category === "career" ? "#fff" : category === "gathering" ? "#050916" : "#0e172a";
+}
 
 export const PLANNER_TYPES = {
   deadline: "Deadline", exam: "Exam", presentation: "Presentation", class: "Class", meeting: "Meeting",
@@ -23,9 +29,11 @@ export const PLANNER_TYPES = {
 export type SemanticCategory = keyof typeof PLANNER_CATEGORIES;
 export type SemanticType = keyof typeof PLANNER_TYPES;
 export type Classification = { category: SemanticCategory; type: SemanticType };
+export type StoredClassification = Omit<Classification, "category"> & { category: SemanticCategory | "social" | "health" | "fitness" };
 export type PlannerPreference =
-  | { kind: "event" | "series" | "title"; label: string; classification: Classification; effectiveAfter?: number }
-  | { kind: "hidden"; label: string; date?: string };
+  | { kind: "event" | "series" | "title"; label: string; classification: StoredClassification; effectiveAfter?: number }
+  | { kind: "hidden"; label: string; date?: string }
+  | { kind: "important"; label: string };
 export type PlannerPreferences = Record<string, PlannerPreference>;
 
 export function normalizePlannerTitle(text: string) {
@@ -56,22 +64,22 @@ export function plannerIdentity(item: PlannerDateItem) {
 const exact = new Map<string, SemanticCategory>([
   ...["Aleksandra call", "Aleksandra minutes", "Andrea call", "Ben Harrison call", "Ecosystem + actions", "Geoff Kim meeting", "Yasmine and Alex - SV Clotho"].map((title) => [normalizePlannerTitle(title), "career"] as const),
   ["business presentation", "university"], ["hasan business", "university"],
-  ["brooklyn", "social"], ["william", "social"], ["lighting for workspaces", "culture"],
+  ["lighting for workspaces", "culture"],
 ]);
 
 const specific: [SemanticCategory, RegExp][] = [
   ["university", /\b(algorithmic design thesis|recorded craft to scaled robotics|robotics for ecological buildings|assembled architecture seminar|after gaudi|robotic induction|robotic support|software iii|research and methods|business innovation|thesis work|academic submissions?|academic presentations?|studio group meetings?)\b/],
   ["career", /\b(barcelona (international )?boat show|mb92|tech spirit barcelona|professional networking|career fair)\b/],
   ["languages", /\bspanish (class|homework|hw)\b/],
-  ["health", /\b(doctors?|clinic centre|blood tests?|medical appointments?|dentist|metge|metgessa)\b/],
-  ["social", /\b(iaac drinks|social lunch|confirmed dinner)\b/],
+  ["admin", /\b(doctors?|clinic centre|blood tests?|medical appointments?|dentist|metge|metgessa)\b/],
+  ["gathering", /\b(iaac drinks|group dinners?|group brunch|birthday party|social gathering)\b/],
   ["culture", /\b(concerts?|comedy shows?|porsche carrera world cup|museum visit|theatre performance)\b/],
   ["admin", /\b(room cleaning|passport renewal|administrative appointment|tax return)\b/],
 ];
 
 const broad: [SemanticCategory, RegExp][] = [
   ["skillset", /\b(self study|independent learning|online (python|sql|power bi) course|coding practice)\b/],
-  ["fitness", /^(run|running|gym)$|\b(exercise session|strength training|running session|yoga class|gym session|marathon training)\b/],
+  ["activity", /^(run|running|gym)$|\b(exercise session|strength training|running session|yoga class|gym session|marathon training|gymnastics)\b/],
 ];
 
 const academicAssessment = /\bthesis (?:proposal |final )?(?:presentations?|defen[cs]es?|vivas?|submissions?|drafts?|review|deadline)\b|\b(?:presentations?|defen[cs]es?|vivas?|submissions?) (?:of |for )?(?:the )?thesis\b/;
@@ -101,11 +109,24 @@ function hasDestinationStay(item: PlannerDateItem, title: string) {
     (/\b(travel|trips|vacations)\b/.test(source) && /\b(vacation|holiday|stay in)\b/.test(title));
 }
 
+function socialCategory(title: string): SemanticCategory | undefined {
+  if (/\b(girls (night|brunch|dinner|out)|girlies)\b/.test(title)) return "girlies";
+  if (/\b(date night|romantic dinner|romantic date)\b/.test(title)) return "date_night";
+  if (/\b(coffee with|catch up with|one to one meetup)\b/.test(title)) return "meetup";
+  if (/\b(group dinners?|group brunch|birthday party|social gathering|iaac drinks)\b/.test(title)) return "gathering";
+}
+
+export function displayPlannerClassification(value: StoredClassification, context = ""): Classification {
+  const category = value.category === "health" ? "admin" : value.category === "fitness" ? "activity"
+    : value.category === "social" ? socialCategory(normalizePlannerTitle(context)) ?? "uncategorised" : value.category;
+  return { category, type: value.type };
+}
+
 export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerPreferences): Classification {
   const identity = plannerIdentity(item);
   const title = normalizePlannerTitle(item.sourceType === "task_deadline" ? item.task.title : item.event.title);
   const override = preferences["event:" + identity.event];
-  if (override?.kind === "event") return override.classification;
+  if (override?.kind === "event") return displayPlannerClassification(override.classification, title);
   // The old Google override was an explicit choice, unlike the calendar's default.
   if (item.sourceType === "google_event" && item.event.categoryOverride) {
     const prior: Partial<Record<typeof item.event.categoryOverride, Classification>> = {
@@ -114,19 +135,19 @@ export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerP
       meeting: { category: "uncategorised", type: "meeting" },
       deadline: { category: "uncategorised", type: "deadline" },
       travel: { category: "travel", type: "general" },
-      active: { category: "fitness", type: "general" },
-      social: { category: "social", type: "general" },
+      active: { category: "activity", type: "general" },
+      social: { category: socialCategory(title) ?? "uncategorised", type: "general" },
       admin: { category: "admin", type: "general" },
     };
     const previous = prior[item.event.categoryOverride];
     if (previous) return previous;
   }
   const series = identity.series && preferences["series:" + identity.series];
-  if (series && series.kind === "series") return series.classification;
+  if (series && series.kind === "series") return displayPlannerClassification(series.classification, title);
   const matching = preferences["title:" + title];
   const startsAt = item.sourceType === "task_deadline" ? `${item.date}T00:00:00`
     : item.event.startAt ?? (item.event.startDate ? `${item.event.startDate}T00:00:00` : "");
-  if (matching?.kind === "title" && Date.parse(startsAt) >= (matching.effectiveAfter ?? -Infinity)) return matching.classification;
+  if (matching?.kind === "title" && Date.parse(startsAt) >= (matching.effectiveAfter ?? -Infinity)) return displayPlannerClassification(matching.classification, title);
 
   const event = item.sourceType === "task_deadline" ? null : item.event;
   const metadata = item.sourceType === "calendar_event" ? item.event.metadata : undefined;
@@ -143,14 +164,15 @@ export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerP
   const trip = hasDestinationStay(item, title) ||
     (legacy === "travel" && !!metadata?.origin && !!metadata?.destination && !flight) || (/\btrip\b/.test(title) && !/\b(planning|insurance|review)\b/.test(title)) || (legacy === "travel" && event?.allDay && !!event.endDate && event.endDate > (event.startDate ?? ""));
   const academicFinals = termFinals.test(title) || academicSource && /^(?:finals|final exams|final examinations)$/.test(title);
-  const academic = academicFinals || academicAssessment.test(title) || academicAssessment.test(description);
+  const academic = /^r and m experimenting(?: |$)/.test(title) || /\biaac (?:thesis|studio|reviews?|coursework|submissions?|presentations?)\b/.test(content) || academicFinals || academicAssessment.test(title) || academicAssessment.test(description);
   const category = isContext ? "uncategorised" : exact.get(title)
     ?? (academic ? "university" : undefined)
     ?? specific.find(([, match]) => match.test(content))?.[0]
+    ?? socialCategory(content)
     ?? broad.find(([, match]) => match.test(title))?.[0]
     ?? (flight || trip || legacy === "travel" ? "travel"
-      : legacy === "active" ? "fitness"
-        : legacy === "social" ? "social"
+      : legacy === "active" ? "activity"
+        : legacy === "social" ? socialCategory(content) ?? "uncategorised"
           : academicSource &&
             /\b(class|lecture|seminar|submission|coursework)\b/.test(title) ? "university" : "uncategorised");
   const importedAcademicDeadline = item.sourceType === "google_event" && academic &&
@@ -163,15 +185,17 @@ export function classifyPlannerItem(item: PlannerDateItem, preferences: PlannerP
     : /\bcall\b/.test(title) ? "call"
     : legacy === "class" || /\b(class|lecture|seminar)\b/.test(title) ? "class"
     : legacy === "meeting" || /\bmeeting\b/.test(title) ? "meeting"
-    : category === "health" || /\bappointment\b/.test(title) ? "appointment"
+    : (/\b(appointment|doctors?|clinic|blood test|dentist|metge|metgessa)\b/.test(title)) ? "appointment"
     : legacy === "work" || /\bwork session\b/.test(title) ? "work"
     : category === "culture" ? "entertainment" : "general";
   return { category, type };
 }
 
 export function plannerIsContext(item: PlannerDateItem) {
-  return item.sourceType !== "task_deadline" && /\b(bank holidays?|university clos(ure|ed)s?|term (boundary|starts?|ends?)|start of term|end of term|winter breaks?)\b/
-    .test(normalizePlannerTitle(item.event.title));
+  if (item.sourceType === "task_deadline") return false;
+  return /\b(bank holidays?|public holidays?|university clos(ure|ed)s?|term (boundary|dates?|starts?|ends?)|start of term|end of term|winter breaks?)\b/
+    .test(normalizePlannerTitle(item.event.title)) || (item.sourceType === "google_event" && item.event.allDay &&
+      /\b(?:holidays in|public holidays|bank holidays)\b/.test(normalizePlannerTitle(item.event.calendarSummary ?? "")));
 }
 
 export function plannerIsMultiDayTrip(item: PlannerDateItem, classification: Classification) {
@@ -190,8 +214,15 @@ export function isPlannerPreference(value: unknown): value is PlannerPreference 
   if (!value || typeof value !== "object") return false;
   const row = value as PlannerPreference;
   if (typeof row.label !== "string") return false;
+  if (row.kind === "important") return true;
   if (row.kind === "hidden") return row.date === undefined || typeof row.date === "string";
   return (row.kind === "event" || row.kind === "series" || row.kind === "title") &&
     Boolean(row.classification && typeof row.classification.category === "string" && typeof row.classification.type === "string" &&
-      Object.hasOwn(PLANNER_CATEGORIES, row.classification.category) && Object.hasOwn(PLANNER_TYPES, row.classification.type));
+      (Object.hasOwn(PLANNER_CATEGORIES, row.classification.category) || ["health", "fitness", "social"].includes(row.classification.category)) && Object.hasOwn(PLANNER_TYPES, row.classification.type));
+}
+
+export function plannerStrategic(item: PlannerDateItem, classification: Classification, preferences: PlannerPreferences = {}) {
+  return plannerIsContext(item) || ["deadline", "exam", "presentation", "trip", "flight"].includes(classification.type)
+    || (item.sourceType === "calendar_event" && item.event.metadata?.plannerImportant === true)
+    || preferences["important:" + plannerIdentity(item).event]?.kind === "important";
 }

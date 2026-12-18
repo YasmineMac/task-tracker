@@ -1,20 +1,29 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { BookOpen, BriefcaseBusiness, CalendarDays, ClipboardCheck, Clapperboard, EyeOff, Flag, GraduationCap, Mic, Phone, Plane, Stethoscope, Luggage, Users } from "lucide-react";
+import { BookOpen, BriefcaseBusiness, CalendarDays, ClipboardCheck, Clapperboard, EyeOff, Code, Languages, Martini, Heart, Coffee, Activity, Ticket, ClipboardList, Calendar, Flag, GraduationCap, Mic, Phone, Plane, Stethoscope, Luggage, Users } from "lucide-react";
 import { plannerItemTitle, type PlannerDateItem } from "./plannerDomain";
-import { classifyPlannerItem, normalizePlannerTitle, plannerIdentity, PLANNER_CATEGORIES, PLANNER_TYPES,
+import { classifyPlannerItem, displayPlannerClassification, plannerForeground, normalizePlannerTitle, plannerIdentity, PLANNER_CATEGORIES, PLANNER_TYPES,
   type Classification, type PlannerPreference, type PlannerPreferences, type SemanticType } from "./plannerSemantics";
 
 const icons = { deadline: Flag, exam: ClipboardCheck, presentation: Mic, class: GraduationCap, meeting: Users,
   call: Phone, flight: Plane, trip: Luggage, appointment: Stethoscope, work: BriefcaseBusiness,
   entertainment: Clapperboard, general: CalendarDays };
 
+const categoryIcons = { university: GraduationCap, career: BriefcaseBusiness, skillset: Code, languages: Languages,
+  girlies: Martini, date_night: Heart, meetup: Coffee, gathering: Users, activity: Activity,
+  culture: Ticket, travel: Plane, admin: ClipboardList, uncategorised: Calendar };
+
+export function PlannerCategoryIcon({ category }: { category: Classification["category"] }) {
+  const Icon = categoryIcons[category];
+  return <Icon className="size-4 shrink-0" aria-hidden />;
+}
+
 export function PlannerSemanticIcon({ classification, standalone = false }: { classification: Classification; standalone?: boolean }) {
   const Icon = icons[classification.type] ?? BookOpen;
   if (standalone) return <Icon className="size-4 shrink-0" aria-hidden />;
   return <span className="inline-grid size-4 shrink-0 place-items-center rounded-full text-slate-950"
-    style={{ backgroundColor: PLANNER_CATEGORIES[classification.category][1] }}>
+    style={{ backgroundColor: PLANNER_CATEGORIES[classification.category][1], color: plannerForeground(classification.category) }}>
     <Icon className="size-2.5" aria-hidden />
   </span>;
 }
@@ -85,6 +94,12 @@ export function PlannerClassificationEditor({ item, preferences, save, ready, on
         {!draft && preferences[eventKey] ? <button type="button" className={buttonClass} onClick={() => void perform(
           () => save(eventKey, null), () => setMessage("Event override cleared."),
         )}>Clear event override</button> : null}
+        {item.sourceType === "google_event" ? <label className="inline-flex items-center gap-1.5 px-2 text-xs text-slate-700">
+          <input type="checkbox" checked={preferences["important:" + identity.event]?.kind === "important"}
+            onChange={(event) => { const checked = event.target.checked; void perform(
+              () => save("important:" + identity.event, checked ? { kind: "important", label: title } : null), () => setMessage("Importance saved."),
+            ); }} /> Mark as important
+        </label> : null}
         <button type="button" className={buttonClass + " inline-flex items-center gap-1.5"} onClick={() => void perform(
           () => save("hidden:" + identity.event, { kind: "hidden", label: title, date: item.sourceType === "task_deadline" ? item.date
             : item.event.startDate ?? item.event.startAt?.slice(0, 10) }),
@@ -124,14 +139,14 @@ export function PlannerPreferenceSettings({ preferences, save, ready, pairing }:
     <section aria-label="Classification rules" className="grid gap-2">
       <h3 className="font-semibold text-slate-900">Classification rules</h3>
       {!rules.length ? <p className="text-sm text-slate-500">No saved rules</p> : null}
-      {rules.map(([key, value]) => value.kind !== "hidden" ? <div key={key} className="grid gap-2 rounded-xl bg-slate-50 p-2.5">
+      {rules.map(([key, value]) => "classification" in value ? <div key={key} className="grid gap-2 rounded-xl bg-slate-50 p-2.5">
         <div className="text-sm font-medium text-slate-900">{value.label}</div>
-        <div className="text-xs text-slate-600">{value.kind === "series" ? "Recurring series" : "Matching title"} · {PLANNER_CATEGORIES[value.classification.category][0]} · {PLANNER_TYPES[value.classification.type]}</div>
+        <div className="text-xs text-slate-600">{value.kind === "series" ? "Recurring series" : "Matching title"} · {PLANNER_CATEGORIES[displayPlannerClassification(value.classification, value.label).category][0]} · {PLANNER_TYPES[value.classification.type]}</div>
         {editing?.key === key ? <ClassificationFields value={editing.classification} onChange={(classification) => setEditing({ key, classification })} /> : null}
         <div className="flex gap-2">
           {editing?.key === key
             ? <button type="button" disabled={busy || !ready} className={buttonClass} onClick={() => void change(key, { ...value, classification: editing.classification })}>Save rule</button>
-            : <button type="button" disabled={busy || !ready} className={buttonClass} onClick={() => setEditing({ key, classification: value.classification })}>Edit rule</button>}
+            : <button type="button" disabled={busy || !ready} className={buttonClass} onClick={() => setEditing({ key, classification: displayPlannerClassification(value.classification, value.label) })}>Edit rule</button>}
           <button type="button" disabled={busy || !ready} className={buttonClass} onClick={() => void change(key, null)}>Remove rule</button>
         </div>
       </div> : null)}
