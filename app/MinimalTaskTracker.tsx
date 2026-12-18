@@ -6,6 +6,7 @@
 import { useChartTransition } from "./batch/useChartTransition";
 import { SignalsLab } from "./batch/SignalsLab";
 import { StateMap } from "./signals/StateMap";
+import { liveEffectTimeline } from "./signals/liveEffects";
 import { PhaseBars } from "./signals/PhaseBars";
 import { localSignalDate, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
@@ -2790,6 +2791,16 @@ function medicationLabel(entry: MedicationEntry) {
       .join(" ");
   }
 
+  const snapshot = readStateSnapshot(entry.metadata?.stateMap);
+  if (snapshot?.version) {
+    const symptoms = snapshot.body.map((name) => {
+      if (name === "Appetite" && snapshot.appetite) return `Appetite: ${snapshot.appetite}`;
+      if (name === "Elevated pulse / heart symptoms") return snapshot.pulseBpm ? `High pulse · ${snapshot.pulseBpm} BPM` : "High pulse";
+      if (name === "Insomnia" && snapshot.insomniaNight) return `Insomnia · ${snapshot.insomniaNight}`;
+      return name === "Jitteriness" ? "Jittery" : name;
+    });
+    return [snapshot.confirmed?.title, ...symptoms].filter(Boolean).join(" · ");
+  }
   const logs = feelingLogsFromEntry(entry);
   return logs.length
     ? logs.map((log) => `${log.name} · ${log.intensity}/5`).join(" · ")
@@ -3797,7 +3808,7 @@ function MedsChartCard({
             {icon}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold uppercase leading-tight tracking-[0.04em] text-slate-950">{title}</div>
+            <div className={`truncate leading-tight ${mobileDashboard ? "text-xs font-medium text-slate-700" : "text-sm font-semibold uppercase tracking-[0.04em] text-slate-950"}`}>{title}</div>
             {!mobileDashboard ? <div className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.05em] text-slate-500">{subtitle}</div> : null}
           </div>
         </div>
@@ -5212,8 +5223,9 @@ export default function MinimalTaskTracker() {
     .map((entry) => {
       const snapshot = readStateSnapshot(entry.metadata?.stateMap);
       return {
-        time: Date.parse(entry.timestamp), daypart: entry.daypart, text: snapshot?.words || entry.feeling || "",
-        words: snapshot ? [snapshot.words ?? "", ...snapshot.body, ...(snapshot.bodyAbsent ?? [])] : feelingLogsFromEntry(entry).map(({ name }) => name),
+        time: Date.parse(entry.timestamp), daypart: entry.daypart, insomniaNight: snapshot?.insomniaNight,
+        text: snapshot?.insomniaNight ? "Insomnia" : snapshot?.confirmed?.title || snapshot?.words || entry.feeling || "",
+        words: snapshot ? [snapshot.words ?? "", ...(snapshot.confirmed?.feelings ?? []), ...(snapshot.confirmed?.corrected ? [snapshot.confirmed.title] : []), ...snapshot.body] : feelingLogsFromEntry(entry).map(({ name }) => name),
       };
     }).filter(({ time }) => Number.isFinite(time)).sort((a, b) => b.time - a.time), [medicationEntries, mode]);
   const labVocabulary = useMemo(() => stateVocabulary(signalStateContext), [signalStateContext]);
@@ -5246,15 +5258,7 @@ export default function MinimalTaskTracker() {
   const [feelingTime, setFeelingTime] = useState("");
   const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "Vyvanse" | "Prozac" | "Coffee" | "Creatine" | "alcohol" | "feelings" | "state-map">("all");
   const [medsTodayMode, setMedsTodayMode] = useState<"day" | "night">("day");
-  const [signalsMobile, setSignalsMobile] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 639px)");
-    const update = () => setSignalsMobile(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  const signalsDayView = signalsMobile || medsTodayMode === "day";
+  const signalsDayView = medsTodayMode === "day";
   const visibleHistoryFilter = medsHistoryFilter;
   const [medsLevelRange, setMedsLevelRange] = useState<MedsLevelRange>("24h");
   const [medsRangeOffset, setMedsRangeOffset] = useState(0);
@@ -5271,7 +5275,7 @@ export default function MinimalTaskTracker() {
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", visible);
     return () => { window.clearInterval(interval); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", visible); };
-  }, [mode, medsView, signalsMobile]);
+  }, [mode, medsView]);
   useEffect(() => {
     try {
       const stored = localStorage.getItem(SIGNAL_ASSUMPTIONS_KEY);
@@ -6242,6 +6246,20 @@ useEffect(() => {
     .filter(hasValidMgDose)
     .map((entry) => Date.parse(entry.timestamp)), [vyvanseEntries]);
   const mobileSignalMetrics = useMemo(() => deriveMobileSignalMetrics(sortedMedicationEntries, clientNowMs ? Math.max(signalMetricNowMs, Date.now()) : 0, signalAssumptions), [sortedMedicationEntries, clientNowMs, signalMetricNowMs, signalAssumptions]);
+  const liveEffects = useMemo(() => {
+    if (mode !== "meds" || medsView !== "today") return { vyvanse: null, caffeine: null };
+    const now = mobileSignalMetrics.referenceNowMs;
+    const valid = (entries: MedicationEntry[]) => entries.filter((entry) => hasValidMgDose(entry) && Date.parse(entry.timestamp) <= now);
+    const latest = (entries: MedicationEntry[]) => entries.reduce((time, entry) => Math.max(time, Date.parse(entry.timestamp)), -Infinity);
+    const caffeine = valid(caffeineEntries);
+    return {
+      vyvanse: liveEffectTimeline(latest(valid(vyvanseEntries)), VYVANSE_REFERENCE_PEAK_HOURS, VYVANSE_VISUAL_MODEL.halfLifeHours, mobileSignalMetrics.effectHours),
+      caffeine: liveEffectTimeline(latest(caffeine), CAFFEINE_REFERENCE_PEAK_HOURS, CAFFEINE_VISUAL_MODEL.halfLifeHours,
+        undefined, (time) => estimatedMedsLevel(caffeine, time, "caffeine")),
+    };
+  }, [mode, medsView, mobileSignalMetrics.referenceNowMs, mobileSignalMetrics.effectHours, vyvanseEntries, caffeineEntries]);
+
+  const inOutlook = (bounds: readonly number[] | null) => bounds !== null && mobileSignalMetrics.referenceNowMs < bounds[4];
   const bedtimeXs = useMemo(() => bedtimeTimestamps(medsVisibleRange.startMs, medsVisibleRange.endMs)
     .map((timestamp) => medicationChartX(timestamp, medsVisibleRange.startMs, medsVisibleRange.endMs)),
     [medsVisibleRange.startMs, medsVisibleRange.endMs]);
@@ -6813,10 +6831,18 @@ useEffect(() => {
     const existing = stateMapDraft.entry;
     const entry: MedicationEntry = {
       ...existing, id: stateMapDraft.id, entryType: "observation", timestamp: existing?.timestamp ?? stateMapDraft.at ?? new Date().toISOString(),
-      feeling: "State Map", metadata: { ...existing?.metadata, stateMap: snapshot },
+      feeling: snapshot.position ? "State Map" : "Body",
+      metadata: { ...existing?.metadata,
+        ...(existing?.metadata?.stateMap && !readStateSnapshot(existing.metadata.stateMap)?.version
+          ? { stateMapLegacy: existing.metadata.stateMap } : {}),
+        stateMap: snapshot,
+      },
     };
     const saved = await (existing ? updateMedicationEntry(entry, SYNC_CODE) : saveMedicationEntry(entry, SYNC_CODE));
-    if (saved) setMedicationEntries((previous) => [entry, ...previous.filter(({ id }) => id !== entry.id)]);
+    if (saved) {
+      setMedicationEntries((previous) => [entry, ...previous.filter(({ id }) => id !== entry.id)]);
+      setStateMapDraft((current) => current?.id === entry.id ? null : current);
+    }
     return saved;
   }
 
@@ -9967,10 +9993,10 @@ useEffect(() => {
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={openFeelingModal}
+                  onClick={() => setStateMapDraft({ id: createMedicationEntryId(), at: new Date().toISOString() })}
                   className={`flex h-12 w-12 items-center justify-center rounded-full border bg-white text-slate-700 ${medsView === "today" ? "border-white shadow-[0_4px_12px_rgba(25,40,65,0.08)] sm:border-slate-200 sm:shadow-sm" : "border-slate-200 shadow-sm"}`}
-                  aria-label="Log feeling"
-                  title="Log feeling"
+                  aria-label="Log state or body"
+                  title="Log state or body"
                 >
                   <HeartPulse className="h-5 w-5" aria-hidden />
                 </button>
@@ -10049,23 +10075,26 @@ useEffect(() => {
 
             {medsView === "today" ? (
               <div className="mt-3">
-                <div className="mb-2 hidden w-[88px] grid-cols-2 rounded-full bg-slate-100 p-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-slate-500 sm:inline-grid">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="text-sm font-medium text-[#102038]">Quick log</div>
+                  <div role="group" aria-label="Signals display mode" className="grid grid-cols-2 rounded-full bg-slate-200/70 p-0.5 text-xs font-medium text-slate-600">
                   {(["day", "night"] as const).map((mode) => (
                     <button
                       key={mode}
                       type="button"
+                      aria-pressed={medsTodayMode === mode}
                       onClick={() => setMedsTodayMode(mode)}
-                      className={`rounded-full px-2 py-1 transition-colors ${
+                      className={`min-h-9 rounded-full px-2.5 transition-colors ${
                         medsTodayMode === mode ? "bg-slate-950 text-white shadow-sm" : "hover:text-slate-800"
                       }`}
                     >
                       {mode === "day" ? "Day" : "Night"}
                     </button>
                   ))}
+                  </div>
                 </div>
-                <div className="mb-2 mt-5 text-sm font-medium text-[#102038]">Quick log</div>
                 <MobileSignalSelection recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
-                {medsTodayMode === "night" ? <div className="mt-2 hidden sm:block">
+                {medsTodayMode === "night" ? <div className="mt-2">
                     <button
                       type="button"
                       onClick={openAlcoholModal}
@@ -10080,13 +10109,21 @@ useEffect(() => {
 
             {medsView === "today" ? (
               <div className="mt-4 space-y-5">
-                <div className="space-y-2">
-                  <MobileSignalMetricCards metrics={mobileSignalMetrics} />
-                  <FocusWindowCard intakeTimes={focusIntakeTimes} />
-                  <PhaseBars elapsedMs={mobileSignalMetrics.latestElapsedMs} peakMs={VYVANSE_REFERENCE_PEAK_HOURS * 3600000} effectMs={mobileSignalMetrics.effectHours * 3600000} />
-                  <button type="button" onClick={() => setStateMapDraft({ id: createMedicationEntryId(), at: new Date().toISOString() })} className="flex min-h-11 w-full items-center justify-between rounded-[20px] bg-white px-3 text-sm font-semibold text-[#102038]">
-                    <span className="flex items-center gap-2"><HeartPulse className="h-4 w-4" aria-hidden />State Map</span><ChevronRight className="h-4 w-4" aria-hidden />
-                  </button>
+                <section aria-label="Live effects" className="grid gap-2">
+                  <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Live effects</h2><span className="text-[10px] text-slate-600" title="Reference periods based on intake, model peak, effect timer and half-life. They do not measure how you feel.">Model estimates</span></div>
+                  <PhaseBars name="Vyvanse" colour={SIGNAL_COLOURS.Vyvanse} icon={<PillIcon size={15} />}
+                    bounds={liveEffects.vyvanse} now={mobileSignalMetrics.referenceNowMs} level="" />
+                  <PhaseBars name="Caffeine" colour={SIGNAL_COLOURS.Coffee} icon={<Coffee size={15} />}
+                    bounds={liveEffects.caffeine} now={mobileSignalMetrics.referenceNowMs}
+                    level={liveEffects.caffeine && mobileSignalMetrics.displayCaffeineMg !== null ? `${mobileSignalMetrics.displayCaffeineMg} mg` : ""} />
+                </section>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-white px-3 py-2 text-xs">
+                  <span className="flex items-center gap-2 font-medium"><Moon className="size-4 text-slate-500" aria-hidden />Sleep outlook</span>
+                  <span className="flex items-center gap-1.5 text-slate-600">
+                    {inOutlook(liveEffects.vyvanse) ? <PillIcon className="size-3.5" style={{ color: SIGNAL_COLOURS.Vyvanse }} aria-hidden /> : null}
+                    {inOutlook(liveEffects.caffeine) ? <Coffee className="size-3.5" style={{ color: SIGNAL_COLOURS.Coffee }} aria-hidden /> : null}
+                    {inOutlook(liveEffects.vyvanse) || inOutlook(liveEffects.caffeine) ? "Potential residual effects" : "No estimate available"}
+                  </span>
                 </div>
                 {medsError ? (
                   <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -10094,9 +10131,9 @@ useEffect(() => {
                   </div>
                 ) : null}
                 <section>
-                  <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
+                  {signalsDayView ? <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
                     {([{ id: "vyvanse", label: "Vyvanse" }, { id: "caffeine", label: "Caffeine" }] as const).map((graph) => <button key={graph.id} id={`signals-${graph.id}-tab`} type="button" role="tab" aria-selected={mobileSignalGraph === graph.id} aria-controls={`signals-${graph.id}-graph`} onClick={() => setMobileSignalGraph(graph.id)} className={`border-b-2 pb-1.5 text-xs font-semibold ${mobileSignalGraph === graph.id ? "border-[#10464b] text-[#10464b]" : "border-transparent text-slate-400"}`}>{graph.label}</button>)}
-                  </div>
+                  </div> : null}
                   <div className="sm:space-y-3">
                     {signalsDayView ? (
                       <>
@@ -10163,10 +10200,34 @@ useEffect(() => {
                   </div>
                 </section>
 
-                <section className="pb-3">
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <div className="text-base font-semibold text-slate-950">Today's log</div>
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <div className="grid grid-cols-4 rounded-full bg-white p-0.5 text-xs font-semibold text-[#63768f]" role="group" aria-label="Graph span">
+                      {(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map((range) => (
+                        <button
+                          key={range}
+                          type="button"
+                          aria-pressed={medsLevelRange === range}
+                          onClick={() => {
+                            setMedsLevelRange(range);
+                            goToCurrentSignalRange();
+                          }}
+                          className={`min-h-9 rounded-full px-2 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
+                        >
+                          {MEDS_RANGE_CONFIG[range].label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <div className="mb-3 flex justify-end">
+                    <div className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-slate-200/70 bg-white/70 p-0.5" role="group" aria-label="Chart time navigation">
+                      <button type="button" onClick={() => stepSignalRange(-1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
+                      <button type="button" onClick={goToCurrentSignalRange} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, manualMedsRange ? Number(hasOlderMedsRange) : medsRangeOffset)}</button>
+                      <button type="button" onClick={() => stepSignalRange(1)} disabled={!hasOlderMedsRange} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
+                    </div>
+                  </div>
+
+                <details className="pb-3">
+                  <summary className="cursor-pointer text-xs font-medium text-slate-700">Today’s log</summary>
                   <div className="divide-y divide-slate-200/70">
                     {todaysMedicationEntries.length ? todaysMedicationEntries.map((entry) => {
                       const isCaffeine = isCaffeineEntry(entry);
@@ -10228,38 +10289,15 @@ useEffect(() => {
                     )}
                   </div>
 
-                </section>
-                  <div className="mt-2 flex items-center justify-end gap-2">
-                    <div className="grid grid-cols-4 rounded-full bg-white p-0.5 text-xs font-semibold text-[#63768f]" role="group" aria-label="Graph span">
-                      {(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map((range) => (
-                        <button
-                          key={range}
-                          type="button"
-                          aria-pressed={medsLevelRange === range}
-                          onClick={() => {
-                            setMedsLevelRange(range);
-                            goToCurrentSignalRange();
-                          }}
-                          className={`min-h-9 rounded-full px-2 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
-                        >
-                          {MEDS_RANGE_CONFIG[range].label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mb-3 flex justify-end">
-                    <div className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-slate-200/70 bg-white/70 p-0.5" role="group" aria-label="Chart time navigation">
-                      <button type="button" onClick={() => stepSignalRange(-1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
-                      <button type="button" onClick={goToCurrentSignalRange} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, manualMedsRange ? Number(hasOlderMedsRange) : medsRangeOffset)}</button>
-                      <button type="button" onClick={() => stepSignalRange(1)} disabled={!hasOlderMedsRange} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
-                    </div>
-                  </div>
-
+                </details>
               </div>
             ) : medsView === "history" ? (
               <div className="-mx-1 mt-4 space-y-3 px-1 sm:mx-0 sm:px-0">
                 <div className="space-y-2 border-b border-slate-200/70 pb-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">History</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">History</div>
+                    <button type="button" onClick={openFeelingModal} className="min-h-9 rounded-full px-2 text-xs text-slate-600">Custom feelings</button>
+                  </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1">
                     {[
                       { id: "all", label: "All" },
@@ -10425,7 +10463,10 @@ useEffect(() => {
                 </div>
               </div>
             ) : medsView === "lab" ? (
-              <SignalsLab today={clientToday} signalsState={medicationTrackerLoad} workState={labLoggerState} dayFor={labDay} recordedDays={[...new Set([...labMarks.keys(), ...labWork.keys()])].sort()} />
+              <>
+                <SignalsLab today={clientToday} signalsState={medicationTrackerLoad} workState={labLoggerState} dayFor={labDay} recordedDays={[...new Set([...labMarks.keys(), ...labWork.keys()])].sort()} />
+                <details className="mt-3 rounded-[20px] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold">Focus Window</summary><FocusWindowCard intakeTimes={focusIntakeTimes} /></details>
+              </>
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
                 <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
@@ -13637,7 +13678,7 @@ useEffect(() => {
 
       <Modal open={Boolean(stateMapDraft)} title="State Map" ariaLabel="State Map" compact hideHeader keyboardSafe onClose={() => setStateMapDraft(null)}>
         {stateMapDraft ? <StateMap key={stateMapDraft.id} snapshot={readStateSnapshot(stateMapDraft.entry?.metadata?.stateMap) ?? undefined}
-          date={stateMapDraft.entry ? localSignalDate(Date.parse(stateMapDraft.entry.timestamp)) : clientToday}
+          date={localSignalDate(Date.parse(stateMapDraft.entry?.timestamp ?? stateMapDraft.at ?? "")) || clientToday}
           observedAt={Date.parse(stateMapDraft.entry?.timestamp ?? stateMapDraft.at ?? "") || Date.now()}
           observations={signalStateContext} vocabulary={labVocabulary} onSave={saveStateMap} /> : null}
         <button type="button" className="mt-2 min-h-10 w-full rounded-full bg-slate-100 text-sm font-medium" onClick={() => setStateMapDraft(null)}>Close</button>

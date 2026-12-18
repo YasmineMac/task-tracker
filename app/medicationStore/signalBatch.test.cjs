@@ -709,23 +709,23 @@ test("mobile and desktop History both show and filter alcohol", () => {
   }
   visit(ast);
   const code = ts.transpileModule(wanted.map((name) => `const ${found[name]};`).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  function context(mobile, filter) {
+  function context(mode, filter) {
     return vm.runInNewContext(`${code}\n({ signalsDayView, visibleHistoryFilter, medsHistoryItems });`, {
-      signalsMobile: mobile, medsTodayMode: "night", medsHistoryFilter: filter,
+      medsTodayMode: mode, medsHistoryFilter: filter,
       sortedMedicationEntries: [{ id: "med", entryType: "input", medication: "Prozac", timestamp }],
       alcoholEntries: [{ id: "alcohol", startedAt: timestamp }], useMemo: (callback) => callback(),
       groupAlcoholSessions: (entries) => [entries], localDateISO: (date) => date.toISOString().slice(0, 10),
     });
   }
-  const mobile = context(true, "all");
-  assert.equal(mobile.signalsDayView, true);
-  assert.equal(mobile.medsHistoryItems.length, 2);
-  assert.equal(mobile.medsHistoryItems[0].kind, "medication");
-  assert.equal(context(false, "all").medsHistoryItems.length, 2);
-  assert.equal(context(false, "alcohol").medsHistoryItems[0].kind, "alcohol");
-  assert.equal(context(false, "all").signalsDayView, false);
-  assert.equal(context(true, "alcohol").visibleHistoryFilter, "alcohol");
-  assert.equal(context(true, "alcohol").medsHistoryItems[0].sessionDate, "2026-11-19");
+  const day = context("day", "all");
+  assert.equal(day.signalsDayView, true);
+  assert.equal(day.medsHistoryItems.length, 2);
+  assert.equal(day.medsHistoryItems[0].kind, "medication");
+  assert.equal(context("night", "all").medsHistoryItems.length, 2);
+  assert.equal(context("night", "alcohol").medsHistoryItems[0].kind, "alcohol");
+  assert.equal(context("night", "all").signalsDayView, false);
+  assert.equal(context("day", "alcohol").visibleHistoryFilter, "alcohol");
+  assert.equal(context("day", "alcohol").medsHistoryItems[0].sessionDate, "2026-11-19");
 });
 
 function metricModel() {
