@@ -924,7 +924,7 @@ test("panning each Signals range moves continuously, keeps its span and stops at
 test("dot coordinates, radii and colours stay unchanged; Signals dots have no white strokes at any width", () => {
   const chart = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MedsChartCard");
   const React = require("react");
-  const context = { React, useEffect: () => {}, useRef: () => ({ current: null }), medsSmoothCurvePath: () => "curve", medicationChartY: () => 117, CAFFEINE_SLEEP_THRESHOLD_MG: 25, clamp: (n, lo, hi) => Math.max(lo, Math.min(hi, n)) };
+  const context = { React, useEffect: () => {}, useRef: () => ({ current: null }), useChartTransition: () => ({ current: null }), medsSmoothCurvePath: () => "curve", medicationChartY: () => 117, CAFFEINE_SLEEP_THRESHOLD_MG: 25, clamp: (n, lo, hi) => Math.max(lo, Math.min(hi, n)) };
   vm.createContext(context);
   vm.runInContext(ts.transpileModule(chart.getText(ast), { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText, context);
   const props = { title: "Vyvanse", subtitle: "metadata", meta: "30mg", tone: "#ff6b1a", softTone: "#fff0e7", points: [], dots: [{ key: "intake", x: 45, y: 67 }], nowX: 100, axisLabels: [], maxPercent: 125 };
