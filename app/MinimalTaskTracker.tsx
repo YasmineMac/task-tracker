@@ -3524,28 +3524,6 @@ function SignalEstimateSettings({ assumptions, onSave }: { assumptions: SignalEs
   </div>;
 }
 
-function MobileSignalMetricCards({ metrics }: { metrics: ReturnType<typeof deriveMobileSignalMetrics> }) {
-  const minutes = metrics.effectPhase === "peak" ? metrics.minutesUntilPeak : metrics.minutesUntilWearOff;
-  const vyvanseProgress = metrics.effectConfigured ? metrics.effectProgress : metrics.peakProgress;
-  const vyvanseProgressLabel = metrics.effectConfigured ? "Estimated effect window elapsed" : "Estimated progress to peak";
-  return <div className="space-y-2">
-  <div className="grid grid-cols-2 gap-3" aria-label="Live signal estimates">
-    <section className="min-w-0 rounded-[18px] bg-white p-2.5 shadow-[0_5px_20px_rgba(25,40,65,0.045)]" aria-label="Vyvanse estimates" title={`Approximate model-based peak; wear-off uses ${metrics.effectPersonalized ? "your saved personal" : "FocusCurve's published adult"} ${metrics.effectHours}-hour duration estimate. Not plasma elimination, a clinically precise prediction, or FocusCurve's proprietary algorithm.`}>
-      <div className="flex h-7 items-center gap-2 text-xs font-semibold text-[#102038]"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: signalColourMix(SIGNAL_COLOURS.Vyvanse, 0.65), color: SIGNAL_COLOURS.Vyvanse }}><PillIcon className="h-4 w-4" aria-hidden /></span>Vyvanse</div>
-      <div className="mt-1.5 min-h-8 text-[25px] font-semibold leading-8 tabular-nums text-[#102038]">{metrics.effectPhase === "ended" ? <span className="block text-[13px] leading-4">Estimated worn off</span> : minutes === null ? "—" : <span className="whitespace-nowrap">{Math.floor(minutes / 60)}<span className="text-base font-medium">h </span>{minutes % 60}<span className="text-base font-medium">m</span></span>}</div>
-      <div className="mt-0.5 text-[11px] leading-4 text-[#63768f]">{metrics.effectPhase === "empty" ? "No recent dose" : metrics.effectPhase === "peak" ? "Until peak" : metrics.effectPhase === "wearOff" ? "Until estimated wear-off" : metrics.effectPersonalized ? "Personal window estimate" : `${metrics.effectHours}-hour window estimate`}</div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: signalColourMix(SIGNAL_COLOURS.Vyvanse, 0.7) }} role="progressbar" aria-label={vyvanseProgressLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(vyvanseProgress * 100)}><div className="h-full rounded-full" style={{ width: `${vyvanseProgress * 100}%`, backgroundColor: SIGNAL_COLOURS.Vyvanse }} /></div>
-    </section>
-    <section className="min-w-0 rounded-[18px] bg-white p-2.5 shadow-[0_5px_20px_rgba(25,40,65,0.045)]" title="Estimated caffeine remaining, not a measured blood concentration. Bar colour represents relative quantity, not medical risk.">
-      <div className="flex h-7 items-center gap-2 text-xs font-semibold text-[#102038]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: signalColourMix(SIGNAL_COLOURS.Coffee, 0.85), color: SIGNAL_COLOURS.Coffee }}><Coffee className="h-3 w-3" aria-hidden /></span>Caffeine</div>
-      <div className="mt-1.5 min-h-8 whitespace-nowrap text-[25px] font-semibold leading-8 tabular-nums text-[#102038]">{metrics.displayCaffeineMg === null ? "—" : <>{metrics.displayCaffeineMg}<span className="text-base font-medium"> mg</span></>}</div>
-      <div className="mt-0.5 text-[11px] leading-4 text-[#63768f]">{metrics.caffeineUnavailable ? "Amount unavailable" : metrics.remainingMg === null ? "No recent intake" : "estimated remaining"}</div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: signalColourMix(SIGNAL_COLOURS.Coffee, 0.8) }} role="progressbar" aria-label="Estimated caffeine remaining relative to 120 mg" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(metrics.caffeineProgress * 100)} aria-valuetext={metrics.remainingMg === null ? "Amount unavailable" : `${metrics.displayCaffeineMg} mg estimated remaining; full bar at 120 mg`}><div className="h-full rounded-full" style={{ width: `${metrics.caffeineProgress * 100}%`, backgroundColor: metrics.caffeineBarColour }} /></div>
-    </section>
-  </div>
-  </div>;
-}
-
 function signalRangeReferenceLabel(startMs: number, endMs: number, offset: number) {
   if (offset === 0) return "Today";
   const start = new Date(startMs), end = new Date(endMs);
