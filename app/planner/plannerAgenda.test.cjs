@@ -14,7 +14,7 @@ function load(file, dependencies = {}) {
   return exports;
 }
 const domain = load("plannerDomain.ts");
-const { plannerAgenda } = load("plannerAgenda.ts", { "./plannerDomain": domain });
+const { plannerAgenda, layoutPlannerWeekLabels } = load("plannerAgenda.ts", { "./plannerDomain": domain });
 
 const item = (event, sourceType = "calendar_event") => ({ sourceType, event });
 
@@ -240,4 +240,29 @@ test("V3 annual strips receive their real month lengths and distinct simultaneou
     allDay:true,startDate:"2024-02-29" }, "google_event");
   assert.notEqual(semantics.plannerIdentity(first).event, semantics.plannerIdentity(second).event);
   assert.equal([first,second].filter((event) => semantics.plannerStrategic(event,semantics.classifyPlannerItem(event,{}))).length, 2);
+});
+
+test("Week leaves room for a long late-day title without shifting its duration bar or covering another label", () => {
+  const date = "2027-01-12";
+  const agenda = plannerAgenda(date, [
+    item({ title: "Presentation for the thesis and a discussion of the final research findings", startAt: date + "T23:40:00+01:00", endAt: date + "T23:50:00+01:00" }),
+    item({ title: "Evening call", startAt: date + "T22:00:00+01:00", endAt: date + "T22:30:00+01:00" }),
+  ]);
+  const { labels } = layoutPlannerWeekLabels(agenda.timed);
+  const [long, short] = labels;
+  assert(long.labelWidth > 330);
+  assert.equal(long.labelStart + long.labelWidth, 1440);
+  assert.equal(long.start, 1420);
+  assert.equal(long.end - long.start, 10);
+  assert.notEqual(long.lane, short.lane);
+});
+
+test("Three Months and Year only select the five strategic classifications plus context or explicit importance", () => {
+  const ordinary = item({ id: "ordinary", title: "Ordinary event" });
+  for (const type of ["deadline", "exam", "presentation", "flight", "trip", "class", "meeting", "call", "appointment", "work", "entertainment", "general"]) {
+    assert.equal(semantics.plannerStrategic(ordinary, { type, category: "uncategorised" }),
+      ["deadline", "exam", "presentation", "flight", "trip"].includes(type), type);
+  }
+  assert.equal(semantics.plannerStrategic(
+    item({ ...ordinary.event, metadata: { plannerImportant: true } }), { type: "general", category: "uncategorised" }), true);
 });

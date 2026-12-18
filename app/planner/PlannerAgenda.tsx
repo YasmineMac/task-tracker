@@ -80,7 +80,7 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem, ope
   const { timed, untimed } = plannerAgenda(date, itemsForDate(date));
   const events = [...untimed, ...timed];
   const passive = events.filter(({ item }) => plannerPassive(item, appearance));
-  const active = events.filter(({ item }) => !plannerPassive(item, appearance));
+  const allDay = untimed.filter(({ item }) => !plannerPassive(item, appearance));
   const scheduled = timed.filter(({ item }) => !plannerPassive(item, appearance));
   const upcoming = now && today && date >= today ? scheduled.filter(({ actualStart }) => actualStart > now)
     .sort((a, b) => a.actualStart - b.actualStart)[0] : undefined;
@@ -89,7 +89,7 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem, ope
   const timelineStart = new Date(day); timelineStart.setHours(baseHour);
   const timelineEnd = new Date(day); timelineEnd.setDate(timelineEnd.getDate() + 1);
   const start = +timelineStart, end = +timelineEnd;
-  const height = Math.max(248, active.length * 48);
+  const height = Math.max(248, (allDay.length + scheduled.length) * 48);
   const trackEnds: number[] = [];
   const segments = scheduled.filter((event) => event.actualEnd > event.actualStart).sort((a,b) => a.actualStart-b.actualStart).map((event) => {
     const slot = trackEnds.findIndex((finish) => finish <= event.actualStart);
@@ -133,8 +133,13 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem, ope
             right: `${event.column*12/trackEnds.length}px`, width: `${12/trackEnds.length}px`, background: appearance(event.item).colour }} />)}
       </div>
       <div className="grid content-start gap-2">
-        {active.map(({ item, time }) => <PlannerEventCard key={appearance(item).key} item={item} time={time} appearance={appearance} openItem={openItem} />)}
-        {!active.length ? <p className="text-xs text-slate-500">No scheduled events</p> : null}
+        {allDay.length ? <div role="group" aria-label="All-day and untimed events" className="grid gap-2">
+          {allDay.map(({ item, time }) => <PlannerEventCard key={appearance(item).key} item={item} time={time} appearance={appearance} openItem={openItem} />)}
+        </div> : null}
+        {scheduled.length ? <div role="group" aria-label="Timed events" className="grid gap-2">
+          {scheduled.map(({ item, time }) => <PlannerEventCard key={appearance(item).key} item={item} time={time} appearance={appearance} openItem={openItem} />)}
+        </div> : null}
+        {!allDay.length && !scheduled.length ? <p className="text-xs text-slate-500">No scheduled events</p> : null}
       </div>
     </div>
     {legends.length ? <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-700">
@@ -174,7 +179,10 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
       const { timed, untimed } = plannerAgenda(iso, itemsForDate(iso));
       const passive = [...untimed, ...timed].filter(({ item }) => plannerPassive(item, appearance));
       const notes = untimed.filter(({ item }) => !plannerPassive(item, appearance));
-      const { labels, lanes } = layoutPlannerWeekLabels(timed.filter(({ item }) => !plannerPassive(item, appearance)));
+      const { labels } = layoutPlannerWeekLabels(timed.filter(({ item }) => !plannerPassive(item, appearance)));
+      const visibleLabels = labels.filter(({ lane }) => lane < 3);
+      const overflow = labels.filter(({ lane }) => lane >= 3);
+      const additional = [...notes, ...overflow];
       const isToday = iso === today;
       const tint = passive[0] ? appearance(passive[0].item).colour : null;
       return <article key={iso} data-planner-week-day={iso} className={`grid h-[114px] min-w-0 grid-cols-[56px_minmax(0,1fr)] overflow-hidden rounded-[19px] ${isToday ? "bg-[#172033] text-white" : "bg-white/90 text-slate-900"}`}>
@@ -187,7 +195,7 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
           {passive.length ? <button type="button" aria-label={`Context for ${fullDate.format(date)}`} onClick={() => setDetails({ day: iso, rows: passive })}
             className="flex min-h-6 items-center gap-0.5 rounded-full bg-slate-400/15 px-1 text-[9px]">{appearance(passive[0].item).icon}{passive.length > 1 ? `+${passive.length-1}` : ""}</button> : null}
         </div>
-        <div ref={(el) => { rows.current[index] = el; }} data-planner-week-scroll className="min-w-0 overflow-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        <div ref={(el) => { rows.current[index] = el; }} data-planner-week-scroll className="min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onPointerDown={(event) => { pointer.current = { x: event.clientX, y: event.clientY, moved: false }; }}
           onPointerMove={(event) => {
             const start = pointer.current;
@@ -195,12 +203,12 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
           }}
           onPointerCancel={() => { if (pointer.current) pointer.current.moved = true; }}
           onScroll={(event) => { const offset = event.currentTarget.scrollLeft; for (const row of rows.current) if (row && Math.abs(row.scrollLeft-offset)>0.5) row.scrollLeft = offset; }}>
-          <div className="relative w-[calc(24*clamp(25px,7.1vw,52px))]" style={{ minHeight: 114, height: 22 + lanes*24 + (notes.length ? 24 : 0) }}>
+          <div className="relative w-[calc(24*clamp(25px,7.1vw,52px))]" style={{ height: 114 }}>
             <div className="pointer-events-none absolute inset-0 grid grid-cols-8">
               {Array.from({ length: 8 }, (_, band) => <div key={band} className={`px-1 pt-1 text-[10px] font-medium ${band%2 ? isToday ? "bg-[#222D41]" : "bg-slate-100/70" : ""}`}>{String(band*3).padStart(2,"0")}:00</div>)}
             </div>
             {isToday ? <span data-planner-now aria-label="Current time" className="pointer-events-none absolute inset-y-0 z-10 w-px bg-white" style={{ left: `${minuteNow/14.4}%` }} /> : null}
-            {labels.map((event) => {
+            {visibleLabels.map((event) => {
               const visual = appearance(event.item);
               const width = event.right-event.left;
               return <button type="button" key={visual.key} onClick={(click) => { if (!click.detail || !pointer.current?.moved) setDetails({ day: iso, rows: [event] }); }} title={`${plannerItemTitle(event.item)} · ${event.time}`}
@@ -209,8 +217,11 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
                 <span aria-hidden className="absolute bottom-0 h-[3px] rounded-full" style={{ left: `${(event.start-event.left)/width*100}%`, width: `${(event.end-event.start)/width*100}%`, background: visual.colour }} />
               </button>;
             })}
-            {notes.length ? <button type="button" onClick={() => setDetails({ day: iso, rows: notes })} className="sticky left-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-900"
-              style={{ top: 21+lanes*24 }}>{notes.length === 1 ? plannerItemTitle(notes[0].item) : `${notes.length} all-day or untimed`}</button> : null}
+            {additional.length ? <button type="button" onClick={(click) => { if (!click.detail || !pointer.current?.moved) setDetails({ day: iso, rows: additional }); }}
+              className="sticky left-1 max-w-48 truncate rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-900"
+              style={{ top: 21 + Math.min(3, Math.max(0, ...visibleLabels.map(({ lane }) => lane + 1))) * 24 }}>
+              {overflow.length ? `${additional.length} more ${additional.length === 1 ? "event" : "events"}` : notes.length === 1 ? plannerItemTitle(notes[0].item) : `${notes.length} all-day or untimed`}
+            </button> : null}
           </div>
         </div>
       </article>;

@@ -65,7 +65,7 @@ export function layoutPlannerWeekLabels(events: ReturnType<typeof plannerAgenda>
   const placements = events.map((event) => {
     // Estimate readable title space at the narrowest timeline scale while keeping brief labels compact.
     const titleWidth = 46 + [...plannerItemTitle(event.item)].length * 16;
-    const labelWidth = Math.min(330, Math.max(75, titleWidth, event.end - event.start));
+    const labelWidth = Math.min(1440, Math.max(75, titleWidth, event.end - event.start));
     const labelStart = Math.min(event.start, 1440 - labelWidth);
     return { ...event, labelStart, labelWidth, left: labelStart, right: Math.max(event.end, labelStart + labelWidth) };
   }).sort((a, b) => a.left - b.left || a.start - b.start);

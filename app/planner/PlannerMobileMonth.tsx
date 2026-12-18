@@ -65,11 +65,13 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
             style={{ gridColumn: `${range.column + 1} / span ${range.span}`, gridRow: "1 / -1",
               backgroundColor: `color-mix(in srgb, ${appearance(range.item).colour} ${37 + Math.min(range.lane, 3) * 9}%, #f8fafc)` }} />)}
           {days.map(({ date, isCurrentMonth, rows, minutes }, index) => {
-            const travelling = ranges.some(({ column, span }) => index >= column && index < column + span);
+            const dayRanges = ranges.filter(({ column, span }) => index >= column && index < column + span);
+            const travelling = dayRanges.length > 0;
             const indicators = rows.filter(({ item, visual }) => !plannerPassive(item, appearance) &&
               (visual.type !== "flight" || item.sourceType !== "task_deadline" && !item.event.allDay && eventLocalDate(item.event.startAt) === date));
-            const shown = indicators.slice(0, indicators.length > 3 ? 2 : 3);
-            const extra = indicators.length - shown.length;
+            const outstanding = rows.length - dayRanges.length;
+            const shown = indicators.slice(0, outstanding > 3 || outstanding > indicators.length ? 2 : 3);
+            const extra = outstanding - shown.length;
             const intensity = Math.min(minutes / 480, 1);
             const isToday = date === today;
             const isSelected = date === selected;
