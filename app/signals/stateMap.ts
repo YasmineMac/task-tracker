@@ -1,13 +1,18 @@
 export type StatePosition = { x: number; y: number };
 export type StateSnapshot = {
-  position: StatePosition;
+  position: StatePosition | null;
+  version?: 2;
+  confirmed?: { title: string; feelings: string[]; description: string; corrected: boolean };
+  appetite?: "none" | "low" | "normal" | "high";
+  pulseBpm?: number;
+  insomniaNight?: string;
   body: string[];
   bodyAbsent?: string[];
   words?: string;
   food: string;
   previousNight: string;
 };
-export const BODY_CONTEXT = ["Appetite", "Headache", "Jitteriness", "Elevated pulse / heart symptoms", "Low energy"] as const;
+export const BODY_CONTEXT = ["Appetite", "Headache", "Jitteriness", "Elevated pulse / heart symptoms", "Low energy", "Insomnia"] as const;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -27,18 +32,44 @@ export function readStateSnapshot(value: unknown): StateSnapshot | null {
   const position = record(input?.position);
   const validBody = (items: unknown): items is string[] => Array.isArray(items) &&
     items.length <= BODY_CONTEXT.length && items.every((item) => BODY_CONTEXT.some((name) => name === item));
-  if (!input || !position || typeof position.x !== "number" || typeof position.y !== "number" ||
-    !Number.isFinite(position.x) || !Number.isFinite(position.y) || position.x < 0 || position.x > 1 || position.y < 0 || position.y > 1 ||
+  const version = input?.version === 2 ? 2 : undefined;
+  const validPosition = position && typeof position.x === "number" && typeof position.y === "number" &&
+    Number.isFinite(position.x) && Number.isFinite(position.y) && position.x >= 0 && position.x <= 1 && position.y >= 0 && position.y <= 1;
+  if (!input || input.version !== undefined && !version || (!validPosition && !(version && input.position === null)) ||
     !validBody(input.body) || (input.bodyAbsent !== undefined &&
       (!validBody(input.bodyAbsent) || input.bodyAbsent.some((name) => (input.body as string[]).includes(name)))) ||
     (input.words !== undefined && !shortText(input.words, 240)) || !shortText(input.food, 240) || !shortText(input.previousNight, 1200)) return null;
-  return { position: { x: position.x, y: position.y }, body: [...new Set(input.body)], ...(Array.isArray(input.bodyAbsent) ? { bodyAbsent: [...new Set(input.bodyAbsent as string[])] } : {}), words: typeof input.words === "string" ? input.words.trim() : "", food: input.food.trim(), previousNight: input.previousNight.trim() };
+
+  const confirmed = record(input.confirmed);
+  if (version && validPosition && (!confirmed || !shortText(confirmed.title, 240) || !confirmed.title.trim() ||
+    !shortText(confirmed.description, 240) || !Array.isArray(confirmed.feelings) || confirmed.feelings.length > 3 ||
+    !confirmed.feelings.every((word) => shortText(word, 240)) || typeof confirmed.corrected !== "boolean")) return null;
+  if (version && !validPosition && (!input.body.length || confirmed)) return null;
+  if (input.insomniaNight !== undefined && (typeof input.insomniaNight !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.insomniaNight) ||
+    localSignalDate(Date.parse(input.insomniaNight + "T12:00:00")) !== input.insomniaNight || !input.body.includes("Insomnia"))) return null;
+  if (version && input.body.includes("Insomnia") && input.insomniaNight === undefined) return null;
+  if (input.appetite !== undefined && (!["none", "low", "normal", "high"].includes(String(input.appetite)) || !input.body.includes("Appetite"))) return null;
+  if (input.pulseBpm !== undefined && (typeof input.pulseBpm !== "number" || !Number.isSafeInteger(input.pulseBpm) || input.pulseBpm <= 0 ||
+    !input.body.includes("Elevated pulse / heart symptoms"))) return null;
+  const result: StateSnapshot = {
+    position: validPosition ? { x: Number(position.x), y: Number(position.y) } : null,
+    body: [...new Set(input.body)], ...(Array.isArray(input.bodyAbsent) ? { bodyAbsent: [...new Set(input.bodyAbsent as string[])] } : {}),
+    words: typeof input.words === "string" ? input.words.trim() : "", food: input.food.trim(), previousNight: input.previousNight.trim(),
+  };
+  if (version) {
+    result.version = version;
+    if (confirmed) result.confirmed = { title: String(confirmed.title), description: String(confirmed.description), feelings: confirmed.feelings as string[], corrected: confirmed.corrected === true };
+    if (input.appetite !== undefined) result.appetite = input.appetite as StateSnapshot["appetite"];
+    if (typeof input.pulseBpm === "number") result.pulseBpm = input.pulseBpm;
+    if (typeof input.insomniaNight === "string") result.insomniaNight = input.insomniaNight;
+  }
+  return result;
 }
 
 export function readInterpretationInput(value: unknown) {
   const input = record(value);
   const snapshot = readStateSnapshot(input?.snapshot);
-  if (!snapshot || !Array.isArray(input?.vocabulary) || input.vocabulary.length > 512 ||
+  if (!snapshot || snapshot.version || !Array.isArray(input?.vocabulary) || input.vocabulary.length > 512 ||
     !input.vocabulary.every((item) => shortText(item, 240))) return null;
   return { snapshot, vocabulary: [...new Set((input.vocabulary as string[]).map((item) => item.trim()).filter(Boolean))] };
 }
@@ -55,7 +86,7 @@ export function relativeDay(date: string, offset: number) {
   return localSignalDate(+local);
 }
 
-export type ContextObservation = { time: number; text: string; words?: string[]; daypart?: string | null };
+export type ContextObservation = { time: number; text: string; words?: string[]; daypart?: string | null; insomniaNight?: string };
 export type NightBounds = { start: number; end: number };
 
 export function stateVocabulary(entries: ContextObservation[]) {
@@ -70,7 +101,8 @@ export function previousNightContext(entries: ContextObservation[], date: string
     [prior, date].includes(localSignalDate(period.start)) && period.end <= Math.min(observedAt, Date.parse(after + "T00:00:00"));
   const candidates = entries.filter(({ time, text, words }) => Number.isFinite(time) && time <= observedAt &&
     /\b(?:insomnia|could(?:n't| not) sleep|difficulty (?:falling|staying) asleep)\b/i.test([text, ...(words ?? [])].join(" ")));
-  const notes = candidates.filter(({ time, daypart }) => validPeriod ? time >= period.start && time <= period.end :
+  const notes = candidates.filter(({ time, daypart, insomniaNight }) => insomniaNight !== undefined ? insomniaNight === prior :
+    validPeriod ? time >= period.start && time <= period.end :
     daypart === "night" && (localSignalDate(time) === prior && new Date(time).getHours() >= 12 ||
       localSignalDate(time) === date && new Date(time).getHours() < 12))
     .sort((a, b) => a.time - b.time)
