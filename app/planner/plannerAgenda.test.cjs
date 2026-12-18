@@ -65,7 +65,6 @@ test("approved title rules are punctuation tolerant and scoped to the entire tit
   const cases = {
     career: ["Aleksandra call", "Aleksandra minutes", "Andrea call", "Ben Harrison call", "Ecosystem + actions", "Geoff Kim meeting", "Yasmine and Alex - SV Clotho"],
     university: ["Business presentation", "Hasan business", "Business Innovation coursework", "Algorithmic Design thesis clusters"],
-    social: ["Brooklyn", "William"],
     culture: ["lighting for workspaces"],
   };
   for (const [category, titles] of Object.entries(cases)) {
@@ -75,11 +74,11 @@ test("approved title rules are punctuation tolerant and scoped to the entire tit
     assert.equal(classify(title, { calendarSummary: "University" }).category, "uncategorised", title);
   }
   assert.equal(classify("Spanish hw").category, "languages");
-  assert.equal(classify("Blood test").category, "health");
-  assert.equal(classify("Run").category, "fitness");
+  assert.equal(classify("Blood test").category, "admin");
+  assert.equal(classify("Run").category, "activity");
   assert.equal(classify("Room cleaning").category, "admin");
   assert.equal(classify("Independent learning").category, "skillset");
-  assert.equal(classify("IAAC drinks").category, "social");
+  assert.equal(classify("IAAC drinks").category, "gathering");
   assert.equal(classify("Barcelona International Boat Show").category, "career");
   assert.equal(classify("Business presentation", { calendarColor: "#000000", calendarSummary: "Personal" }).type, "presentation");
 });
@@ -97,7 +96,7 @@ test("explicit corrections beat recurring and future title rules, and hiding sco
     ["series:" + key.series]: { kind: "series", classification: { category: "university", type: "exam" } },
     "title:spanish class": { kind: "title", classification: { category: "culture", type: "general" }, effectiveAfter: Date.parse("2024-01-02") },
   };
-  assert.equal(semantics.classifyPlannerItem(refreshed, preferences).category, "health");
+  assert.equal(semantics.classifyPlannerItem(refreshed, preferences).category, "admin");
   assert.equal(semantics.classifyPlannerItem(following, preferences).type, "exam");
   assert.equal(semantics.classifyPlannerItem(differentCalendar, preferences).category, "languages");
   assert.equal(semantics.classifyPlannerItem(item({ ...differentCalendar.event, startAt: following.event.startAt }, "google_event"), preferences).category, "culture");
@@ -203,4 +202,42 @@ test("Month keeps compact four, five and six-week grids and resolves overlapping
   assert.equal(onwards.map(({ column, span, lane }) => `${column}:${span}:${lane}`).join(","), "4:3:0,4:2:1");
   const midnight = item({ title: "Night trip", startAt: "2026-12-30T18:00:00+01:00", endAt: "2027-01-01T00:00:00+01:00" });
   assert.equal(month.monthTravelLanes(["2027-01-01"], [midnight], 4).length, 0);
+});
+
+test("V3 preserves explicit academic types and maps legacy colours without rewriting stored preferences", () => {
+  assert.equal(classify("R & M Experimenting // Nikol K. (ONLINE)").category, "university");
+  assert.equal(classify("TERM I FINALS").type, "exam");
+  assert.equal(classify("Spanish class").category, "languages");
+  assert.equal(classify("Girls' brunch").category, "girlies");
+  assert.equal(classify("Romantic dinner").category, "date_night");
+  assert.equal(classify("Coffee with Sam").category, "meetup");
+  assert.equal(classify("Group dinner").category, "gathering");
+  assert.equal(classify("Sam").category, "uncategorised");
+  const candidate = item({ id:"old", title:"Sam", allDay:true, startDate:"2027-01-12" });
+  const stored = { kind:"event",label:"Sam",classification:{ category:"social",type:"appointment" } };
+  const classified = semantics.classifyPlannerItem(candidate, { ["event:"+semantics.plannerIdentity(candidate).event]:stored });
+  assert.equal(classified.category, "uncategorised");
+  assert.equal(classified.type, "appointment");
+  assert.equal(stored.classification.category, "social");
+});
+
+test("V3 strategic filtering retains importance independently from classification", () => {
+  const event = item({ id:"first", title:"Spanish class", metadata: {} });
+  const ordinary = semantics.classifyPlannerItem(event, {});
+  assert.equal(semantics.plannerStrategic(event,ordinary), false);
+  const key = "important:" + semantics.plannerIdentity(event).event;
+  assert.equal(semantics.plannerStrategic(event,ordinary,{ [key]:{kind:"important",label:"Spanish class"} }), true);
+  assert.equal(semantics.classifyPlannerItem(event,{ [key]:{kind:"important",label:"Spanish class"} }).type, "class");
+  assert.equal(semantics.plannerStrategic(item({title:"University closure"}),{category:"uncategorised",type:"general"}),true);
+});
+
+test("V3 annual strips receive their real month lengths and distinct simultaneous milestones", () => {
+  const days = (date) => domain.plannerYearMonthsForAnchor(date).map((month) => month.days.filter((day) => day.isCurrentMonth).length);
+  assert.deepEqual(JSON.parse(JSON.stringify(days("2024-02-29"))), [31,29,31,30,31,30,31,31,30,31,30,31]);
+  assert.equal(days("2025-02-01")[1], 28);
+  const first = item({ id:"first", title:"Thesis presentation", allDay:true, startDate:"2024-02-29" });
+  const second = item({ id:"cache",googleCalendarId:"school",googleInstanceId:"assessment",title:"Thesis presentation",
+    allDay:true,startDate:"2024-02-29" }, "google_event");
+  assert.notEqual(semantics.plannerIdentity(first).event, semantics.plannerIdentity(second).event);
+  assert.equal([first,second].filter((event) => semantics.plannerStrategic(event,semantics.classifyPlannerItem(event,{}))).length, 2);
 });

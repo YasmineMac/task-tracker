@@ -158,7 +158,6 @@ import {
   plannerAllDaySpanKey,
   plannerAllDaySpansForDays,
   plannerDaypartAnchorMinutes,
-  plannerItemDateSpan,
   plannerItemPrefix,
   plannerItemTimingLabel,
   plannerItemsForDate,
@@ -174,9 +173,10 @@ import {
   withCalendarTimingMetadata,
 } from "./planner/plannerDomain";
 import { PlannerDayAgenda, PlannerWeekAgenda } from "./planner/PlannerAgenda";
+import { PlannerYearTimeline } from "./planner/PlannerYearTimeline";
 import { PlannerMobileMonth } from "./planner/PlannerMobileMonth";
-import { PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
-import { classifyPlannerItem, normalizePlannerTitle, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences } from "./planner/plannerSemantics";
+import { PlannerCategoryIcon, PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
+import { classifyPlannerItem, normalizePlannerTitle, plannerForeground, plannerStrategic, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences } from "./planner/plannerSemantics";
 import { loadPlannerPreferences, savePlannerPreference, type PlannerPreferenceAccess } from "./planner/plannerPreferenceStore";
 import {
   deleteMedicationEntry,
@@ -5095,6 +5095,22 @@ export default function MinimalTaskTracker() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarPreferenceLoaded, setSidebarPreferenceLoaded] = useState(false);
   const [plannerView, setPlannerView] = useState<PlannerView>("week");
+  const [plannerViewLoaded, setPlannerViewLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("pineapple:planner-view");
+      const view = plannerViews.find(({ id }) => id === saved);
+      if (view) setPlannerView(view.id);
+    } catch {
+      // Planner still works when browser storage is unavailable.
+    } finally {
+      setPlannerViewLoaded(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (!plannerViewLoaded) return;
+    try { localStorage.setItem("pineapple:planner-view", plannerView); } catch { /* Browser storage is optional. */ }
+  }, [plannerView, plannerViewLoaded]);
   const [plannerSettingsOpen, setPlannerSettingsOpen] = useState(false);
   const [plannerPreferencesOpen, setPlannerPreferencesOpen] = useState(false);
   const [plannerPreferences, setPlannerPreferences] = useState<PlannerPreferences>({});
@@ -9555,7 +9571,10 @@ useEffect(() => {
     else if (plannerView === "month") {
       setPlannerMobileMonthSelectedDate(null);
       movePlannerMonth(direction);
-    } else if (plannerView === "three_month") movePlannerThreeMonth(direction);
+    } else if (plannerView === "three_month") {
+      setPlannerMobileMonthSelectedDate(null);
+      movePlannerThreeMonth(direction);
+    }
     else movePlannerYear(direction);
   }
 
@@ -9571,8 +9590,11 @@ useEffect(() => {
       colour,
       label,
       type: classification.type,
+      strategic: plannerStrategic(item, classification, plannerPreferences),
+      foreground: plannerForeground(classification.category),
       multiDayTrip: plannerIsMultiDayTrip(item, classification),
-      icon: <PlannerSemanticIcon classification={classification} standalone />,
+      icon: <PlannerCategoryIcon category={classification.category} />,
+      typeIcon: <PlannerSemanticIcon classification={classification} standalone />,
     };
   }
 
@@ -10781,7 +10803,7 @@ useEffect(() => {
                 {plannerViews.map(({ id, label }) => <button key={id} type="button" aria-pressed={plannerView === id} onClick={() => setPlannerView(id)}
                   className={`relative min-h-10 rounded-full px-0.5 text-xs ${plannerView === id ? "font-semibold text-slate-950" : "text-slate-600"}`}>{label}</button>)}
               </div>
-              <div className={`grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${plannerView === "day" || plannerView === "week" ? "" : "md:hidden"}`}>
+              <div className={`grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${plannerView === "month" ? "md:hidden" : ""}`}>
                 <button type="button" aria-label="Previous period" onClick={() => movePlannerCurrentView(-1)}
                   className="grid size-11 place-items-center rounded-full bg-white/85"><ChevronLeft size={17} aria-hidden /></button>
                 <button type="button" aria-label="Today" onClick={() => { setPlannerMobileMonthSelectedDate(null); returnPlannerToToday(); }}
@@ -10801,13 +10823,13 @@ useEffect(() => {
 
             {plannerView === "day" ? (
               <div className="pt-4">
-                <PlannerDayAgenda date={plannerAnchor} itemsForDate={plannerAgendaItems} appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} />
+                <PlannerDayAgenda date={plannerAnchor} itemsForDate={plannerAgendaItems} appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} openDay={setPlannerAnchorDate} />
               </div>
             ) : plannerView === "week" ? (
               <div className="pt-4">
                 <div className="md:hidden">
-                  <PlannerWeekAgenda dates={plannerWeekDays} today={clientToday} itemsForDate={plannerAgendaItems}
-                    appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} addEvent={openPlannerEventTypeChooser}
+                  <PlannerWeekAgenda dates={plannerWeekDays} itemsForDate={plannerAgendaItems}
+                    appearance={plannerAgendaAppearance} openItem={openPlannerDateItem}
                     openDay={(date) => { setPlannerAnchorDate(date); setPlannerView("day"); }} />
                 </div>
                 <div className="mb-3 hidden md:block">{renderPlannerEventLegend()}</div>
@@ -11175,224 +11197,26 @@ useEffect(() => {
 	                <PlannerMobileMonth key={plannerMonthGrid.month.id} weeks={plannerMonthGrid.weeks} today={clientToday}
                     selected={plannerMobileMonthSelectedDate} itemsByDate={plannerMonthGrid.eventsByDate}
                     appearance={plannerAgendaAppearance} select={setPlannerMobileMonthSelectedDate}
-                    openItem={openPlannerDateItem} addEvent={openPlannerEventTypeChooser} />
+                    openItem={openPlannerDateItem} addEvent={openPlannerEventTypeChooser}
+                    openDay={(date) => { setPlannerAnchorDate(date); setPlannerView("day"); }} />
 	                <div className="hidden md:block">{renderPlannerMonthGrid(plannerMonthGrid)}</div>
               </div>
             ) : plannerView === "three_month" ? (
-              <div className="pt-3">
-                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="px-1 text-xs font-semibold text-slate-600">{plannerThreeMonthLabel}</div>
-                  <div className="inline-flex w-fit rounded-full border border-slate-200 bg-white p-1">
-                    <button
-                      type="button"
-                      onClick={() => movePlannerThreeMonth(-1)}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                      aria-label="Previous three-month window"
-                    >
-                      &lt;
-                    </button>
-                    <button
-                      type="button"
-                      onClick={returnPlannerToToday}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                    >
-                      Today
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => movePlannerThreeMonth(1)}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                      aria-label="Next three-month window"
-                    >
-                      &gt;
-                    </button>
-	                  </div>
-	                </div>
-	                <div className="mb-3">{renderPlannerEventLegend()}</div>
-
-	                <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                  {plannerThreeMonthGrids.map((grid) => (
-                    <div key={grid.month.id} className="min-w-0">
-                      <div className="mb-1.5 px-1 text-xs font-semibold text-slate-600">
-                        {formatPlannerMonthLabel(grid.month.anchorDate)}
-                      </div>
-                      {renderPlannerMonthGrid(grid, "three_month")}
-                    </div>
-                  ))}
-                </div>
+              <div className="mx-auto grid max-w-2xl gap-4 pt-3">
+                {plannerThreeMonthGrids.map((grid) => <section key={grid.month.id} className="grid gap-1">
+                  <h2 className="px-1 text-sm font-semibold text-slate-800">{formatPlannerMonthLabel(grid.month.anchorDate)}</h2>
+                  <PlannerMobileMonth strategic weeks={grid.weeks} today={clientToday}
+                    selected={plannerMobileMonthSelectedDate?.slice(0, 7) === grid.month.id ? plannerMobileMonthSelectedDate : null}
+                    itemsByDate={grid.eventsByDate} appearance={plannerAgendaAppearance}
+                    select={(date) => setPlannerMobileMonthSelectedDate(date)}
+                    openItem={openPlannerDateItem} addEvent={openPlannerEventTypeChooser}
+                    openDay={(date) => { setPlannerAnchorDate(date); setPlannerView("day"); }} />
+                </section>)}
               </div>
             ) : (
-              <div className="pt-3">
-                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="text-xs font-medium text-slate-500">{plannerYearLabel}</div>
-                  <div className="inline-flex w-fit rounded-full border border-slate-200 bg-white p-1">
-                    <button
-                      type="button"
-                      onClick={() => movePlannerYear(-1)}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                      aria-label="Previous year"
-                    >
-                      &lt;
-                    </button>
-                    <button
-                      type="button"
-                      onClick={returnPlannerToToday}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                    >
-                      Today
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => movePlannerYear(1)}
-                      className="rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
-                      aria-label="Next year"
-                    >
-                      &gt;
-                    </button>
-                  </div>
-                </div>
-
-	                <div className="mb-3">{renderPlannerEventLegend()}</div>
-
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {plannerYearMonths.map((month) => (
-                    <div key={month.id} className="rounded-[18px] border border-slate-200/70 bg-white p-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlannerAnchorDate(month.anchorDate);
-                          setPlannerView("month");
-                        }}
-                        className="text-sm font-semibold text-slate-700 hover:text-slate-950"
-                      >
-                        {month.label}
-                      </button>
-
-                      <div className="mt-2 grid grid-cols-7 gap-y-1">
-                        {["M", "T", "W", "T", "F", "S", "S"].map((weekday, index) => (
-                          <div
-                            key={`${month.id}-${weekday}-${index}`}
-                            className="text-center text-[9px] font-semibold uppercase tracking-[0.08em] text-slate-300"
-                          >
-                            {weekday}
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="mt-1">
-                        {Array.from({ length: Math.ceil(month.days.length / 7) }, (_, weekIndex) => {
-                          const week = month.days.slice(weekIndex * 7, weekIndex * 7 + 7);
-                          const currentMonthDays = week.filter((day) => day.isCurrentMonth);
-                          const firstCurrentMonthIndex = week.findIndex((day) => day.isCurrentMonth);
-                          const currentMonthDates = currentMonthDays.map((day) => day.date);
-                          const monthItems: PlannerDateItem[] = currentMonthDates.flatMap((date) =>
-                            (plannerYearEventsByDate[date] ?? []).filter((item) => {
-                              const span = plannerItemDateSpan(item);
-                              return Boolean(span && span.start < span.end);
-                            })
-                          );
-                          const uniqueSpanItems = Array.from(
-                            new Map(
-                              monthItems.map((item) => [
-                                item.sourceType === "task_deadline" ? item.task.id : item.event.id,
-                                item,
-                              ])
-                            ).values()
-                          );
-                          const spanItems = plannerAllDaySpansForDays(currentMonthDates, uniqueSpanItems)
-                            .filter((span) => span.item.sourceType === "calendar_event" || span.item.sourceType === "google_event")
-                            .map((span) => ({
-                              ...span,
-                              startIndex: firstCurrentMonthIndex + span.startIndex,
-                            }));
-                          const visibleSpanItems = spanItems.slice(0, 2);
-
-                          return (
-                            <div
-                              key={`${month.id}-week-${weekIndex}`}
-                              className="relative grid grid-cols-7"
-                              style={{ minHeight: Math.max(30, 24 + visibleSpanItems.length * 13) }}
-                            >
-                              {week.map((day) => {
-                                const items = (plannerYearEventsByDate[day.date] ?? []).filter((item) => {
-                                  const span = plannerItemDateSpan(item);
-                                  return !span || span.start === span.end;
-                                });
-                                const markers = [...new Map(items.map((item) => {
-                                  const value = plannerItemClassification(item);
-                                  return [`${value.category}:${value.type}`, value] as const;
-                                })).entries()].slice(0, 3);
-                                const isToday = day.date === clientToday;
-                                const dayTemporalState = plannerTemporalStateForDate(day.date, clientToday);
-
-                                if (!day.isCurrentMonth) {
-                                  return (
-                                    <div
-                                      key={`${month.id}-${day.date}`}
-                                      className="mx-auto h-7 w-7"
-                                      aria-hidden="true"
-                                    />
-                                  );
-                                }
-
-                                return (
-                                  <button
-                                    key={`${month.id}-${day.date}`}
-                                    type="button"
-                                    onClick={() => {
-                                      setPlannerAnchorDate(day.date);
-                                      setPlannerView("week");
-                                    }}
-                                    className={`group relative mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[10px] tabular-nums hover:bg-slate-100 ${
-                                      isToday
-                                        ? "bg-slate-900 text-white hover:bg-slate-800"
-                                        : dayTemporalState === "past"
-                                          ? "text-slate-400"
-                                          : "text-slate-600"
-                                    }`}
-                                    title={
-                                      items.length
-                                        ? `${day.date}: ${items.length} item${items.length === 1 ? "" : "s"}`
-                                        : day.date
-                                    }
-                                    aria-label={`Open week containing ${day.date}`}
-                                  >
-                                    {Number(day.date.slice(8, 10))}
-                                    {markers.length ? (
-                                      <span className="absolute -bottom-1 left-1/2 flex -translate-x-1/2 gap-0.5">
-                                        {markers.map(([key, classification]) => <PlannerSemanticIcon key={key} classification={classification} />)}
-                                      </span>
-                                    ) : null}
-                                  </button>
-                                );
-                              })}
-                              {visibleSpanItems.map((span, spanIndex) => {
-                                return (
-                                  <div
-                                    key={plannerAllDaySpanKey(span, `${month.id}-year-${weekIndex}`)}
-                                    className={`absolute grid h-3.5 min-w-0 grid-cols-[auto_1fr] items-center gap-0.5 overflow-hidden border px-1 text-[8px] font-medium leading-none ${
-                                      span.startsBefore ? "rounded-l-sm" : "rounded-l-full"
-                                    } ${span.endsAfter ? "rounded-r-sm" : "rounded-r-full"} ${plannerDateItemTone(span.item, plannerAnchor)}`}
-                                    style={{
-                                      backgroundColor: plannerItemBackground(span.item),
-                                      left: `calc(${(span.startIndex / 7) * 100}% + 2px)`,
-                                      right: `calc(${((7 - span.startIndex - span.span) / 7) * 100}% + 2px)`,
-                                      top: 25 + spanIndex * 13,
-                                    }}
-                                    title={plannerItemTitle(span.item)}
-                                  >
-                                    <PlannerSemanticIcon classification={plannerItemClassification(span.item)} />
-                                    {span.span >= 3 ? <span className="truncate">{plannerItemTitle(span.item)}</span> : null}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <div className="mx-auto max-w-3xl pt-3">
+                <PlannerYearTimeline key={plannerYearLabel} months={plannerYearMonths} itemsByDate={plannerYearEventsByDate}
+                  today={clientToday} appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} />
               </div>
             )}
           </div>
@@ -13041,6 +12865,12 @@ useEffect(() => {
               key={plannerIdentity({ sourceType: "calendar_event", event: plannerEditingEvent }).event}
               item={{ sourceType: "calendar_event", event: plannerEditingEvent }} preferences={plannerPreferences}
               ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} onHide={closePlannerEventModal} /> : null}
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={plannerEventDraft.metadata.plannerImportant === true}
+                onChange={(event) => setPlannerEventDraft({ ...plannerEventDraft, metadata: { ...plannerEventDraft.metadata, plannerImportant: event.target.checked } })} />
+              Mark as important
+            </label>
+
             {plannerEventError ? (
               <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {plannerEventError}
