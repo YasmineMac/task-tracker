@@ -3,13 +3,20 @@
 // @refresh reset
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
+import { useChartTransition } from "./batch/useChartTransition";
+import { SignalsLab } from "./batch/SignalsLab";
+import { StateMap } from "./signals/StateMap";
+import { PhaseBars } from "./signals/PhaseBars";
+import { localSignalDate, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
+import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
+import type { RhythmDay, SignalMark } from "./signals/patternTimeline";
 import { LoggerYearView } from "./logger/LoggerYearView";
 import { indexLiveLoggerDays } from "./timeLogStore/loggerDay";
 import { LoggerDayView, LiveSessionCard, useSessionClock } from "./logger/LoggerDayView";
 import { LoggerWeekView } from "./logger/LoggerWeekView";
 import { LoggerMonthView } from "./logger/LoggerMonthView";
 import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, loggerCard } from "./logger/LoggerVisuals";
-import { indexLoggerDays, loggerDateList } from "./timeLogStore/loggerTimeline";
+import { indexLoggerDays, loggerDateList, loggerSessionParts } from "./timeLogStore/loggerTimeline";
 import { FocusWindowCard } from "./medicationStore/FocusWindowCard";
 import { CategoryTemplateEditor } from "./CategoryTemplateEditor";
 import { attentionSection, commitmentLogTotals, deadlineCountdown, defaultCategoryTemplate, fieldsForCommitment, validWeeklyTarget, weeklyTargetFor, type Commitment, type EditorField } from "./taskStore/commitments";
@@ -45,7 +52,6 @@ import {
   Clock,
   Clock3,
   CalendarDays,
-  ChartNoAxesColumnIncreasing,
   SlidersHorizontal,
   Settings,
   Coffee,
@@ -260,7 +266,7 @@ const SYNC_CODE = isDemoMode ? "DEMO-TASKS" : "YAS-TEST-001";
 
 type ViewMode = "board" | "planner" | "list" | "logger" | "meds";
 type PlannerView = "day" | "week" | "month" | "three_month" | "year";
-type MedsView = "today" | "history" | "tracker";
+type MedsView = "today" | "history" | "tracker" | "lab";
 type MedicationModalMode = "dose" | "feeling" | "alcohol";
 type PlannerEventModalMode = "create" | "edit";
 type PlannerWhenChoice =
@@ -2721,6 +2727,7 @@ function legacyFeelingIntensityValue(value?: FeelingIntensity | number | null) {
 }
 
 function feelingLogsFromEntry(entry: MedicationEntry): FeelingLogSnapshot[] {
+  if (readStateSnapshot(entry.metadata?.stateMap)) return [];
   const rawLogs = entry.metadata?.feelingLogs;
   if (Array.isArray(rawLogs)) {
     return rawLogs
@@ -2930,7 +2937,8 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
         setSelected(pending.entries.filter(({ entry }) => entry.medication !== "Coffee").map(({ entry }) => entry.medication as QuickSignal));
         const caffeine = pending.entries.find(({ entry }) => entry.medication === "Coffee");
         if (caffeine) setCoffee({ drinkId: caffeine.entry.metadata?.drinkType as CaffeineDrinkId, mg: caffeine.entry.amount!,
-          ...(typeof caffeine.entry.metadata?.shots === "number" ? { shots: caffeine.entry.metadata.shots } : {}) });
+          ...(typeof caffeine.entry.metadata?.shots === "number" ? { shots: caffeine.entry.metadata.shots } : {}),
+          ...(typeof caffeine.entry.metadata?.servings === "number" ? { servings: caffeine.entry.metadata.servings } : {}) });
         setMessage("A previous save needs confirmation. Retry uses the same entries and timestamp.");
       }
       setStorageReady(true);
@@ -3054,7 +3062,7 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
       {libraryOpen && manualCoffee ? <label className="grid gap-1 text-xs text-slate-500">Caffeine (mg)
         <input type="number" inputMode="decimal" min="0.001" step="any" value={draftManualMg} onChange={(event) => setDraftManualMg(event.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm" />
       </label> : null}
-      {libraryOpen && draftDrink && !manualCoffee ? <div className="grid gap-2">
+      {draftDrink && !manualCoffee ? <div className="grid gap-2">
         <div className="text-xs text-slate-600">Number of {quantityLabel}s</div>
         <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={`Number of ${quantityLabel}s`}>
           {[1, 2, 3].map((shots) => <button key={shots} type="button" aria-pressed={!customQuantity && Number(draftQuantity) === shots} onClick={() => { setCustomQuantity(false); setDraftQuantity(String(shots)); }} className={`min-h-11 rounded-lg border px-1 text-xs font-medium ${!customQuantity && Number(draftQuantity) === shots ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white"}`}>{shots} {quantityLabel}{shots === 1 ? "" : "s"}</button>)}
@@ -3076,7 +3084,7 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
             if (id === "Coffee") { if (coffee) setCoffee(null); else openCoffee(); return; }
             setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
             setMessage("");
-          }} style={{ backgroundColor: active ? colour : "white", color: active ? "white" : "#0c2037" }} className="relative grid h-[100px] min-w-0 content-center justify-items-center gap-2 rounded-[18px] px-1 py-2 text-center text-[11px] font-medium transition-colors duration-150 disabled:opacity-60 sm:h-28 sm:text-xs">
+          }} style={{ backgroundColor: active ? colour : "white", color: active ? "white" : "#0c2037" }} className="relative grid h-[100px] min-w-0 content-center justify-items-center gap-2 rounded-[18px] px-1 py-2 text-center text-[11px] font-medium transition-colors duration-150 disabled:opacity-60 sm:text-xs">
             <span data-logged-today={logged} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150" style={{ backgroundColor: active ? "transparent" : colour }}>
               <Icon className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />
             </span>
@@ -3483,6 +3491,7 @@ function deriveMobileSignalMetrics(entries: MedicationEntry[], nowMs: number, as
     displayCaffeineMg: caffeineBar.displayMg,
     windDownAt: estimateSignalWindDown(latestVyvanse, caffeine, caffeineKnown, nowMs, assumptions),
     referenceNowMs: nowMs,
+    latestElapsedMs: latestVyvanse ? elapsed : null,
   };
 }
 
@@ -3711,6 +3720,7 @@ function MedsChartCard({
   mobileDashboard = false,
   unit = "%",
   bedtimeXs = [],
+  transitionDomain = "",
 }: {
   title: string;
   subtitle: string;
@@ -3728,8 +3738,10 @@ function MedsChartCard({
   mobileDashboard?: boolean;
   unit?: "%" | "mg";
   bedtimeXs?: number[];
+  transitionDomain?: string;
 }) {
   const graph = useRef<SVGSVGElement>(null);
+  const graphTransition = useChartTransition<SVGGElement>(transitionDomain);
   const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean } | null>(null);
   const pending = useRef({ fraction: 0, frame: 0 });
   const pan = useRef(onPan);
@@ -3850,8 +3862,10 @@ function MedsChartCard({
           </text>
         ))}
 
-        <path d={area} fill={`url(#${gradientId})`} />
-        <path d={path} fill="none" stroke={tone} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" />
+        <g ref={graphTransition}>
+          <path d={area} fill={`url(#${gradientId})`} />
+          <path d={path} fill="none" stroke={tone} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" />
+        </g>
 
         {bedtimeXs.map((x) => (
           <g key={x}>
@@ -3877,6 +3891,7 @@ function MedsChartCard({
 
         {dots.map((dot) => (
           <g key={dot.key}>
+            <title>{[dot.label, dot.sublabel].filter(Boolean).join(" · ")}</title>
             <line x1={dot.x} y1={dot.y} x2={dot.x} y2="132" stroke="#cbd5e1" strokeDasharray="3 3" strokeOpacity="0.7" />
             <circle cx={dot.x} cy={dot.y} r="5.5" fill={tone} stroke={mobileDashboard ? "none" : "#fff"} strokeWidth={mobileDashboard ? 0 : 2} />
           </g>
@@ -5081,6 +5096,7 @@ export default function MinimalTaskTracker() {
   const [trackerSignal, setTrackerSignal] = useState<TrackerSignal>("caffeine");
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
+  const [labLoggerState, setLabLoggerState] = useState<"loading" | "ready" | "cached" | "unavailable">("loading");
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const taskStoreRef = useRef<TaskStore | null>(null);
   const hasLoadedFromStore = useRef(false);
@@ -5190,6 +5206,18 @@ export default function MinimalTaskTracker() {
   const [reminderSavingKey, setReminderSavingKey] = useState<string | null>(null);
   const [reminderErrorByKey, setReminderErrorByKey] = useState<Record<string, string | null>>({});
   const [medsView, setMedsView] = useState<MedsView>("today");
+  const [stateMapDraft, setStateMapDraft] = useState<{ id: string; at?: string; entry?: MedicationEntry } | null>(null);
+  const signalStateContext = useMemo(() => mode !== "meds" ? [] : medicationEntries
+    .filter((entry) => entry.entryType === "observation" && !isFeelingDefinitionsEntry(entry))
+    .map((entry) => {
+      const snapshot = readStateSnapshot(entry.metadata?.stateMap);
+      return {
+        time: Date.parse(entry.timestamp), daypart: entry.daypart, text: snapshot?.words || entry.feeling || "",
+        words: snapshot ? [snapshot.words ?? "", ...snapshot.body, ...(snapshot.bodyAbsent ?? [])] : feelingLogsFromEntry(entry).map(({ name }) => name),
+      };
+    }).filter(({ time }) => Number.isFinite(time)).sort((a, b) => b.time - a.time), [medicationEntries, mode]);
+  const labVocabulary = useMemo(() => stateVocabulary(signalStateContext), [signalStateContext]);
+
   const [medsDetailsOpen, setMedsDetailsOpen] = useState(false);
   const [medsEntryLauncherOpen, setMedsEntryLauncherOpen] = useState(false);
   const [medsModalMode, setMedsModalMode] = useState<MedicationModalMode | null>(null);
@@ -5216,7 +5244,7 @@ export default function MinimalTaskTracker() {
   const [feelingWhenMode, setFeelingWhenMode] = useState<"now" | "manual">("now");
   const [feelingDate, setFeelingDate] = useState("");
   const [feelingTime, setFeelingTime] = useState("");
-  const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "Vyvanse" | "Prozac" | "Coffee" | "Creatine" | "alcohol" | "feelings">("all");
+  const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "Vyvanse" | "Prozac" | "Coffee" | "Creatine" | "alcohol" | "feelings" | "state-map">("all");
   const [medsTodayMode, setMedsTodayMode] = useState<"day" | "night">("day");
   const [signalsMobile, setSignalsMobile] = useState(false);
   useEffect(() => {
@@ -5594,7 +5622,7 @@ useEffect(() => {
     const requestedTab = storedTabToMode(params.get("tab"));
     const storedSignalsView = localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`);
     const signalsView = requestedTab === "meds" && params.get("signalsView") === "history" ? "history" : storedSignalsView;
-    if (signalsView === "history" || signalsView === "tracker") setMedsView(signalsView);
+    if (signalsView === "history" || signalsView === "tracker" || signalsView === "lab") setMedsView(signalsView);
     setTrackerSignal(readTrackerSignal(localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`)));
     const googleCalendarStatus = params.get("googleCalendar");
     setMode(params.has("tab") ? requestedTab : storedTabToMode(localStorage.getItem(ACTIVE_TAB_STORAGE_KEY)));
@@ -5620,29 +5648,34 @@ useEffect(() => {
     }
 
     void (async () => {
-      const remoteLogs = await loadTimeLogs(SYNC_CODE);
+      const remoteLogs = await loadTimeLogs(SYNC_CODE).catch(() => ({ ok: false, logs: [], pauseSupported: false }));
 
       if (remoteLogs.ok) {
         setTimeLogPauseSupported(remoteLogs.pauseSupported);
         timeLogsRef.current = remoteLogs.logs;
         skipNextTimeLogSaveRef.current = true;
         setTimeLogs(remoteLogs.logs);
-        localStorage.setItem(TIME_LOGS_STORAGE_KEY, JSON.stringify(remoteLogs.logs));
+        setLabLoggerState("ready");
+        try { localStorage.setItem(TIME_LOGS_STORAGE_KEY, JSON.stringify(remoteLogs.logs)); } catch { /* Remote records are still available. */ }
         setTimeLogsLoaded(true);
         return;
       }
 
       console.warn("Supabase time log load failed. Falling back to local Logger cache.");
-      const savedLogs = localStorage.getItem(TIME_LOGS_STORAGE_KEY);
-      if (savedLogs) {
-        try {
-          const restoredLogs = normalizeTimeLogs(JSON.parse(savedLogs));
+      setLabLoggerState("unavailable");
+      // A failed read must not cache the empty initial array as if a source had confirmed it.
+      skipNextTimeLogSaveRef.current = true;
+      try {
+        const savedLogs = localStorage.getItem(TIME_LOGS_STORAGE_KEY);
+        const parsed: unknown = savedLogs === null ? null : JSON.parse(savedLogs);
+        if (Array.isArray(parsed)) {
+          const restoredLogs = normalizeTimeLogs(parsed);
           timeLogsRef.current = restoredLogs;
-          skipNextTimeLogSaveRef.current = true;
           setTimeLogs(restoredLogs);
-        } catch (error) {
-          console.error("Error loading local cached time logs:", error);
+          setLabLoggerState("cached");
         }
+      } catch (error) {
+        console.error("Error loading local cached time logs:", error);
       }
       setTimeLogsLoaded(true);
     })();
@@ -6106,6 +6139,38 @@ useEffect(() => {
     (timeLeftFilter ? 1 : 0) + (dashboardTaskFilter ? 1 : 0);
 
   const closedTimeLogs = useMemo(() => timeLogs.filter(isClosedTimeLog), [timeLogs]);
+  const labWork = useMemo(() => indexLoggerDays(mode === "meds" && medsView === "lab" ? closedTimeLogs : []), [mode, medsView, closedTimeLogs]);
+  const labMarks = useMemo(() => {
+    const byDate = new Map<string, SignalMark[]>();
+    if (mode !== "meds" || medsView !== "lab") return byDate;
+    for (const entry of medicationEntries) {
+      const time = Date.parse(entry.timestamp);
+      const date = localSignalDate(time);
+      if (!date || isFeelingDefinitionsEntry(entry) || time > Date.now()) continue;
+      const isIntake = entry.entryType === "input";
+      const snapshot = readStateSnapshot(entry.metadata?.stateMap);
+      const label = isIntake ? medicationLabel(entry) : snapshot?.words || entry.feeling || "Observation";
+      const group = isIntake ? medicationTrackerIdentity(entry) ?? (entry.medication ?? label).toLowerCase() : label.toLowerCase().trim();
+      const mark = { id: entry.id, time, label, group, kind: isIntake ? "intake" : "observation", colour: signalIdentity(entry)?.colour ?? "#78649a" } as const;
+      const marks = byDate.get(date);
+      if (marks) marks.push(mark);
+      else byDate.set(date, [mark]);
+    }
+    for (const marks of byDate.values()) marks.sort((a, b) => a.time - b.time);
+    return byDate;
+  }, [medicationEntries, mode, medsView]);
+  function labDay(date: string): RhythmDay {
+    const sessions = labWork.get(date) ?? [];
+    return {
+      marks: labMarks.get(date) ?? [],
+      work: sessions.flatMap(({ log, parts }) => parts.flatMap((part) =>
+        part.kind === "pause" ? [] : [{ ...part, kind: part.kind, id: `${log.id}:${part.start}:${part.end}` }])),
+      fullWork: sessions.flatMap(({ log }) => loggerSessionParts(log).flatMap((part) =>
+        part.kind === "work" ? [{ ...part, kind: part.kind, id: `${log.id}:${part.start}:${part.end}` }] : [])),
+      untimedCount: sessions.filter(({ parts }) => !parts.length || parts.some(({ kind }) => kind === "envelope")).length,
+      recordedHours: sessions.reduce((hours, session) => hours + session.hours, 0),
+    };
+  }
   const feelingDefinitionsEntry = useMemo(
     () => medicationEntries.find(isFeelingDefinitionsEntry) ?? null,
     [medicationEntries]
@@ -6259,21 +6324,6 @@ useEffect(() => {
       }, 0),
     [caffeineEntries, medsVisibleRange.endMs, medsVisibleRange.startMs]
   );
-  const liveSignalReadout = useMemo(() => {
-    const nowMs = clientNowMs || Date.now();
-    const vyvanseLevel = estimatedMedsLevel(vyvanseEntries, nowMs, "vyvanse");
-    const caffeineLevel = estimatedMedsLevel(caffeineEntries, nowMs, "caffeine");
-    const bacSamples = calculateEstimatedBacSeries(alcoholEntries, nowMs - 48 * 60 * 60 * 1000, nowMs);
-    const latestFeeling = sortedMedicationEntries.find((entry) => entry.entryType === "observation");
-    const feelingLabel = latestFeeling ? feelingLogsFromEntry(latestFeeling)[0]?.name ?? latestFeeling.feeling ?? "—" : "—";
-    return {
-      vyvanseLevel,
-      caffeineLevel,
-      bac: bacSamples[bacSamples.length - 1]?.bac ?? 0,
-      feelingLabel,
-      updatedAt: formatMedicationTime(new Date(nowMs).toISOString()),
-    };
-  }, [alcoholEntries, caffeineEntries, clientNowMs, sortedMedicationEntries, vyvanseEntries]);
   const visibleSignalLevels = useMemo(() => {
     const nowMs = clientNowMs || Date.now();
     const sampleMs = nowMs >= medsVisibleRange.startMs && nowMs <= medsVisibleRange.endMs ? nowMs : medsVisibleRange.endMs;
@@ -6285,7 +6335,8 @@ useEffect(() => {
   const medicationHistoryEntries = useMemo(() => {
     return sortedMedicationEntries.filter((entry) => {
       if (visibleHistoryFilter === "all") return true;
-      if (visibleHistoryFilter === "feelings") return entry.entryType === "observation";
+      if (visibleHistoryFilter === "state-map") return entry.entryType === "observation" && Boolean(readStateSnapshot(entry.metadata?.stateMap));
+      if (visibleHistoryFilter === "feelings") return entry.entryType === "observation" && !readStateSnapshot(entry.metadata?.stateMap);
       return entry.entryType === "input" && entry.medication === visibleHistoryFilter;
     });
   }, [visibleHistoryFilter, sortedMedicationEntries]);
@@ -6708,32 +6759,29 @@ useEffect(() => {
 
     const editingInput = editingMedicationEntry?.entryType === "input" ? editingMedicationEntry : null;
     const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === caffeineDrinkId) ?? CAFFEINE_DRINK_DEFAULTS[0];
-    const mg = Number(caffeineMg);
-    const timestamp =
-      caffeineWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(caffeineDate, caffeineTime);
+    const dose = coffeeEditDose(editingInput, caffeineMg, caffeinePresetChanged);
+    const originalTime = editingInput ? new Date(editingInput.timestamp) : null;
+    const sameMinute = Boolean(originalTime && caffeineWhenMode === "manual" &&
+      caffeineDate === localDateISO(originalTime) && caffeineTime === timeInputFromTimestamp(editingInput!.timestamp));
+    const proposed = caffeineWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(caffeineDate, caffeineTime);
+    const timestamp = coffeeEditTimestamp(editingInput?.timestamp, sameMinute, proposed);
 
-    if (!timestamp || !Number.isFinite(mg) || mg <= 0) {
+    if (!timestamp || !dose) {
       setMedsError("Add a valid caffeine amount and time.");
       return;
     }
 
     const entry: MedicationEntry = {
+      ...editingInput,
       id: editingInput?.id ?? createMedicationEntryId(),
       entryType: "input",
       timestamp,
-      medication: "Coffee",
-      amount: mg,
-      unit: "mg",
-      metadata: {
-        source: "meds_m2_caffeine",
-        drinkType: caffeineDrinkId,
-        drinkLabel: drink.label,
-        ...(editingInput && !caffeinePresetChanged
-          ? { size: editingInput.metadata?.size ?? null, shots: editingInput.metadata?.shots ?? null, servings: editingInput.metadata?.servings ?? null }
-          : { shots: drink.shots === undefined ? null : Number(caffeineQuantity),
-            servings: drink.shots === undefined && drink.id !== "custom" ? Number(caffeineQuantity) : null }),
-        note: caffeineNote.trim() || null,
-      },
+      medication: editingInput?.medication ?? "Coffee",
+      ...dose,
+      metadata: coffeeEditMetadata(editingInput?.metadata ?? (editingInput ? {} : undefined), {
+        drink: !editingInput || caffeinePresetChanged ? { ...drink, quantity: Number(caffeineQuantity) } : undefined,
+        note: !editingInput || caffeineNote !== medicationMetadataValue(editingInput, "note") ? caffeineNote : undefined,
+      }),
     };
 
     setMedsSaving(true);
@@ -6760,7 +6808,23 @@ useEffect(() => {
     setMedsError(null);
   }
 
+  async function saveStateMap(snapshot: StateSnapshot) {
+    if (!stateMapDraft) return false;
+    const existing = stateMapDraft.entry;
+    const entry: MedicationEntry = {
+      ...existing, id: stateMapDraft.id, entryType: "observation", timestamp: existing?.timestamp ?? stateMapDraft.at ?? new Date().toISOString(),
+      feeling: "State Map", metadata: { ...existing?.metadata, stateMap: snapshot },
+    };
+    const saved = await (existing ? updateMedicationEntry(entry, SYNC_CODE) : saveMedicationEntry(entry, SYNC_CODE));
+    if (saved) setMedicationEntries((previous) => [entry, ...previous.filter(({ id }) => id !== entry.id)]);
+    return saved;
+  }
+
   function openMedicationEntryEditor(entry: MedicationEntry) {
+    if (readStateSnapshot(entry.metadata?.stateMap)) {
+      setStateMapDraft({ id: entry.id, entry });
+      return;
+    }
     const timestamp = new Date(entry.timestamp);
     setMedsError(null);
     setEditingMedicationEntry(entry);
@@ -6779,6 +6843,7 @@ useEffect(() => {
       setDoseDate(localDateISO(timestamp));
       setDoseTime(timeInputFromTimestamp(entry.timestamp));
       if (entry.medication === "Coffee" || isCaffeineEntry(entry)) {
+        setDoseMedicationKind("Coffee");
         const metadataDrink = medicationMetadataValue(entry, "drinkType") as CaffeineDrinkId;
         const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === metadataDrink);
         const count = entry.metadata?.[drink?.shots === undefined ? "servings" : "shots"];
@@ -9898,7 +9963,6 @@ useEffect(() => {
             <div className={`flex items-start justify-between gap-4 ${medsView === "today" ? "pt-0 sm:pt-2" : "pt-2"}`}>
               <div>
                 <h1 className="text-[26px] font-semibold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
-                <p className="mt-1 text-[13px] leading-[18px] text-[#63768f]">Personal telemetry and signals.</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <button
@@ -9963,16 +10027,18 @@ useEffect(() => {
             </div>
 
             <div className="mt-4">
-              <div className="grid grid-cols-3">
+              <div className="grid grid-cols-4" role="group" aria-label="Signals views">
                 {[
                   { id: "today", label: "Dashboard" },
                   { id: "history", label: "History" },
                   { id: "tracker", label: "Tracker" },
+                  { id: "lab", label: "Lab" },
                 ].map((option) => (
                   <button
                     key={option.id}
                     type="button"
                     onClick={() => setMedsView(option.id as MedsView)}
+                    aria-pressed={medsView === option.id}
                     className={`relative min-w-0 border-b-2 border-transparent px-1 py-2 text-sm font-semibold transition-colors after:absolute after:inset-x-4 after:bottom-0 after:h-0.5 after:rounded-full ${medsView === option.id ? "text-[#10464b] after:bg-[#10464b]" : "text-[#a0aeb6] hover:text-slate-700"}`}
                   >
                     {option.label}
@@ -9997,17 +10063,6 @@ useEffect(() => {
                     </button>
                   ))}
                 </div>
-                <div className="mb-3 hidden flex-wrap items-center gap-x-2 gap-y-1 border-y border-slate-200/70 py-2 font-mono text-[10px] tabular-nums text-slate-500 sm:flex">
-                  <span><span className="text-slate-400">VYV</span> <strong style={{ color: SIGNAL_COLOURS.Vyvanse }}>{Math.round(liveSignalReadout.vyvanseLevel)}%</strong></span>
-                  <span className="text-slate-300">·</span>
-                  <span><span className="text-slate-400">CAF</span> <strong style={{ color: SIGNAL_COLOURS.Coffee }}>{Math.round(liveSignalReadout.caffeineLevel)} mg</strong></span>
-                  <span className="text-slate-300">·</span>
-                  <span><span className="text-slate-400">BAC</span> <strong className={medsTodayMode === "night" ? "text-cyan-700" : "text-slate-700"}>{liveSignalReadout.bac.toFixed(2)}%</strong></span>
-                  <span className="text-slate-300">·</span>
-                  <span className="min-w-0"><span className="text-slate-400">STATE</span> <strong className="text-slate-700">{liveSignalReadout.feelingLabel}</strong></span>
-                  <span className="text-slate-300">·</span>
-                  <span><span className="text-slate-400">UPDATED</span> <strong className="text-slate-700">{liveSignalReadout.updatedAt}</strong></span>
-                </div>
                 <div className="mb-2 mt-5 text-sm font-medium text-[#102038]">Quick log</div>
                 <MobileSignalSelection recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
                 {medsTodayMode === "night" ? <div className="mt-2 hidden sm:block">
@@ -10028,6 +10083,10 @@ useEffect(() => {
                 <div className="space-y-2">
                   <MobileSignalMetricCards metrics={mobileSignalMetrics} />
                   <FocusWindowCard intakeTimes={focusIntakeTimes} />
+                  <PhaseBars elapsedMs={mobileSignalMetrics.latestElapsedMs} peakMs={VYVANSE_REFERENCE_PEAK_HOURS * 3600000} effectMs={mobileSignalMetrics.effectHours * 3600000} />
+                  <button type="button" onClick={() => setStateMapDraft({ id: createMedicationEntryId(), at: new Date().toISOString() })} className="flex min-h-11 w-full items-center justify-between rounded-[20px] bg-white px-3 text-sm font-semibold text-[#102038]">
+                    <span className="flex items-center gap-2"><HeartPulse className="h-4 w-4" aria-hidden />State Map</span><ChevronRight className="h-4 w-4" aria-hidden />
+                  </button>
                 </div>
                 {medsError ? (
                   <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -10035,33 +10094,6 @@ useEffect(() => {
                   </div>
                 ) : null}
                 <section>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 whitespace-nowrap text-xs font-semibold text-[#102038]"><ChartNoAxesColumnIncreasing className="h-4 w-4 text-[#63768f]" aria-hidden />Estimated levels</div>
-                    </div>
-                    <div className="grid grid-cols-4 rounded-lg p-0.5 text-[10px] font-semibold text-[#63768f]">
-                      {(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map((range) => (
-                        <button
-                          key={range}
-                          type="button"
-                          onClick={() => {
-                            setMedsLevelRange(range);
-                            goToCurrentSignalRange();
-                          }}
-                          className={`rounded-full px-1.5 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
-                        >
-                          {MEDS_RANGE_CONFIG[range].label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mb-3 flex justify-end">
-                    <div className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-slate-200/70 bg-white/70 p-0.5" role="group" aria-label="Chart time navigation">
-                      <button type="button" onClick={() => stepSignalRange(-1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
-                      <button type="button" onClick={goToCurrentSignalRange} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, manualMedsRange ? Number(hasOlderMedsRange) : medsRangeOffset)}</button>
-                      <button type="button" onClick={() => stepSignalRange(1)} disabled={!hasOlderMedsRange} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
-                    </div>
-                  </div>
                   <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
                     {([{ id: "vyvanse", label: "Vyvanse" }, { id: "caffeine", label: "Caffeine" }] as const).map((graph) => <button key={graph.id} id={`signals-${graph.id}-tab`} type="button" role="tab" aria-selected={mobileSignalGraph === graph.id} aria-controls={`signals-${graph.id}-graph`} onClick={() => setMobileSignalGraph(graph.id)} className={`border-b-2 pb-1.5 text-xs font-semibold ${mobileSignalGraph === graph.id ? "border-[#10464b] text-[#10464b]" : "border-transparent text-slate-400"}`}>{graph.label}</button>)}
                   </div>
@@ -10089,6 +10121,7 @@ useEffect(() => {
                           axisPositions={medsAxis.positions}
                           maxPercent={vyvanseChartSeries.maxPercent}
                           onPan={panSignalGraph}
+                          transitionDomain={medsLevelRange}
                         />
                         </div>
 
@@ -10109,6 +10142,7 @@ useEffect(() => {
                           axisPositions={medsAxis.positions}
                           maxPercent={caffeineChartSeries.maxPercent}
                           onPan={panSignalGraph}
+                          transitionDomain={medsLevelRange}
                         />
                         </div>
                       </>
@@ -10129,7 +10163,7 @@ useEffect(() => {
                   </div>
                 </section>
 
-                <section className="hidden pb-3 sm:block">
+                <section className="pb-3">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <div className="text-base font-semibold text-slate-950">Today's log</div>
                   </div>
@@ -10179,7 +10213,7 @@ useEffect(() => {
                                   </span>
                                 );
                               }) : (
-                                <span className="text-xs text-slate-500">Feeling</span>
+                                <span className="text-xs text-slate-500">{entry.metadata?.stateMap ? "State Map" : "Feeling"}</span>
                               )}
                             </div>
                           ) : (
@@ -10195,6 +10229,32 @@ useEffect(() => {
                   </div>
 
                 </section>
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <div className="grid grid-cols-4 rounded-full bg-white p-0.5 text-xs font-semibold text-[#63768f]" role="group" aria-label="Graph span">
+                      {(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map((range) => (
+                        <button
+                          key={range}
+                          type="button"
+                          aria-pressed={medsLevelRange === range}
+                          onClick={() => {
+                            setMedsLevelRange(range);
+                            goToCurrentSignalRange();
+                          }}
+                          className={`min-h-9 rounded-full px-2 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
+                        >
+                          {MEDS_RANGE_CONFIG[range].label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mb-3 flex justify-end">
+                    <div className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-slate-200/70 bg-white/70 p-0.5" role="group" aria-label="Chart time navigation">
+                      <button type="button" onClick={() => stepSignalRange(-1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
+                      <button type="button" onClick={goToCurrentSignalRange} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, manualMedsRange ? Number(hasOlderMedsRange) : medsRangeOffset)}</button>
+                      <button type="button" onClick={() => stepSignalRange(1)} disabled={!hasOlderMedsRange} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
+                    </div>
+                  </div>
+
               </div>
             ) : medsView === "history" ? (
               <div className="-mx-1 mt-4 space-y-3 px-1 sm:mx-0 sm:px-0">
@@ -10209,6 +10269,7 @@ useEffect(() => {
                       { id: "Creatine", label: "Creatine" },
                       { id: "alcohol", label: "Alcohol" },
                       { id: "feelings", label: "Feelings" },
+                      { id: "state-map", label: "State Map" },
                     ].map((option) => (
                       <button
                         key={option.id}
@@ -10363,6 +10424,8 @@ useEffect(() => {
                   )}
                 </div>
               </div>
+            ) : medsView === "lab" ? (
+              <SignalsLab today={clientToday} signalsState={medicationTrackerLoad} workState={labLoggerState} dayFor={labDay} recordedDays={[...new Set([...labMarks.keys(), ...labWork.keys()])].sort()} />
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
                 <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
@@ -13570,6 +13633,14 @@ useEffect(() => {
             {attentionDeferralError ? <p role="alert" className="text-xs text-rose-700">{attentionDeferralError}</p> : null}
           </div>
         ) : null}
+      </Modal>
+
+      <Modal open={Boolean(stateMapDraft)} title="State Map" ariaLabel="State Map" compact hideHeader keyboardSafe onClose={() => setStateMapDraft(null)}>
+        {stateMapDraft ? <StateMap key={stateMapDraft.id} snapshot={readStateSnapshot(stateMapDraft.entry?.metadata?.stateMap) ?? undefined}
+          date={stateMapDraft.entry ? localSignalDate(Date.parse(stateMapDraft.entry.timestamp)) : clientToday}
+          observedAt={Date.parse(stateMapDraft.entry?.timestamp ?? stateMapDraft.at ?? "") || Date.now()}
+          observations={signalStateContext} vocabulary={labVocabulary} onSave={saveStateMap} /> : null}
+        <button type="button" className="mt-2 min-h-10 w-full rounded-full bg-slate-100 text-sm font-medium" onClick={() => setStateMapDraft(null)}>Close</button>
       </Modal>
 
       {/* Log Time modal */}

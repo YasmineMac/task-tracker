@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useChartTransition } from "../batch/useChartTransition";
 import { ChevronLeft, ChevronRight, CircleHelp, Coffee, Info, CupSoda, Droplet, Leaf, Martini } from "lucide-react";
 import { alcoholDrinkIcons } from "./alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR } from "./alcoholHistory";
@@ -51,10 +52,13 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
-  if (!bars.length && !weeklyAlcohol) return null;
+
   const plotAmount = shots ? trackerShotEquivalents : (amount: number) => amount;
   const ticks = trackerChartTicks(shots ? bars.map((bar) => ({ ...bar, value: bar.value === null ? null : plotAmount(bar.value) })) : bars, threshold);
   const max = ticks.at(-1)!;
+  const plotTransition = useChartTransition<HTMLDivElement>(bars.map(({ key, value }) => `${key}:${value}`).join("|"), `${axis}:${unit}:${shots}:${max}`);
+  if (!bars.length && !weeklyAlcohol) return null;
+
   const active = bars.find((bar) => bar.key === (hovered ?? picked));
   const dense = axis === "month";
   const sparseLabels = axis === "buckets" && bars.length > 8;
@@ -71,7 +75,7 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
           {ticks.map((tick) => <span key={tick} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${100 - 100 * tick / max}%` }}>{(shots ? shotNumber : chartNumber).format(tick)}</span>)}
         </div>
         <div className="min-w-0 flex-1 overflow-x-auto pt-px">
-          <div className="relative grid h-24 min-w-full" style={{ gridTemplateColumns: columns }}>
+          <div ref={plotTransition} className="relative grid h-24 min-w-full" style={{ gridTemplateColumns: columns }}>
             {ticks.map((tick) => <div key={tick} aria-hidden className={`pointer-events-none absolute inset-x-0 border-t ${tick ? "border-slate-100" : "border-slate-300"}`} style={{ bottom: `${100 * tick / max}%` }} />)}
             {threshold !== undefined ? <div data-chart-reference={threshold} aria-hidden className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-slate-600" style={{ bottom: `${100 * threshold / max}%` }} /> : null}
             {bars.map((bar) => {
@@ -88,7 +92,7 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
                   {bar.future || (weeklyAlcohol && bar.value === null) ? null : bar.value === null ? (
                     <span aria-hidden className={`mb-1 h-1.5 w-1.5 shrink-0 rounded-full border ${bar.incomplete ? "border-dashed border-slate-500" : "border-slate-300"}`} />
                   ) : (
-                    <span data-chart-bar aria-hidden className="w-3/5 max-w-[22px] rounded-t-sm"
+                    <span data-chart-bar data-chart-motion-key={bar.key} aria-hidden className="w-3/5 max-w-[22px] rounded-t-sm"
                       style={{ height: bar.value ? `${100 * plotAmount(bar.value) / max}%` : "2px", backgroundColor: bar.value ? colour : "#94a3b8", opacity: bar.partial ? 0.55 : 1 }} />
                   )}
                 </button>
@@ -134,6 +138,8 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
   const { shares, total } = trackerDrinkShares(bars);
   const [picked, setPicked] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const ringTransition = useChartTransition<HTMLDivElement>(basis + ":" + bars.map(({ key, value }) => `${key}:${value}`).join("|"), "drink-legend");
+
   const active = shares.find(({ key }) => key === (hovered ?? picked));
   const keys = shares.map(({ key }) => key).sort();
   const paletteFor = (key: string) => {
@@ -170,7 +176,7 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
       </div>
       {bars.length ? (
         <>
-          <div className={`mx-auto mt-4 grid max-w-lg items-center gap-4 sm:gap-6 ${total > 0 ? alcohol ? "grid-cols-[minmax(84px,1fr)_minmax(0,2fr)]" : "grid-cols-[minmax(112px,2fr)_minmax(0,3fr)] sm:grid-cols-[minmax(144px,2fr)_minmax(0,3fr)]" : ""}`}>
+          <div ref={ringTransition} className={`mx-auto mt-4 grid max-w-lg items-center gap-4 sm:gap-6 ${total > 0 ? alcohol ? "grid-cols-[minmax(84px,1fr)_minmax(0,2fr)]" : "grid-cols-[minmax(112px,2fr)_minmax(0,3fr)] sm:grid-cols-[minmax(144px,2fr)_minmax(0,3fr)]" : ""}`}>
             {total > 0 ? alcohol ? (
               <svg viewBox="0 0 100 100" className="w-full max-w-[190px] overflow-visible justify-self-center" role="group" aria-label="Alcohol breakdown segments">
                 {segments.map((segment) => {
@@ -204,7 +210,7 @@ function DrinkDoughnut({ title, bars, basis, alcohol = false, onMetric }: {
                 const Icon = alcohol ? alcoholDrinkIcons[share.category ?? trackerDrinkCategory(share.label)] : coffeeLegendIcon(share.label);
                 const value = share.displayPercentage === null ? share.value === null ? "Unknown" : "—" : `${number.format(share.displayPercentage)}%`;
                 return (
-                  <li key={share.key} className="flex min-w-0 items-center gap-1.5 text-xs">
+                  <li key={share.key} data-chart-motion-key={share.key} className="flex min-w-0 items-center gap-1.5 text-xs">
                     <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: paletteFor(share.key) }} aria-hidden />
                     <span className="min-w-0 flex-1 break-words text-slate-800">{share.label}</span>
                     <span className="shrink-0 text-right tabular-nums text-slate-600">{value}</span>

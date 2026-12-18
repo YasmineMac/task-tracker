@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartTransition } from "../batch/useChartTransition";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Pause, Play, Square } from "lucide-react";
 import { categoryHexForeground } from "../categoryAppearance";
@@ -225,9 +226,11 @@ export function LoggerComposition({ sessions, identity, formatHours, period = "d
   }
   const categories = [...groups.entries()].sort(([,a], [,b]) => b.hours - a.hours || a.info.category.localeCompare(b.info.category));
   const ring = dayDoughnut(categories.map(([, { hours }]) => hours));
+  const compositionMotion = useChartTransition<HTMLElement>(categories.map(([id, { hours }]) => `${id}:${hours}`).join("|") + percent, "logger-composition");
+
   let offset = 0;
   const toggleLabel = rangeTotal ? (percent ? "Show category durations" : "Show category percentages") : (percent ? "Show worked duration" : "Show percentage of 12 hours");
-  return <section className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={period === "week" ? "Weekly working time" : period === "month" ? "Monthly working time" : period === "year" ? "Yearly working time" : "Daily working time"}>
+  return <section ref={compositionMotion} className={`${dayCard} grid grid-cols-[7.25rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4`} aria-label={period === "week" ? "Weekly working time" : period === "month" ? "Monthly working time" : period === "year" ? "Yearly working time" : "Daily working time"}>
     <button type="button" aria-label={toggleLabel} aria-pressed={percent} onClick={() => setPercent(!percent)}
       className="relative grid aspect-square w-full place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500">
       <svg aria-hidden className="absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100">
@@ -249,7 +252,7 @@ export function LoggerComposition({ sessions, identity, formatHours, period = "d
     </button>
     <div className="min-w-0 self-center">
       {categories.map(([id, { info, hours, tasks }]) => (
-        <details key={id} className="group border-b border-slate-100 last:border-0">
+        <details key={id} data-chart-motion-key={id} className="group border-b border-slate-100 last:border-0">
           <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-xs [&::-webkit-details-marker]:hidden">
             <span className="size-1.5 shrink-0 rounded-full" aria-hidden style={{ background: info.colour }} />
             <span className="min-w-0 flex-1 break-words font-medium">{info.category}</span>
