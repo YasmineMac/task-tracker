@@ -157,3 +157,28 @@ test("interpretation endpoint rejects unpaired and cross-origin requests, exclud
   assert.deepEqual(JSON.parse(requests[0].body.messages[1].content), { snapshot, vocabulary: ["foggy"] });
   assert.equal(requests[0].body.store, false);
 });
+
+test("the approved map uses continuous coordinates and supports a confirmed correction and Body-only entries", () => {
+  const choices = load("./stateSuggestion.ts");
+  const suggested = choices.suggestState({ x: .82, y: .2 }, ["Focused"]);
+  assert.equal(suggested.words[0], "Focused");
+  assert.equal(choices.suggestState({ x: .15, y: .85 }, []).title, "Low & tired");
+  assert.equal(map.readStateSnapshot({ ...snapshot, version: 2 }), null);
+  const bodyOnly = { version: 2, position: null, body: ["Insomnia"], insomniaNight: "2026-12-17", food: "", words: "", previousNight: "" };
+  assert.deepEqual(plain(map.readStateSnapshot(bodyOnly)), bodyOnly);
+  assert.equal(map.readStateSnapshot({ ...bodyOnly, insomniaNight: undefined }), null);
+  assert.equal(map.readStateSnapshot({ ...bodyOnly, insomniaNight: "2026-02-30" }), null);
+  const confirmed = { title: "My own wording", feelings: [], description: "", corrected: true };
+  assert.deepEqual(plain(map.readStateSnapshot({ ...snapshot, version: 2, confirmed }).confirmed), confirmed);
+  assert.equal(choices.lastNightDate("2027-01-01"), "2026-12-31");
+});
+
+test("live effect references differ by substance and caffeine uses the combined estimate", () => {
+  const { liveEffectTimeline } = load("./liveEffects.ts");
+  const hour = 3_600_000;
+  assert.equal(liveEffectTimeline(-Infinity, 4, 10.5, 14), null);
+  assert.deepEqual(plain(liveEffectTimeline(0, 4, 10.5, 14)), [0, 4, 14, 24.5, 35].map((value) => value * hour));
+  const caffeine = liveEffectTimeline(0, 1, 5, undefined, (time) => 100 - (time / hour - 0.4) ** 2);
+  assert(Math.abs(caffeine[1] / hour - 0.4) < 0.00001);
+  assert(Math.abs((caffeine[3] - caffeine[2]) / hour - 5) < 0.00001);
+});

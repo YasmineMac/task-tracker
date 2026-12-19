@@ -601,16 +601,15 @@ test("History and Tracker reuse the canonical Dashboard colours and icons", () =
   }
 });
 
-test("metric cards omit wind-down and preserve saved effect settings without a hidden default", () => {
-  const cards = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MobileSignalMetricCards").getText(ast);
+test("effect settings preserve the saved window and Live Effects adds no duplicate controls", () => {
   const settings = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "SignalEstimateSettings").getText(ast);
-  assert(!cards.includes("Estimated wind-down"));
-  assert(!cards.includes("Not enough data"));
   assert(!settings.includes("Personal estimate assumptions"));
-  assert(!cards.includes("Adjust effect window"));
-  assert(!cards.includes("Set estimate"));
   assert(settings.includes("...assumptions, effectHours:"));
-  assert(!cards.includes("sm:hidden"));
+  const liveEffects = jsxByLabel("Live effects");
+  assert(!liveEffects.includes("Estimated wind-down"));
+  assert(!liveEffects.includes("Adjust effect window"));
+  assert(!liveEffects.includes("Set estimate"));
+  assert(!liveEffects.includes("sm:hidden"));
 });
 
 test("one, two and three shots derive caffeine using the selected preset and persist metadata", async () => {
@@ -709,23 +708,23 @@ test("mobile and desktop History both show and filter alcohol", () => {
   }
   visit(ast);
   const code = ts.transpileModule(wanted.map((name) => `const ${found[name]};`).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  function context(mobile, filter) {
+  function context(mode, filter) {
     return vm.runInNewContext(`${code}\n({ signalsDayView, visibleHistoryFilter, medsHistoryItems });`, {
-      signalsMobile: mobile, medsTodayMode: "night", medsHistoryFilter: filter,
+      medsTodayMode: mode, medsHistoryFilter: filter,
       sortedMedicationEntries: [{ id: "med", entryType: "input", medication: "Prozac", timestamp }],
       alcoholEntries: [{ id: "alcohol", startedAt: timestamp }], useMemo: (callback) => callback(),
       groupAlcoholSessions: (entries) => [entries], localDateISO: (date) => date.toISOString().slice(0, 10),
     });
   }
-  const mobile = context(true, "all");
-  assert.equal(mobile.signalsDayView, true);
-  assert.equal(mobile.medsHistoryItems.length, 2);
-  assert.equal(mobile.medsHistoryItems[0].kind, "medication");
-  assert.equal(context(false, "all").medsHistoryItems.length, 2);
-  assert.equal(context(false, "alcohol").medsHistoryItems[0].kind, "alcohol");
-  assert.equal(context(false, "all").signalsDayView, false);
-  assert.equal(context(true, "alcohol").visibleHistoryFilter, "alcohol");
-  assert.equal(context(true, "alcohol").medsHistoryItems[0].sessionDate, "2026-11-19");
+  const day = context("day", "all");
+  assert.equal(day.signalsDayView, true);
+  assert.equal(day.medsHistoryItems.length, 2);
+  assert.equal(day.medsHistoryItems[0].kind, "medication");
+  assert.equal(context("night", "all").medsHistoryItems.length, 2);
+  assert.equal(context("night", "alcohol").medsHistoryItems[0].kind, "alcohol");
+  assert.equal(context("night", "all").signalsDayView, false);
+  assert.equal(context("day", "alcohol").visibleHistoryFilter, "alcohol");
+  assert.equal(context("day", "alcohol").medsHistoryItems[0].sessionDate, "2026-11-19");
 });
 
 function metricModel() {
@@ -1171,30 +1170,18 @@ test("caffeine retains residual amounts when a new intake is logged and uses act
   assert.equal(tiny.displayCaffeineMg, 0);
 });
 
-test("metric cards show one Vyvanse countdown, no settings, and quantity-only caffeine styling", () => {
+test("Live Effects reference inputs preserve the saved Vyvanse timer and caffeine quantity", () => {
   const model = metricModel(), now = Date.parse("2026-11-23T12:00:00Z");
-  const functions = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["MobileSignalMetricCards", "signalColourMix"].includes(node.name?.text));
-  const context = { React: require("react"), PillIcon: "pill", Coffee: "coffee" };
-  vm.createContext(context);
-  vm.runInContext(ts.transpileModule([palette, ...functions].map((node) => node.getText(ast)).join("\n"), { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020 } }).outputText, context);
-  function nodes(tree, output = []) { if (tree && typeof tree === "object") { output.push(tree); [].concat(tree.props?.children || []).flat(Infinity).forEach((child) => nodes(child, output)); } return output; }
-  function text(tree) { return typeof tree === "string" || typeof tree === "number" ? String(tree) : [].concat(tree?.props?.children || []).flat(Infinity).map(text).join(""); }
-  for (const [hoursAgo, label] of [[1, "Until peak"], [6, "Until estimated wear-off"], [12, "Estimated worn off"]]) {
+  for (const [hoursAgo, phase] of [[1, "peak"], [6, "wearOff"], [12, "ended"]]) {
     const dose = { entryType: "input", medication: "Vyvanse", amount: 30, unit: "mg", timestamp: new Date(now - hoursAgo * 3600000).toISOString() };
     const metrics = model.deriveMobileSignalMetrics([dose], now, { effectHours: 12, caffeineThresholdMg: null });
-    const tree = context.MobileSignalMetricCards({ metrics });
-    assert(text(tree).includes(label));
-    assert(!text(tree).includes("Set estimate"));
-    assert.equal(nodes(tree).filter((node) => node.type === "button").length, 0);
-    assert.equal(nodes(tree).filter((node) => node.type === "span" && node.props.className === "whitespace-nowrap").length, hoursAgo === 12 ? 0 : 1);
+    assert.equal(metrics.effectHours, 12);
+    assert.equal(metrics.effectPhase, phase);
+    assert.equal(metrics.latestElapsedMs, hoursAgo * 3600000);
   }
   const caffeine = { entryType: "input", medication: "Coffee", amount: 500, unit: "mg", timestamp: new Date(now - 3600000).toISOString() };
   const metrics = model.deriveMobileSignalMetrics([caffeine], now);
-  const tree = context.MobileSignalMetricCards({ metrics });
-  const bar = nodes(tree).find((node) => node.props?.role === "progressbar" && node.props["aria-label"].includes("120 mg"));
-  assert.equal(bar.props.children.props.style.width, "100%");
-  assert.equal(bar.props.children.props.style.backgroundColor, metrics.caffeineBarColour);
-  assert(nodes(tree).some((node) => node.type === "span" && node.props.style?.color === "#FCB100"));
+  assert.equal(metrics.displayCaffeineMg, Math.round(metrics.remainingMg));
 });
 
 test("wind-down respects both recorded substances, the personal threshold and sensitivity changes", () => {
