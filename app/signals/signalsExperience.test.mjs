@@ -182,3 +182,15 @@ test("live effect references differ by substance and caffeine uses the combined 
   assert(Math.abs(caffeine[1] / hour - 0.4) < 0.00001);
   assert(Math.abs((caffeine[3] - caffeine[2]) / hour - 5) < 0.00001);
 });
+
+test("binary Body observations round-trip alongside historical symptom details", () => {
+  const body = ["Low appetite", "Headache", "Jitteriness", "Elevated pulse / heart symptoms", "Nauseous", "Low energy"];
+  const current = { ...snapshot, version: 2, position: null, body };
+  assert.deepEqual(plain(map.readStateSnapshot(current)).body, body);
+  const historical = { ...current, body: [...body.slice(1), "Appetite", "Insomnia"], appetite: "low", pulseBpm: 105, insomniaNight: "2026-12-17" };
+  const restored = plain(map.readStateSnapshot(historical));
+  assert.deepEqual(restored.body, historical.body);
+  assert.equal(restored.appetite, "low");
+  assert.equal(restored.pulseBpm, 105);
+  assert.equal(restored.insomniaNight, "2026-12-17");
+});

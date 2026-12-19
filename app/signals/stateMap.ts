@@ -12,7 +12,7 @@ export type StateSnapshot = {
   food: string;
   previousNight: string;
 };
-export const BODY_CONTEXT = ["Appetite", "Headache", "Jitteriness", "Elevated pulse / heart symptoms", "Low energy", "Insomnia"] as const;
+export const BODY_CONTEXT = ["Appetite", "Headache", "Jitteriness", "Elevated pulse / heart symptoms", "Low energy", "Insomnia", "Low appetite", "Nauseous"] as const;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
