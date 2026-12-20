@@ -860,7 +860,14 @@ function jsxByLabel(label) {
   visit(ast); assert(found, `Missing ${label}`); return found.getText(ast);
 }
 
-test("series chips replace graph tabs without resetting the range", () => { const graph = fs.readFileSync(path.join(__dirname, '../signals/SignalsGraph.tsx'), 'utf8'); assert(!uiSource.includes('aria-label="Estimated level graph"')); assert(graph.includes('["Vyvanse", "Caffeine", "Feelings", "Logged"]')); assert(!graph.includes('setMedsLevelRange')); assert(graph.includes('setVisible')); });
+test("production graph tabs switch the substance without resetting the selected range", () => {
+  const tabs = jsxByLabel("Estimated level graph");
+  assert(tabs.includes("setMobileSignalGraph(graph.id)"));
+  assert(!tabs.includes("setMedsLevelRange"));
+  assert(!uiSource.includes("<SignalsGraph"));
+  assert(uiSource.includes('title="Vyvanse"'));
+  assert(uiSource.includes('title="Caffeine"'));
+});
 
 test("Dashboard removes date arrows and retains range controls", () => { assert(!uiSource.includes('aria-label="Chart time navigation"')); assert(uiSource.includes('aria-label="Graph span"')); assert(uiSource.includes('setMedsLevelRange(range)')); });
 
@@ -921,7 +928,7 @@ test("dot coordinates, radii and colours stay unchanged; Signals dots have no wh
   }
 });
 
-test("quick-log swatches bloom independently with dark labels", () => { const ui = harness(); ui.click("Vyvanse"); ui.click("Creatine"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], true); assert.equal(ui.button("Creatine").props["aria-pressed"], true); assert.equal(ui.button("Vyvanse").props.style['--bloom'], '#5FA9FF'); assert.equal(ui.button("Vyvanse").props.style.color, '#0F1B2D'); ui.click("Vyvanse"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], false); });
+test("production quick-log tiles retain independent selection and canonical fills", () => { const ui = harness(); ui.click("Vyvanse"); ui.click("Creatine"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], true); assert.equal(ui.button("Creatine").props["aria-pressed"], true); assert.equal(ui.button("Vyvanse").props.style.backgroundColor, '#5FA9FF'); assert.equal(ui.button("Vyvanse").props.style.color, 'white'); ui.click("Vyvanse"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], false); assert.equal(ui.button("Vyvanse").props.style.backgroundColor, 'white'); });
 
 test("Tracker weekday labels align with actual dates across month, year and DST boundaries", () => {
   const component = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MedsTrackerGrid");

@@ -1,6 +1,9 @@
 [
   {
     "width": 390,
+    "productionGraphTabs": true,
+    "productionTrackerFilters": 5,
+    "themePersistenceAndAuto": true,
     "sharedTimestamp": true,
     "stateMapSave": true,
     "isolatedDeletion": true,
@@ -9,6 +12,9 @@
   },
   {
     "width": 1280,
+    "productionGraphTabs": true,
+    "productionTrackerFilters": 5,
+    "themePersistenceAndAuto": true,
     "sharedTimestamp": true,
     "stateMapSave": true,
     "isolatedDeletion": true,

@@ -6,8 +6,7 @@
 import { useChartTransition } from "./batch/useChartTransition";
 import { SignalsLab } from "./batch/SignalsLab";
 import { StateMap } from "./signals/StateMapPanel";
-import { SignalsGraph } from "./signals/SignalsGraph";
-import { SignalsRecordCalendar } from "./signals/SignalsRecordCalendar";
+import { SignalsThemeControl } from "./signals/SignalsThemeControl";
 import { FeelingsDetail } from "./signals/FeelingsDetail";
 import { feelingReport, reportedIndicators, matrixColour, moodPhrase, INDICATORS } from "./signals/feelingsModel";
 import { liveEffectTimeline } from "./signals/liveEffects";
@@ -3056,7 +3055,7 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
       setSaving(false);
     }
   }
-  return <div className="min-w-0 rounded-[22px] bg-white p-3">
+  return <div className="min-w-0">
     <Modal open={coffeeOpen} title="Choose coffee" ariaLabel="Choose coffee" signalsSheet keyboardSafe softBackdrop compact hideHeader onClose={() => setCoffeeOpen(false)} footer={
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => setCoffeeOpen(false)} className="min-h-11 rounded-full bg-slate-50 px-3 text-sm text-slate-600">Cancel</button>
@@ -3106,9 +3105,8 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
             if (id === "Coffee") { if (coffee) setCoffee(null); else openCoffee(); return; }
             setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
             setMessage("");
-          }} style={{ "--bloom": colour, color: "#0F1B2D" } as React.CSSProperties} className="signals-bloom relative isolate grid h-[100px] min-w-0 content-center justify-items-center gap-2 overflow-hidden rounded-[18px] bg-[#EDF1F7] px-1 py-2 text-center text-[11px] font-medium disabled:opacity-60 sm:text-xs">
-            <span className="bloom-one" aria-hidden /><span className="bloom-two" aria-hidden />
-            <span data-logged-today={logged} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[#0F1B2D]" style={{ backgroundColor: active ? "#ffffff66" : colour }}>
+          }} style={{ backgroundColor: active ? colour : "white", color: active ? "white" : "#0c2037" }} className="relative grid h-[100px] min-w-0 content-center justify-items-center gap-2 rounded-[18px] px-1 py-2 text-center text-[11px] font-medium transition-colors duration-150 disabled:opacity-60 sm:text-xs">
+            <span data-logged-today={logged} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150" style={{ backgroundColor: active ? "transparent" : colour }}>
               <Icon className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />
             </span>
             <span className="max-w-full whitespace-nowrap leading-tight">{label}</span>
@@ -5105,7 +5103,6 @@ export default function MinimalTaskTracker() {
   const [medicationTrackerLoad, setMedicationTrackerLoad] = useState<"loading" | "ready" | "unavailable">(isDemoMode ? "ready" : "loading");
   const [alcoholBreakdownDate, setAlcoholBreakdownDate] = useState<string | null>(null);
   const [trackerSignal, setTrackerSignal] = useState<TrackerSignal>("caffeine");
-  const [trackerReview, setTrackerReview] = useState<"all" | "feelings" | null>("all");
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
   const [labLoggerState, setLabLoggerState] = useState<"loading" | "ready" | "cached" | "unavailable">("loading");
@@ -10011,13 +10008,14 @@ useEffect(() => {
           <div data-signals-dashboard={medsView === "today" ? "" : undefined} className={`signals-two mx-auto w-full min-w-0 md:mt-2 ${medsView === "tracker" ? "max-w-[920px]" : "max-w-[640px]"}`}>
             <div className={`flex items-start justify-between gap-4 ${medsView === "today" ? "pt-0 sm:pt-2" : "pt-2"}`}>
               <div>
-                <h1 className="text-[34px] font-bold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
+                <h1 className="text-[26px] font-semibold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                <SignalsThemeControl />
                 <button
                   type="button"
                   onClick={() => setStateMapDraft({ id: createMedicationEntryId() })}
-                  className="signals-state-trigger flex h-12 w-12 items-center justify-center rounded-full text-[#0F1B2D]"
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/70 bg-white text-slate-600"
                   aria-label="Log state or body"
                   title="Log state or body"
                 >
@@ -10065,8 +10063,7 @@ useEffect(() => {
             </div>
 
             <div className="mt-4">
-              <div className="relative grid grid-cols-4 rounded-2xl bg-[#EDF1F7] p-1" role="group" aria-label="Signals views">
-                <span aria-hidden className="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(25%-2px)] rounded-xl bg-white shadow-sm motion-safe:transition-transform motion-safe:duration-[350ms]" style={{ transform: `translateX(${["today", "history", "tracker", "lab"].indexOf(medsView) * 100}%)` }} />
+              <div className="grid grid-cols-4" role="group" aria-label="Signals views">
                 {[
                   { id: "today", label: "Dashboard" },
                   { id: "history", label: "History" },
@@ -10078,7 +10075,7 @@ useEffect(() => {
                     type="button"
                     onClick={() => setMedsView(option.id as MedsView)}
                     aria-pressed={medsView === option.id}
-                    className={`relative min-h-11 min-w-0 rounded-xl px-1 py-2 text-sm font-semibold motion-safe:transition-colors motion-safe:duration-300 ${medsView === option.id ? "text-[#0F1B2D]" : "text-[#5B6678] hover:text-slate-800"}`}
+                    className={`relative min-h-11 min-w-0 border-b-2 border-transparent px-1 py-2 text-sm font-semibold transition-colors after:absolute after:inset-x-4 after:bottom-0 after:h-0.5 after:rounded-full ${medsView === option.id ? "text-[#10464b] after:bg-[#10464b]" : "text-[#a0aeb6] hover:text-slate-700"}`}
                   >
                     {option.label}
                   </button>
@@ -10095,7 +10092,7 @@ useEffect(() => {
 
             {medsView === "today" ? (
               <div className="mt-4 space-y-5">
-                <section aria-label="Live effects" className="grid gap-3 rounded-[22px] bg-white p-4">
+                <section aria-label="Live effects" className="grid gap-2">
                   <PhaseBars name="Vyvanse" colour={SIGNAL_COLOURS.Vyvanse} icon={<PillIcon size={15} />}
                     bounds={liveEffects.vyvanse} now={mobileSignalMetrics.referenceNowMs} level="" />
                   <PhaseBars name="Caffeine" colour={SIGNAL_COLOURS.Coffee} icon={<Coffee size={15} />}
@@ -10107,26 +10104,141 @@ useEffect(() => {
                     {medsError}
                   </div>
                 ) : null}
-                <div className="grid grid-cols-4 rounded-full bg-white p-1" role="group" aria-label="Graph span">{(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map(range => <button key={range} type="button" aria-pressed={medsLevelRange === range} onClick={() => { setMedsLevelRange(range); goToCurrentSignalRange(); }} className={`min-h-11 rounded-full text-sm ${medsLevelRange === range ? "bg-slate-900 text-white" : "text-slate-600"}`}>{MEDS_RANGE_CONFIG[range].label}</button>)}</div>
-                <SignalsGraph start={presetMedsRange.startMs} end={presetMedsRange.endMs} now={medsChartNow} entries={sortedMedicationEntries.filter(entry => !isFeelingDefinitionsEntry(entry))} alcohol={alcoholEntries} level={(kind, time) => estimatedMedsLevel(kind === "vyvanse" ? vyvanseEntries : caffeineEntries, time, kind)} />
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <div className="grid grid-cols-4 rounded-full bg-white p-0.5 text-xs font-semibold text-[#63768f]" role="group" aria-label="Graph span">
+                      {(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map((range) => (
+                        <button
+                          key={range}
+                          type="button"
+                          aria-pressed={medsLevelRange === range}
+                          onClick={() => {
+                            setMedsLevelRange(range);
+                            goToCurrentSignalRange();
+                          }}
+                          className={`min-h-9 rounded-full px-2 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
+                        >
+                          {MEDS_RANGE_CONFIG[range].label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                <section aria-label="Estimated levels">
+                  <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
+                    {([{ id: "vyvanse", label: "Vyvanse" }, { id: "caffeine", label: "Caffeine" }] as const).map((graph) => <button key={graph.id} id={`signals-${graph.id}-tab`} type="button" role="tab" aria-selected={mobileSignalGraph === graph.id} aria-controls={`signals-${graph.id}-graph`} onClick={() => setMobileSignalGraph(graph.id)} className={`border-b-2 pb-1.5 text-xs font-semibold ${mobileSignalGraph === graph.id ? "border-[#10464b] text-[#10464b]" : "border-transparent text-slate-400"}`}>{graph.label}</button>)}
+                  </div>
+                  <div className="sm:space-y-3">
+<div id="signals-vyvanse-graph" role="tabpanel" aria-labelledby="signals-vyvanse-tab" className={mobileSignalGraph === "vyvanse" ? "" : "hidden"}>
+                        <MedsChartCard
+                          title="Vyvanse"
+                          mobileDashboard
+                          bedtimeXs={bedtimeXs}
+                          subtitle={
+                            latestVyvanseInRange
+                              ? `LEVEL ${Math.round(visibleSignalLevels.vyvanse)}% · PEAK ~${signalPeakLabel(VYVANSE_REFERENCE_PEAK_HOURS)} · LAST ${formatMedicationTime(latestVyvanseInRange.timestamp)}`
+                              : "No intake in this window"
+                          }
+                          meta={latestVyvanseInRange ? `${formatMedicationAmount(latestVyvanseInRange.amount!)} ${latestVyvanseInRange.unit ?? "mg"}` : "ESTIMATED"}
+                          tone={SIGNAL_COLOURS.Vyvanse}
+                          softTone={signalColourMix(SIGNAL_COLOURS.Vyvanse, 0.85)}
+                          icon={<PillIcon className="h-4 w-4" aria-hidden />}
+                          points={vyvanseChartSeries.points}
+                          dots={vyvanseChartDots}
+                          nowX={medsNowX}
+                          axisLabels={medsAxis.labels}
+                          axisPositions={medsAxis.positions}
+                          maxPercent={vyvanseChartSeries.maxPercent}
+                          onPan={panSignalGraph}
+                          transitionDomain={medsLevelRange}
+                        />
+                        </div>
 
-                <section aria-label="Today" className="rounded-[22px] bg-white p-4">
-                  <h2 className="mb-2 text-[17px] font-bold">Today</h2>
-                  <div className="divide-y divide-slate-100">{[
-                    ...todaysMedicationEntries.map(entry => ({ id: entry.id, time: Date.parse(entry.timestamp), entry, alcohol: null as AlcoholEntry | null })),
-                    ...alcoholEntries.filter(entry => localSignalDate(Date.parse(entry.startedAt)) === clientToday).map(alcohol => ({ id: alcohol.id, time: Date.parse(alcohol.startedAt), entry: null as MedicationEntry | null, alcohol })),
-                  ].sort((a,b) => b.time-a.time).map(item => {
-                    const report = item.entry ? feelingReport(item.entry.metadata?.stateMap) : null;
-                    const identity = item.entry ? signalIdentity(item.entry) : null;
-                    const name = report ? moodPhrase(report.v, report.a) : item.alcohol?.drinkType ?? (item.entry?.entryType === "input" ? isCaffeineEntry(item.entry) ? caffeineDrinkLabel(item.entry) : isProzacEntry(item.entry) ? "Fluoxetine" : item.entry.medication : item.entry ? medicationLabel(item.entry) : "");
-                    return <button key={item.id} type="button" onClick={() => item.alcohol ? setAlcoholReadDetail(item.alcohol) : item.entry && openSignalDetail(item.entry)} className="flex min-h-12 w-full items-center gap-3 py-3 text-left">
-                      <time className="w-14 shrink-0 text-xs tabular-nums text-slate-600">{formatMedicationTime(new Date(item.time).toISOString())}</time>
-                      <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: report ? matrixColour(report.v,report.a) : item.alcohol ? "#FB6A87" : identity?.colour ?? "#5B6678" }} />
-                      <span className="min-w-0 text-sm"><span className="block font-medium">{name}</span>{report?.indicators.length ? <span className="mt-1 block text-xs text-slate-600">{report.indicators.map(id=>INDICATORS.find(item=>item.id===id)?.label).join(" · ")}</span> : item.alcohol?.alcoholUnits != null ? <span className="block text-xs text-slate-600">{item.alcohol.alcoholUnits} UK units</span> : null}</span>
-                    </button>;
-                  })}</div>
-                  {!todaysMedicationEntries.length && !alcoholEntries.some(entry=>localSignalDate(Date.parse(entry.startedAt))===clientToday) ? <p className="py-3 text-sm text-slate-600">No records logged today.</p> : null}
+                        <div id="signals-caffeine-graph" role="tabpanel" aria-labelledby="signals-caffeine-tab" className={mobileSignalGraph === "caffeine" ? "" : "hidden"}>
+                        <MedsChartCard
+                          title="Caffeine"
+                          mobileDashboard
+                          unit="mg"
+                          subtitle={latestCaffeineInRange ? `LEVEL ${Math.round(visibleSignalLevels.caffeine)} MG · PEAK ~${signalPeakLabel(CAFFEINE_REFERENCE_PEAK_HOURS)} · HALF-LIFE ~5H · LAST ${formatMedicationTime(latestCaffeineInRange.timestamp)}` : "No caffeine in this window"}
+                          meta={caffeineTotalInRange > 0 ? `${Math.round(caffeineTotalInRange)} mg` : "ESTIMATED"}
+                          tone={SIGNAL_COLOURS.Coffee}
+                          softTone={signalColourMix(SIGNAL_COLOURS.Coffee, 0.85)}
+                          icon={<Coffee className="h-4 w-4" aria-hidden />}
+                          points={caffeineChartSeries.points}
+                          dots={caffeineChartDots}
+                          nowX={medsNowX}
+                          axisLabels={medsAxis.labels}
+                          axisPositions={medsAxis.positions}
+                          maxPercent={caffeineChartSeries.maxPercent}
+                          onPan={panSignalGraph}
+                          transitionDomain={medsLevelRange}
+                        />
+                        </div>
+                  </div>
                 </section>
+
+                <details className="pb-3">
+                  <summary className="cursor-pointer text-xs font-medium text-slate-700">Today’s log</summary>
+                  <div className="divide-y divide-slate-200/70">
+                    {todaysMedicationEntries.length ? todaysMedicationEntries.map((entry) => {
+                      const isCaffeine = isCaffeineEntry(entry);
+                      const identity = signalIdentity(entry);
+                      const EntryIcon = identity?.Icon ?? PillIcon;
+                      const feelingLogs = entry.entryType === "observation" ? feelingLogsFromEntry(entry) : [];
+                      const primaryFeelingLog = feelingLogs[0];
+                      const PrimaryFeelingIcon = primaryFeelingLog ? feelingIconComponent(primaryFeelingLog.icon) : HeartPulse;
+                      const title = entry.entryType === "observation" ? "Feeling" : isCaffeine ? caffeineDrinkLabel(entry) : isProzacEntry(entry) ? "Fluoxetine" : entry.medication ?? "Dose";
+                      const detail =
+                        entry.entryType === "observation"
+                          ? ""
+                          : isCaffeine
+                            ? `Coffee · ~${formatMedicationAmount(entry.amount ?? 0)} mg caffeine`
+                            : [entry.amount ? formatMedicationAmount(entry.amount) : "", entry.unit ?? ""].filter(Boolean).join(" ");
+                      return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => entry.entryType === "observation" ? openSignalDetail(entry) : openMedicationEntryEditor(entry)}
+                        className="grid w-full grid-cols-[64px_42px_1fr_auto] items-center gap-3 py-3 text-left"
+                      >
+                        <div className="text-xs tabular-nums text-slate-400">{formatMedicationTime(entry.timestamp)}</div>
+                        <div className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-900" style={identity ? { backgroundColor: signalColourMix(identity.colour, 0.82), color: identity.colour } : undefined}>
+                          {entry.entryType === "observation" ? (
+                            <PrimaryFeelingIcon className="h-5 w-5 text-emerald-600" aria-hidden />
+                          ) : (
+                            <EntryIcon className="h-5 w-5" aria-hidden />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-slate-950">{title}</div>
+                          {entry.entryType === "observation" ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {feelingLogs.length ? feelingLogs.map((log) => {
+                                const FeelingIcon = feelingIconComponent(log.icon);
+                                return (
+                                  <span
+                                    key={`${entry.id}-${log.id}`}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${feelingValenceTone(log.valence)}`}
+                                  >
+                                    <FeelingIcon className="h-3 w-3" aria-hidden />
+                                    {log.name} · {log.intensity}/5
+                                  </span>
+                                );
+                              }) : (
+                                <span className="text-xs text-slate-500">{entry.metadata?.stateMap ? "State Map" : "Feeling"}</span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="truncate text-xs text-slate-500">{detail}</div>
+                          )}
+                        </div>
+                        <Ellipsis className="h-5 w-5 text-slate-400" aria-hidden />
+                      </button>
+                      );
+                    }) : (
+                      <div className="py-5 text-sm text-slate-400">No Signals entries logged today.</div>
+                    )}
+                  </div>
+
+                </details>
               </div>
             ) : medsView === "history" ? (
               <div className="-mx-1 mt-4 space-y-3 px-1 sm:mx-0 sm:px-0">
@@ -10303,14 +10415,11 @@ useEffect(() => {
               </>
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
-                <div className="flex gap-1 overflow-x-auto" aria-label="Tracker filters">{[{ id: "all", label: "All" }, { id: "vyvanse", label: "Vyvanse" }, { id: "prozac", label: "Fluoxetine" }, { id: "creatine", label: "Creatine" }, { id: "caffeine", label: "Coffee" }, { id: "alcohol", label: "Alcohol" }, { id: "feelings", label: "Feelings" }].map(option => <button key={option.id} type="button" aria-pressed={(trackerReview ?? trackerSignal) === option.id} onClick={() => {
-                  if (option.id === "all" || option.id === "feelings") setTrackerReview(option.id);
-                  else { setTrackerReview(null); setAlcoholBreakdownDate(null); setTrackerSignal(option.id as TrackerSignal); localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, option.id); }
-                }} className={`min-h-11 shrink-0 rounded-full px-3 text-sm ${(trackerReview ?? trackerSignal) === option.id ? "bg-slate-900 text-white" : "bg-white text-slate-600"}`}>{option.label}</button>)}</div>
-                {trackerReview || trackerSignal !== "alcohol" ? <SignalsRecordCalendar availability={medicationTrackerLoad} entries={sortedMedicationEntries.filter(entry => !isFeelingDefinitionsEntry(entry))} signal={trackerReview ?? trackerSignal} today={trackerToday} onOpen={openSignalDetail} extras={trackerReview === "all" ? [
-                  ...importedAlcoholHistory.map(day=>({id: 'alcohol-summary:'+day.date,date:day.date,timestamp:null,label:'Alcohol · '+(day.knownUnits === null ? 'Units unknown' : day.knownUnits+' UK units')+(day.unknownCount ? ' + unknown' : '')})),
-                  ...alcoholEntries.filter(entry=>!archiveDates.has(localSignalDate(Date.parse(entry.startedAt)))).map(entry=>({id:entry.id,date:localSignalDate(Date.parse(entry.startedAt)),timestamp:entry.startedAt,label:entry.drinkType+(entry.alcoholUnits != null ? ' · '+entry.alcoholUnits+' UK units' : ''),onOpen:()=>setAlcoholReadDetail(entry)})),
-                ] : []} /> : <>
+                <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
+                  setAlcoholBreakdownDate(null);
+                  setTrackerSignal(signal);
+                  localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
+                }} />
                 {trackerPending ? <p role="status" className="text-xs text-slate-500">
                   {trackerSignal === "alcohol" ? "Loading alcohol activity…" : "Loading signal activity…"}
                 </p> : null}
@@ -10328,7 +10437,6 @@ useEffect(() => {
                       alcoholBreakdownDate={alcoholBreakdownDate} clearAlcoholBreakdownDate={() => setAlcoholBreakdownDate(null)} />
                   </div>
                 ) : null}
-                </>}
               </div>
             )}
             </div>
