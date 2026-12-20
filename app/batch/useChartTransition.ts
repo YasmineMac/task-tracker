@@ -10,7 +10,7 @@ export function chartMotion(from: Rect, to: Rect) {
 }
 
 // Only match keyed marks that share an axis. New or incompatible geometries enter at their exact values.
-export function useChartTransition<T extends Element>(domain: string, space = "") {
+export function useChartTransition<T extends Element>(domain: string, space = "", duration = 250) {
   const element = useRef<T>(null);
   const previous = useRef<{ space: string; marks: Map<string, Rect> } | null>(null);
   useLayoutEffect(() => {
@@ -28,7 +28,7 @@ export function useChartTransition<T extends Element>(domain: string, space = ""
     if (!before || preference.matches) return;
 
     const animations: Animation[] = [];
-    const options = { duration: 250, easing: "cubic-bezier(.2,.65,.25,1)" };
+    const options = { duration, easing: "cubic-bezier(.2,.65,.25,1)" };
     for (const node of nodes) {
       const key = node.getAttribute("data-chart-motion-key")!;
       const compatible = before.space === space && before.marks.get(key);
@@ -42,6 +42,6 @@ export function useChartTransition<T extends Element>(domain: string, space = ""
     const respectPreference = () => { if (preference.matches) cancel(); };
     preference.addEventListener("change", respectPreference);
     return () => { preference.removeEventListener("change", respectPreference); cancel(); };
-  }, [domain, space]);
+  }, [domain, space, duration]);
   return element;
 }

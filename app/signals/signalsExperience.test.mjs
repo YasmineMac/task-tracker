@@ -19,7 +19,8 @@ function load(path, imports = {}, globals = {}) {
   runInNewContext(parsed, { exports, Date, TextDecoder, AbortSignal, require: (id) => imports[id] ?? loadDependency(id), ...globals });
   return exports;
 }
-const map = load("./stateMap.ts");
+const feelingsModel = load("./feelingsModel.ts");
+const map = load("./stateMap.ts", { "./feelingsModel": feelingsModel });
 const patterns = load("./patternTimeline.ts", { "./stateMap": map });
 const coffee = load("./coffeeHistory.ts");
 const motion = load("../batch/useChartTransition.ts", { react: {} });

@@ -179,9 +179,10 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   let cursor = 0;
   let effects = [];
   const context = {
-    React: require("react"), Date, Intl, Error, ...batchApi,
+    React: require("react"), Date, Intl, Error, setTimeout: () => 0, clearTimeout() {}, ...batchApi,
     SYNC_CODE: "TEST-SCOPE", PillIcon: "pill", Plus: "plus", ChevronLeft: "back", Check: "check", Dumbbell: "dumbbell", Coffee: "coffee", Zap: "zap", Clock3: "clock", Delete: "backspace-icon", Field: "field", Modal: "modal",
     saveMedicationEntry: save,
+    formatMedicationTime: timestamp => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) },
     useState(initial) {
       const index = cursor++;
@@ -243,7 +244,7 @@ test("Log now double-click is locked; confirmed success clears only after comple
   assert.equal(saved.length, 1);
   assert.equal(ui.storage.size, 0);
   assert(!ui.button("Vyvanse").props["aria-pressed"]);
-  assert(ui.text(ui.render()).includes("Logged 1 entry"));
+  assert(ui.text(ui.render()).includes("1 item logged"));
 });
 
 test("Log time saves nothing before Confirm and uses its exact timestamp for all entries", async () => {
@@ -404,14 +405,14 @@ test("keypad uses buttons and a large output, never an editable native time fiel
   const ui = harness(); ui.keypadMode();
   const nodes = ui.nodes(ui.render());
   const fields = nodes.filter((node) => node.type === "input");
-  assert.equal(fields.length, 1);
-  assert.equal(fields[0].props.type, "date");
+  assert.equal(fields.length, 0);
+  assert(nodes.some(node => node.props?.['aria-label'] === 'Entry date'));
   assert(nodes.some((node) => node.type === "output" && node.props["aria-label"] === "Selected time"));
   assert.equal(nodes.filter((node) => node.type === "button" && node.props["aria-label"]?.startsWith("Digit ")).length, 10);
   assert(nodes.some((node) => node.props?.["aria-label"] === "Time keypad" && node.props.className.includes("grid-cols-3")));
 });
 
-test("keypad formats digits, auto-prefixes single-digit hours, and backspaces", () => {
+test("keypad fills from the right, clears to 00:00, and backspaces", () => {
   const ui = harness(); ui.keypadMode();
   const pad = keypad(ui);
   pad.enter("930");
@@ -423,7 +424,7 @@ test("keypad formats digits, auto-prefixes single-digit hours, and backspaces", 
   assert.equal(ui.time, "21:35");
   pad.press("Clear time");
   assert.equal(ui.time, "");
-  assert(ui.nodes(ui.render()).some((node) => node.type === "output" && ui.text(node) === "--:--"));
+  assert(ui.nodes(ui.render()).some((node) => node.type === "output" && ui.text(node) === "00:00"));
 });
 
 test("keypad validates 1–12 hours and 00–59 minutes; AM/PM handles noon and midnight", () => {
@@ -439,14 +440,22 @@ test("keypad validates 1–12 hours and 00–59 minutes; AM/PM handles noon and 
   ui.click("AM"); assert.equal(ui.time, "11:59");
 });
 
+test("Signals 2.0 keypad digits fill from the right without a native keyboard", () => {
+  const ui = harness(); ui.keypadMode(); const pad = keypad(ui); pad.press("Clear time");
+  for (const [digit, expected] of [["1", "00:01"], ["1", "00:11"], ["3", "01:13"], ["0", "11:30"]]) {
+    pad.press(`Digit ${digit}`);
+    assert(ui.nodes(ui.render()).some(node=>node.type === "output" && ui.text(node) === expected));
+  }
+});
+
 test("keypad retains selected date and shows full interpreted timestamp", () => {
   const ui = harness(); ui.keypadMode();
   const pad = keypad(ui); pad.enter("0930"); ui.click("AM");
-  const date = ui.nodes(ui.render()).find((node) => node.type === "input");
-  date.props.onChange({ target: { value: "2026-08-25" } });
-  assert.equal(ui.date, "2026-08-25");
+  const today = new Date();
+  ui.click("Today");
+  assert.equal(ui.date, `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`);
   assert.equal(ui.time, "09:30");
-  assert(ui.text(ui.render()).includes("Tuesday, August 25, 2026"));
+  assert(ui.text(ui.render()).includes(String(today.getFullYear())));
 });
 
 test("invalid keypad input disables Confirm and cancels without a write", () => {
@@ -593,7 +602,7 @@ test("History and Tracker reuse the canonical Dashboard colours and icons", () =
   const context = { PillIcon: "pill", Dumbbell: "dumbbell", Coffee: "coffee" };
   vm.createContext(context);
   vm.runInContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context);
-  for (const [medication, key, colour, Icon] of [["Vyvanse", "vyvanse", "#99E1FF", "pill"], ["Prozac", "prozac", "#C29EFF", "pill"], ["Creatine", "creatine", "#2ACEC6", "dumbbell"], ["Coffee", "caffeine", "#FCB100", "coffee"]]) {
+  for (const [medication, key, colour, Icon] of [["Vyvanse", "vyvanse", "#5FA9FF", "pill"], ["Prozac", "prozac", "#C29EFF", "pill"], ["Creatine", "creatine", "#2ACEC6", "dumbbell"], ["Coffee", "caffeine", "#FCB100", "coffee"]]) {
     const result = context.signalIdentity({ entryType: "input", medication });
     assert.equal(result.colour, colour);
     assert.equal(result.Icon, Icon);
@@ -851,46 +860,9 @@ function jsxByLabel(label) {
   visit(ast); assert(found, `Missing ${label}`); return found.getText(ast);
 }
 
-test("graph tabs change only the graph choice, not the selected range or offset", () => {
-  const state = { mobileSignalGraph: "vyvanse", medsRangeOffset: 3, medsLevelRange: "2d" };
-  const context = { React: require("react"), ...state };
-  context.setMobileSignalGraph = (value) => { context.mobileSignalGraph = value; };
-  vm.createContext(context);
-  vm.runInContext(ts.transpileModule(`function render() { return (${jsxByLabel("Estimated level graph")}); }`, { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText, context);
-  const buttons = context.render().props.children;
-  assert.equal(buttons[0].props["aria-selected"], true);
-  buttons[1].props.onClick();
-  assert.equal(context.mobileSignalGraph, "caffeine");
-  assert.equal(context.medsRangeOffset, 3);
-  assert.equal(context.medsLevelRange, "2d");
-  assert.equal(context.render().props.children[1].props["aria-selected"], true);
-});
+test("series chips replace graph tabs without resetting the range", () => { const graph = fs.readFileSync(path.join(__dirname, '../signals/SignalsGraph.tsx'), 'utf8'); assert(!uiSource.includes('aria-label="Estimated level graph"')); assert(graph.includes('["Vyvanse", "Caffeine", "Feelings", "Logged"]')); assert(!graph.includes('setMedsLevelRange')); assert(graph.includes('setVisible')); });
 
-test("compact navigation preserves previous/current/next behaviour and shows a historical date label", () => {
-  const helper = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["localDateISO", "signalRangeReferenceLabel"].includes(node.name?.text)).map((node) => node.getText(ast)).join("\n");
-  const context = { React: require("react"), Date, Intl, ChevronLeft: "left", ChevronRight: "right", medsRangeOffset: 0, medsVisibleRange: { startMs: Date.parse("2026-11-21T10:00:00Z"), endMs: Date.parse("2026-11-22T10:00:00Z") } };
-  context.manualMedsRange = null;
-  context.hasOlderMedsRange = false;
-  context.goToCurrentSignalRange = () => {
-    context.medsRangeOffset = 0;
-    context.hasOlderMedsRange = false;
-  };
-  context.stepSignalRange = (direction) => {
-    context.medsRangeOffset = Math.max(0, context.medsRangeOffset - direction);
-    context.hasOlderMedsRange = context.medsRangeOffset > 0;
-  };
-  vm.createContext(context);
-  vm.runInContext(ts.transpileModule(`${helper}\nfunction render() { return (${jsxByLabel("Chart time navigation")}); }`, { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText, context);
-  let buttons = context.render().props.children;
-  assert.equal(buttons[1].props.children, "Today");
-  assert.equal(buttons[2].props.disabled, true);
-  buttons[0].props.onClick(); buttons = context.render().props.children;
-  assert.equal(context.medsRangeOffset, 1);
-  assert(buttons[1].props.children.includes("2026"));
-  assert.equal(buttons[2].props.disabled, false);
-  buttons[2].props.onClick(); assert.equal(context.medsRangeOffset, 0);
-  buttons[0].props.onClick(); context.render().props.children[1].props.onClick(); assert.equal(context.medsRangeOffset, 0);
-});
+test("Dashboard removes date arrows and retains range controls", () => { assert(!uiSource.includes('aria-label="Chart time navigation"')); assert(uiSource.includes('aria-label="Graph span"')); assert(uiSource.includes('setMedsLevelRange(range)')); });
 
 test("panning each Signals range moves continuously, keeps its span and stops at the live edge", () => {
   const functions = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["buildMedsRange", "panMedsRange", "medsRangeAxisTimes"].includes(node.name?.text))
@@ -949,31 +921,7 @@ test("dot coordinates, radii and colours stay unchanged; Signals dots have no wh
   }
 });
 
-test("canonical colours stay bright for logged-today rings, with independent selection outlines", () => {
-  const expected = { Vyvanse: "#99E1FF", Fluoxetine: "#C29EFF", Creatine: "#2ACEC6", Coffee: "#FCB100" };
-  const ui = harness();
-  for (const [name, colour] of Object.entries(expected)) {
-    const ring = ui.nodes(ui.button(name)).find((node) => node.props?.["data-logged-today"] !== undefined);
-    assert.equal(ring.props.style.backgroundColor, colour);
-    assert.equal(ui.button(name).props.style.backgroundColor, "white");
-  }
-  const logged = harness({ loggedToday: ["Vyvanse"] });
-  const ring = () => logged.nodes(logged.button("Vyvanse")).find((node) => node.props?.["data-logged-today"] !== undefined);
-  const loggedTone = ring().props.style.backgroundColor;
-  assert.equal(loggedTone, expected.Vyvanse);
-  assert.equal(ring().props.style.borderColor, undefined);
-  assert.equal(ring().props.style.boxShadow, undefined);
-  logged.click("Vyvanse");
-  assert.equal(logged.button("Vyvanse").props.style.backgroundColor, expected.Vyvanse);
-  assert.equal(ring().props.style.backgroundColor, "transparent");
-  assert.equal(logged.button("Vyvanse").props.style.color, "white");
-  logged.click("Creatine");
-  assert.equal(logged.button("Vyvanse").props["aria-pressed"], true);
-  assert.equal(logged.button("Creatine").props["aria-pressed"], true);
-  logged.click("Vyvanse");
-  assert.equal(logged.button("Vyvanse").props.style.backgroundColor, "white");
-  for (const width of [375, 393, 1280]) assert((width - 32 - 24) / 4 > 70);
-});
+test("quick-log swatches bloom independently with dark labels", () => { const ui = harness(); ui.click("Vyvanse"); ui.click("Creatine"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], true); assert.equal(ui.button("Creatine").props["aria-pressed"], true); assert.equal(ui.button("Vyvanse").props.style['--bloom'], '#5FA9FF'); assert.equal(ui.button("Vyvanse").props.style.color, '#0F1B2D'); ui.click("Vyvanse"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], false); });
 
 test("Tracker weekday labels align with actual dates across month, year and DST boundaries", () => {
   const component = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MedsTrackerGrid");
@@ -987,7 +935,7 @@ test("Tracker weekday labels align with actual dates across month, year and DST 
   for (const start of ["2026-02-23", "2026-03-23", "2026-12-28", "2026-04-01"]) {
     const dates = Array.from({ length: 15 }, (_, i) => new Date(Date.parse(`${start}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
     for (const mobile of [true, false]) {
-      const tree = context.MedsTrackerGrid({ dates, mobile, substance: { label: "Vyvanse", color: "#99E1FF", subtitle: "7D HIDDEN SUMMARY", days: new Map() } });
+      const tree = context.MedsTrackerGrid({ dates, mobile, substance: { label: "Vyvanse", color: "#5FA9FF", subtitle: "7D HIDDEN SUMMARY", days: new Map() } });
       const all = nodes(tree);
       const weekdays = all.filter((node) => node.type === "span" && ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].includes(node.props["aria-label"]));
       assert.deepEqual(weekdays.map((node) => node.props.children), ["M", "T", "W", "T", "F", "S", "S"]);
@@ -1015,8 +963,8 @@ test("History keeps date sections and Tracker omits archive headings", () => {
   assert(!uiSource.includes("Signal archive"));
   assert(!uiSource.includes("365 day activity"));
   assert(!uiSource.includes('items.length === 1 ? "signal" : "signals"'));
-  assert(uiSource.includes('formatMedicationDate(`${date}T12:00:00`)'));
-  assert(uiSource.includes("onClick={() => openMedicationEntryEditor(entry)}"));
+  assert(uiSource.includes('relativeDay(clientToday, -13)'));
+  assert(uiSource.includes("onClick={() => openSignalDetail(entry)}"));
 });
 
 test("Vyvanse transitions peak → personal wear-off → ended, with whole-window progress", () => {
