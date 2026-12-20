@@ -70,13 +70,20 @@ function fixtures() {
       await page.waitForTimeout(700);
       const shot = async name => { await page.waitForTimeout(550); await page.screenshot({ path: path.join(output, `${width}-${name}.png`) }); assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${name} overflow`); };
       await shot('dashboard');
-      const graph = page.getByRole('region', { name: 'Signals timeline' });
-      await graph.getByRole('button', { name: 'Caffeine', exact: true }).click();
+      assert.equal(await page.locator('html').getAttribute('data-signals-theme'), 'light');
+      const graph = page.getByRole('tablist', { name: 'Estimated level graph' });
+      await graph.getByRole('tab', { name: 'Caffeine', exact: true }).click();
       await page.getByRole('group', { name: 'Graph span' }).getByRole('button', { name: '2 Days', exact: true }).click();
       await page.waitForTimeout(600);
-      assert.equal(await graph.getByRole('button', { name: 'Caffeine', exact: true }).getAttribute('aria-pressed'),'false');
-      await graph.getByRole('button', { name: 'Caffeine', exact: true }).click();
+      assert.equal(await graph.getByRole('tab', { name: 'Caffeine', exact: true }).getAttribute('aria-selected'),'true');
+      assert(await page.getByRole('tabpanel', { name: 'Caffeine', exact: true }).getByText('Sleep threshold', { exact: true }).isVisible());
+      await shot('caffeine-graph');
+      await graph.getByRole('tab', { name: 'Vyvanse', exact: true }).click();
       await page.getByRole('group', { name: 'Graph span' }).getByRole('button', { name: '24h', exact: true }).click();
+      await page.getByText('Today’s log', { exact: true }).click();
+      await shot('todays-log');
+      await page.getByText('Today’s log', { exact: true }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.getByRole('button', { name: 'Vyvanse, logged today', exact: true }).click();
       await page.getByRole('button', { name: /Fluoxetine, / }).click();
       await shot('quick-log-selected');
@@ -138,14 +145,31 @@ function fixtures() {
       assert.equal(rows.length,count-1); assert.deepEqual(rows.filter(item=>item.entry_type==='input').map(item=>item.id),inputIds); assert.equal(JSON.stringify(alcohol),alcoholBefore);
       await page.getByRole('status').getByRole('button', { name: 'Close', exact: true }).click();
       await page.getByRole('group', { name: 'Signals views' }).getByRole('button', { name: 'Tracker', exact: true }).click();
-      await page.getByRole('button', { name: 'Feelings', exact: true }).click(); await shot('tracker-feelings');
-      await page.getByRole('button', { name: 'Alcohol', exact: true }).click(); await shot('tracker-alcohol');
+      const tracker = page.getByRole('group', { name: 'Tracker signal' });
+      for (const [name, key] of [['Vyvanse','vyvanse'],['Fluoxetine','prozac'],['Creatine','creatine'],['Caffeine','caffeine'],['Alcohol','alcohol']]) {
+        await tracker.getByRole('button', { name, exact: true }).click(); await shot(`tracker-${key}`);
+        assert.equal(await tracker.getByRole('button', { name, exact: true }).getAttribute('aria-pressed'),'true');
+        assert(await page.locator('[data-signals-page] button[data-date]').count());
+      }
       await page.getByRole('group', { name: 'Signals views' }).getByRole('button', { name: 'Lab', exact: true }).click();
       for (const view of ['Focus','Rhythm','Weekly','Patterns']) { await page.getByRole('button', { name: view, exact: true }).click(); await shot(`lab-${view.toLowerCase()}`); }
       await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+      assert.equal(await page.locator('html').getAttribute('data-signals-theme'),'light');
+      await page.getByRole('button', { name: 'Signals theme: Light. Switch to Dark', exact: true }).click();
+      assert.equal(await page.locator('html').getAttribute('data-signals-theme'),'dark');
       await shot('lab-dark-reduced-motion');
       await page.getByRole('group', { name: 'Signals views' }).getByRole('button', { name: 'Dashboard', exact: true }).click();
       await shot('dashboard-dark');
+      await page.reload();
+      await page.getByRole('button', { name: 'Signals theme: Dark. Switch to Auto', exact: true }).waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-signals-theme'),'dark');
+      await page.getByRole('button', { name: 'Signals theme: Dark. Switch to Auto', exact: true }).click();
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.waitForTimeout(50);
+      assert.equal(await page.locator('html').getAttribute('data-signals-theme'),'light');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.waitForTimeout(50);
+      assert.equal(await page.locator('html').getAttribute('data-signals-theme'),'dark');
       await page.getByRole('button', { name: 'Log state or body', exact: true }).click();
       const darkMap = page.getByRole('dialog', { name: 'State Map', exact: true });
       await darkMap.getByRole('button', { name: 'Anxious', exact: true }).click();
@@ -153,7 +177,7 @@ function fixtures() {
       await shot('state-map-dark-reduced-motion');
       await page.keyboard.press('Escape');
       assert.deepEqual(errors, []);
-      results.push({ width, sharedTimestamp: true, stateMapSave: true, isolatedDeletion: true, overflow: false, runtimeErrors: errors });
+      results.push({ width, productionGraphTabs: true, productionTrackerFilters: 5, themePersistenceAndAuto: true, sharedTimestamp: true, stateMapSave: true, isolatedDeletion: true, overflow: false, runtimeErrors: errors });
       await context.close();
     }
     fs.writeFileSync(path.join(output, '..', 'browser-results.json'), JSON.stringify(results,null,2));

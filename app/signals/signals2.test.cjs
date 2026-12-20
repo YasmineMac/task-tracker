@@ -69,14 +69,13 @@ test('Feelings delete cannot delete an input UUID, another sync scope or records
   }
 });
 
-test('Tracker does not present unavailable history as zero records or unlogged days', () => {
-  const hooks = { useState: initial => [initial, () => {}], useMemo: calculate => calculate() };
-  const component = load('SignalsRecordCalendar.tsx', { react: hooks, './stateMap': snapshots, './feelingsModel': model });
-  const render = require('react-dom/server').renderToStaticMarkup;
-  for (const availability of ['loading', 'unavailable']) {
-    const html = render(component.SignalsRecordCalendar({ entries: [], signal: 'feelings', today: '2035-02-15', onOpen() {}, availability }));
-    assert(html.includes('role="status"')); assert(!html.includes('<strong>')); assert(!html.includes('>35<'));
-  }
+test('production Tracker retains loading guards and data-gated analytics instead of a replacement calendar', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../MinimalTaskTracker.tsx'), 'utf8');
+  assert(source.includes('{trackerPending ? <p role="status"'));
+  assert(source.includes('{trackerShowingData ? ('));
+  assert(source.includes('aria-busy={trackerPending}'));
+  assert(source.includes('<SignalsTrackerAnalytics signal={trackerSignal}'));
+  assert(!source.includes('<SignalsRecordCalendar'));
 });
 
 test('a failed State Map save retries its original UUID and exact timestamp without overwriting other entries', async () => {
