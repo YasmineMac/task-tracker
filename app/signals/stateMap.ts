@@ -1,5 +1,10 @@
+import { feelingReport, INDICATORS, type Indicator } from "./feelingsModel";
 export type StatePosition = { x: number; y: number };
 export type StateSnapshot = {
+  schema?: 2;
+  v?: number;
+  a?: number;
+  indicators?: Indicator[];
   position: StatePosition | null;
   version?: 2;
   confirmed?: { title: string; feelings: string[]; description: string; corrected: boolean };
@@ -29,6 +34,12 @@ export function positionWithinMap(x: number, y: number): StatePosition {
 
 export function readStateSnapshot(value: unknown): StateSnapshot | null {
   const input = record(value);
+  if (input?.schema === 2) {
+    const report = feelingReport(input);
+    if (!report) return null;
+    return { schema: 2, ...report, position: { x: (report.v + 1) / 2, y: (1 - report.a) / 2 },
+      body: report.indicators.map(id => INDICATORS.find(item => item.id === id)!.label), words: "", food: "", previousNight: "" };
+  }
   const position = record(input?.position);
   const validBody = (items: unknown): items is string[] => Array.isArray(items) &&
     items.length <= BODY_CONTEXT.length && items.every((item) => BODY_CONTEXT.some((name) => name === item));
@@ -69,7 +80,7 @@ export function readStateSnapshot(value: unknown): StateSnapshot | null {
 export function readInterpretationInput(value: unknown) {
   const input = record(value);
   const snapshot = readStateSnapshot(input?.snapshot);
-  if (!snapshot || snapshot.version || !Array.isArray(input?.vocabulary) || input.vocabulary.length > 512 ||
+  if (!snapshot || snapshot.version || snapshot.schema || !Array.isArray(input?.vocabulary) || input.vocabulary.length > 512 ||
     !input.vocabulary.every((item) => shortText(item, 240))) return null;
   return { snapshot, vocabulary: [...new Set((input.vocabulary as string[]).map((item) => item.trim()).filter(Boolean))] };
 }

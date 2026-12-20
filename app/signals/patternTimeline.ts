@@ -1,6 +1,6 @@
 import { relativeDay } from "./stateMap";
 
-export type SignalMark = { id: string; time: number; label: string; group: string; kind: "intake" | "observation"; colour: string };
+export type SignalMark = { id: string; time: number; label: string; group: string; kind: "intake" | "observation"; colour: string; v?: number; a?: number; indicators?: string[] };
 export type WorkMark = { id: string; start: number; end: number; kind: "work" | "envelope" };
 export type RhythmDay = { marks: SignalMark[]; work: WorkMark[]; fullWork: WorkMark[]; untimedCount: number; recordedHours: number };
 

@@ -161,7 +161,7 @@ export async function updateMedicationEntry(entry: MedicationEntry, syncCode: st
   return true;
 }
 
-export async function deleteMedicationEntry(id: string, syncCode: string) {
+export async function deleteMedicationEntry(id: string, syncCode: string, entryType?: "observation" | "input") {
   if (!supabase) {
     console.warn("Skipped medication entry delete: Supabase env vars are missing");
     return false;
@@ -172,11 +172,13 @@ export async function deleteMedicationEntry(id: string, syncCode: string) {
     return false;
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("medication_entries")
     .delete()
     .eq("sync_code", syncCode)
-    .eq("id", id)
+    .eq("id", id);
+  if (entryType) query = query.eq("entry_type", entryType);
+  const { data, error } = await query
     .select("id")
     .maybeSingle();
 
@@ -195,4 +197,8 @@ export async function deleteMedicationEntry(id: string, syncCode: string) {
   }
 
   return true;
+}
+
+export function deleteFeelingsEntry(id: string, syncCode: string) {
+  return deleteMedicationEntry(id, syncCode, "observation");
 }

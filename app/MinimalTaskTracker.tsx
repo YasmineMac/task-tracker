@@ -5,10 +5,14 @@
 
 import { useChartTransition } from "./batch/useChartTransition";
 import { SignalsLab } from "./batch/SignalsLab";
-import { StateMap } from "./signals/StateMap";
+import { StateMap } from "./signals/StateMapPanel";
+import { SignalsGraph } from "./signals/SignalsGraph";
+import { SignalsRecordCalendar } from "./signals/SignalsRecordCalendar";
+import { FeelingsDetail } from "./signals/FeelingsDetail";
+import { feelingReport, reportedIndicators, matrixColour, moodPhrase, INDICATORS } from "./signals/feelingsModel";
 import { liveEffectTimeline } from "./signals/liveEffects";
 import { PhaseBars } from "./signals/PhaseBars";
-import { localSignalDate, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
+import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
 import type { RhythmDay, SignalMark } from "./signals/patternTimeline";
 import { LoggerYearView } from "./logger/LoggerYearView";
@@ -187,6 +191,7 @@ import { classifyPlannerItem, normalizePlannerTitle, plannerForeground, plannerS
 import { loadPlannerPreferences, savePlannerPreference, type PlannerPreferenceAccess } from "./planner/plannerPreferenceStore";
 import {
   deleteMedicationEntry,
+  deleteFeelingsEntry,
   loadMedicationEntries,
   saveMedicationEntry,
   updateMedicationEntry,
@@ -585,7 +590,7 @@ const MEDS_RANGE_CONFIG: Record<MedsLevelRange, { label: string; durationHours: 
   week: { label: "Week", durationHours: 24 * 7, futureHours: 0 },
 };
 const MEDS_CURRENT_WINDOW_FUTURE_HOURS = 6;
-const SIGNAL_COLOURS = { Vyvanse: "#99E1FF", Prozac: "#C29EFF", Creatine: "#2ACEC6", Coffee: "#FCB100" } as const;
+const SIGNAL_COLOURS = { Vyvanse: "#5FA9FF", Prozac: "#C29EFF", Creatine: "#2ACEC6", Coffee: "#FCB100" } as const;
 const SIGNAL_ICONS = { Vyvanse: PillIcon, Prozac: PillIcon, Creatine: Dumbbell, Coffee } as const;
 
 function signalIdentity(entry: MedicationEntry) {
@@ -2791,6 +2796,8 @@ function medicationLabel(entry: MedicationEntry) {
       .join(" ");
   }
 
+  const report = feelingReport(entry.metadata?.stateMap);
+  if (report) return moodPhrase(report.v, report.a);
   const snapshot = readStateSnapshot(entry.metadata?.stateMap);
   if (snapshot?.version) {
     const symptoms = snapshot.body.map((name) => {
@@ -2881,44 +2888,44 @@ function SignalTimeKeypad({ date, time, onChange }: {
   const [digits, setDigits] = useState(time ? `${String(initialHour % 12 || 12).padStart(2, "0")}${time.split(":")[1]}` : "");
   const [period, setPeriod] = useState(initialHour >= 12 ? "PM" : "AM");
   function clockValue(value: string, meridiem: string) {
-    const hours = Number(value.slice(0, 2));
-    const minutes = Number(value.slice(2));
-    return value.length === 4 && hours >= 1 && hours <= 12 && minutes <= 59
-      ? `${String(hours % 12 + (meridiem === "PM" ? 12 : 0)).padStart(2, "0")}:${value.slice(2)}` : "";
+    const padded = value.padStart(4, "0"), hours = Number(padded.slice(0, 2)), minutes = Number(padded.slice(2));
+    return hours >= 1 && hours <= 12 && minutes <= 59
+      ? `${String(hours % 12 + (meridiem === "PM" ? 12 : 0)).padStart(2, "0")}:${padded.slice(2)}` : "";
   }
   function update(value: string, meridiem = period) {
     setDigits(value);
     setPeriod(meridiem);
     onChange(date, clockValue(value, meridiem));
   }
-  const padded = digits.padEnd(4, "-");
+  const padded = digits.padStart(4, "0");
   const timestamp = signalTimestampFromInputs(date, clockValue(digits, period));
   return <div className="grid min-w-0 gap-2">
-    <output aria-label="Selected time" aria-live="polite" className="py-1 text-center text-4xl font-semibold tabular-nums text-slate-950">{padded.slice(0, 2)}:{padded.slice(2)}</output>
+    <output aria-label="Selected time" aria-live="polite" className={`py-1 text-center text-[64px] font-semibold tabular-nums ${timestamp && Date.parse(timestamp) <= Date.now() ? "text-slate-950" : "text-rose-700"}`}>{padded.slice(0, 2)}:{padded.slice(2)}</output>
     <div className="mx-auto grid w-40 grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="AM or PM">
       {(["AM", "PM"] as const).map((value) => <button key={value} type="button" aria-pressed={period === value} onClick={() => update(digits, value)} className={`min-h-10 rounded-md text-sm font-semibold ${period === value ? "bg-slate-900 text-white" : "text-slate-600"}`}>{value}</button>)}
     </div>
-    <label className="grid min-w-0 gap-1 text-xs text-slate-500">Date
-      <input aria-label="Entry date" type="date" value={date} onChange={(event) => onChange(event.target.value, clockValue(digits, period))} className="h-10 min-w-0 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900" />
-    </label>
+    <div className="flex max-w-full gap-1 overflow-x-auto" aria-label="Entry date">{Array.from({ length: 7 }, (_, index) => {
+      const day = new Date(); day.setDate(day.getDate() - index); const value = localDateISO(day);
+      return <button key={value} type="button" aria-pressed={value === date} onClick={() => onChange(value, clockValue(digits, period))} className={`min-h-11 shrink-0 rounded-full px-3 text-xs ${value === date ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}>{index === 0 ? "Today" : index === 1 ? "Yesterday" : day.toLocaleDateString([], { weekday: "short" })}</button>;
+    })}</div>
     <div className="grid grid-cols-3 gap-2" role="group" aria-label="Time keypad">
       {["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "backspace"].map((key) => <button key={key} type="button" aria-label={key === "backspace" ? "Backspace" : key === "clear" ? "Clear time" : `Digit ${key}`} onClick={() => {
         if (key === "backspace") { update(digits.slice(0, -1)); return; }
         if (key === "clear") { update(""); return; }
         const next = digits.length === 4 ? key : digits + key;
-        update(next.length === 1 && Number(key) > 1 ? `0${key}` : next);
+        update(next);
       }} className="flex h-11 items-center justify-center rounded-lg bg-slate-100 text-xl font-medium text-slate-900 active:bg-slate-200">
         {key === "backspace" ? <Delete className="h-5 w-5" aria-hidden /> : key === "clear" ? <span className="text-xs font-medium">Clear</span> : key}
       </button>)}
     </div>
     <div aria-live="polite" className={`min-h-9 text-center text-xs ${timestamp ? "text-slate-600" : "text-rose-700"}`}>
-      {timestamp ? new Intl.DateTimeFormat("en", { dateStyle: "full", timeStyle: "short" }).format(new Date(timestamp)) : digits.length === 4 ? "Invalid date or time. Hours must be 01–12 and minutes 00–59." : "Enter a complete time."}
+      {timestamp ? new Intl.DateTimeFormat("en", { dateStyle: "full", timeStyle: "short" }).format(new Date(timestamp)) : "Enter a valid time."}
     </div>
   </div>;
 }
 
-function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
-  recentCoffeeIds: string[]; onSaved: (entry: MedicationEntry) => void; loggedToday?: string[];
+function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToday = [] }: {
+  recentCoffeeIds: string[]; onSaved: (entry: MedicationEntry) => void; onRemoved?: (id: string) => void; loggedToday?: string[];
 }) {
   const [selected, setSelected] = useState<QuickSignal[]>([]);
   const [coffee, setCoffee] = useState<{ drinkId: CaffeineDrinkId; shots?: number; servings?: number; mg: number } | null>(null);
@@ -2938,6 +2945,8 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
   const [timeOpen, setTimeOpen] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
+  const [undoEntries, setUndoEntries] = useState<MedicationEntry[]>([]);
+  useEffect(() => { if (!undoEntries.length) return; const timer = setTimeout(() => setUndoEntries([]), 5000); return () => clearTimeout(timer); }, [undoEntries]);
   const journalKey = `pineapple_signals_pending_v1_${SYNC_CODE}`;
   useEffect(() => {
     try {
@@ -2998,6 +3007,7 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
   }
   async function persistSelection(timestamp?: string) {
     if (saveLock.current || !storageReady) return;
+    if (timestamp && (!Number.isFinite(Date.parse(timestamp)) || Date.parse(timestamp) > Date.now())) { setError("Choose a valid time that is not in the future."); return; }
     saveLock.current = true;
     setSaving(true);
     setError(null);
@@ -3036,7 +3046,8 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
       setBatch(null);
       setSelected([]);
       setCoffee(null);
-      setMessage(`Logged ${result.entries.length} ${result.entries.length === 1 ? "entry" : "entries"}.`);
+      setUndoEntries(result.entries.map(item => item.entry));
+      setMessage(`${result.entries.length} ${result.entries.length === 1 ? "item" : "items"} logged · ${formatMedicationTime(result.entries[0].entry.timestamp)}`);
     } catch (failure) {
       setError(batchRef.current ? "Save interrupted. Keep this selection and retry; the same UUIDs will be reused." :
         failure instanceof Error && failure.message.startsWith("Enter") ? failure.message : "Could not prepare this save. Check the selected amounts and browser storage, then retry.");
@@ -3045,8 +3056,8 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
       setSaving(false);
     }
   }
-  return <div className="min-w-0">
-    <Modal open={coffeeOpen} title="Choose coffee" ariaLabel="Choose coffee" keyboardSafe softBackdrop compact hideHeader onClose={() => setCoffeeOpen(false)} footer={
+  return <div className="min-w-0 rounded-[22px] bg-white p-3">
+    <Modal open={coffeeOpen} title="Choose coffee" ariaLabel="Choose coffee" signalsSheet keyboardSafe softBackdrop compact hideHeader onClose={() => setCoffeeOpen(false)} footer={
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => setCoffeeOpen(false)} className="min-h-11 rounded-full bg-slate-50 px-3 text-sm text-slate-600">Cancel</button>
         <button type="button" disabled={!draftDrink || !quantityValid || !mgValid} onClick={() => {
@@ -3095,8 +3106,9 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
             if (id === "Coffee") { if (coffee) setCoffee(null); else openCoffee(); return; }
             setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
             setMessage("");
-          }} style={{ backgroundColor: active ? colour : "white", color: active ? "white" : "#0c2037" }} className="relative grid h-[100px] min-w-0 content-center justify-items-center gap-2 rounded-[18px] px-1 py-2 text-center text-[11px] font-medium transition-colors duration-150 disabled:opacity-60 sm:text-xs">
-            <span data-logged-today={logged} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150" style={{ backgroundColor: active ? "transparent" : colour }}>
+          }} style={{ "--bloom": colour, color: "#0F1B2D" } as React.CSSProperties} className="signals-bloom relative isolate grid h-[100px] min-w-0 content-center justify-items-center gap-2 overflow-hidden rounded-[18px] bg-[#EDF1F7] px-1 py-2 text-center text-[11px] font-medium disabled:opacity-60 sm:text-xs">
+            <span className="bloom-one" aria-hidden /><span className="bloom-two" aria-hidden />
+            <span data-logged-today={logged} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[#0F1B2D]" style={{ backgroundColor: active ? "#ffffff66" : colour }}>
               <Icon className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />
             </span>
             <span className="max-w-full whitespace-nowrap leading-tight">{label}</span>
@@ -3116,20 +3128,24 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, loggedToday = [] }: {
       {batch.entries.map(({ entry, status }) => <div key={entry.id} className="flex justify-between gap-2"><span>{entry.medication === "Prozac" ? "Fluoxetine" : entry.medication === "Coffee" ? String(entry.metadata?.drinkLabel ?? "Coffee") : entry.medication}</span><span>{status === "saved" ? "Saved" : status === "failed" ? "Not confirmed" : saving ? "Saving..." : "Pending"}</span></div>)}
       {!saving ? <button type="button" onClick={() => void persistSelection()} className="mt-1 min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{batch.entries.every((item) => item.status === "saved") ? "Finish" : "Retry unsaved entries"}</button> : null}
     </div> : null}
-    <Modal open={timeOpen} title="Log time" ariaLabel="Log signals at time" keyboardSafe onClose={() => { if (!saveLock.current) setTimeOpen(false); }} footer={
+    <Modal open={timeOpen} title="Log time" ariaLabel="Log signals at time" signalsSheet compact keyboardSafe onClose={() => { if (!saveLock.current) setTimeOpen(false); }} footer={
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => setTimeOpen(false)} disabled={saving} className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm">Cancel</button>
-        <button type="button" disabled={saving || !signalTimestampFromInputs(date, time)} onClick={() => {
+        <button type="button" disabled={saving || !signalTimestampFromInputs(date, time) || Date.parse(signalTimestampFromInputs(date, time)!) > Date.now()} onClick={() => {
           const timestamp = signalTimestampFromInputs(date, time);
-          if (timestamp) void persistSelection(timestamp);
+          if (timestamp && Date.parse(timestamp) <= Date.now()) void persistSelection(timestamp);
         }} className="min-h-11 rounded-lg bg-slate-900 px-4 text-sm text-white disabled:opacity-40">{saving ? "Saving..." : "Confirm"}</button>
       </div>
     }>
+      <button type="button" onClick={() => void persistSelection(new Date().toISOString())} disabled={saving} className="min-h-11 rounded-full px-3 text-sm">Now</button>
       {timeOpen ? <SignalTimeKeypad date={date} time={time} onChange={(nextDate, nextTime) => { setDate(nextDate); setTime(nextTime); }} /> : null}
       {error ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
     </Modal>
     {error && !timeOpen ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
-    <p role="status" className="mt-2 text-xs text-slate-500">{message}</p>
+    <div role="status" className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600">{message}{undoEntries.length ? <button type="button" disabled={saving} className="min-h-11 px-3 font-semibold" onClick={async () => {
+      if (saveLock.current) return; saveLock.current = true; setSaving(true); const failed: MedicationEntry[] = [];
+      try { for (const entry of undoEntries) { if (await deleteMedicationEntry(entry.id, SYNC_CODE, "input")) onRemoved?.(entry.id); else failed.push(entry); } setUndoEntries(failed); setMessage(failed.length ? "Some entries could not be removed. Try Undo again." : "Logging undone"); } finally { saveLock.current = false; setSaving(false); }
+    }}>Undo</button> : null}</div>
   </div>;
 }
 
@@ -4345,6 +4361,7 @@ function Modal({
   softBackdrop = false,
   compact = false,
   hideHeader = false,
+  signalsSheet = false,
 }: {
   open: boolean;
   title: string;
@@ -4356,23 +4373,25 @@ function Modal({
   softBackdrop?: boolean;
   compact?: boolean;
   hideHeader?: boolean;
+  signalsSheet?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number } | null>(null);
   useEffect(() => {
-    if (!open || !softBackdrop) return;
+    if (!open || (!softBackdrop && !signalsSheet)) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     const focusable = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]') ?? []);
     focusable()[0]?.focus();
     const trapFocus = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
+      if (signalsSheet && Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== dialogRef.current) return;
       const items = focusable(), first = items[0], last = items[items.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener("keydown", trapFocus);
     return () => { document.removeEventListener("keydown", trapFocus); previousFocus?.focus(); };
-  }, [open, softBackdrop]);
+  }, [open, softBackdrop, signalsSheet]);
   useEffect(() => {
     if (!open || !keyboardSafe || !window.visualViewport || !window.matchMedia("(max-width: 639px)").matches) {
       setVisibleViewport(null);
@@ -4392,18 +4411,21 @@ function Modal({
     if (!open) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (signalsSheet && Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== dialogRef.current) return;
+      if (signalsSheet) event.preventDefault();
+      onClose();
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, signalsSheet]);
 
   if (!open) return null;
   const taskEditor = ariaLabel === "Edit task" || ariaLabel === "New task";
 
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center px-4 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
+    <div className={`fixed inset-0 z-50 flex ${signalsSheet ? "signals-sheet items-end sm:items-center" : "items-center"} justify-center px-4 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
       <div
         className={`absolute inset-0 bg-black/30 ${softBackdrop ? "backdrop-blur-sm" : ""}`}
         onClick={onClose}
@@ -4412,7 +4434,7 @@ function Modal({
       <div ref={dialogRef} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? "max-w-[400px] rounded-[28px] border-white/80 bg-white/95 shadow-lg" : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
         {!hideHeader ? <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
           <div className="text-sm font-semibold text-slate-900">{title}</div>
-          {softBackdrop ? <button type="button" aria-label="Close coffee choices" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
+          {softBackdrop || signalsSheet ? <button type="button" aria-label={signalsSheet ? `Close ${title}` : "Close coffee choices"} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
         </div> : null}
         <div className={`${footer ? "min-h-0 " : ""}min-w-0 overflow-y-auto ${taskEditor ? "overscroll-contain [touch-action:pan-y_pinch-zoom] px-4" : "px-5"} py-4`}>{children}</div>
         {footer ? <div className={`shrink-0 px-5 py-3 ${compact ? "" : "border-t border-slate-100"}`}>{footer}</div> : null}
@@ -5083,6 +5105,7 @@ export default function MinimalTaskTracker() {
   const [medicationTrackerLoad, setMedicationTrackerLoad] = useState<"loading" | "ready" | "unavailable">(isDemoMode ? "ready" : "loading");
   const [alcoholBreakdownDate, setAlcoholBreakdownDate] = useState<string | null>(null);
   const [trackerSignal, setTrackerSignal] = useState<TrackerSignal>("caffeine");
+  const [trackerReview, setTrackerReview] = useState<"all" | "feelings" | null>("all");
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
   const [labLoggerState, setLabLoggerState] = useState<"loading" | "ready" | "cached" | "unavailable">("loading");
@@ -5196,6 +5219,17 @@ export default function MinimalTaskTracker() {
   const [reminderErrorByKey, setReminderErrorByKey] = useState<Record<string, string | null>>({});
   const [medsView, setMedsView] = useState<MedsView>("today");
   const [stateMapDraft, setStateMapDraft] = useState<{ id: string; at?: string; entry?: MedicationEntry } | null>(null);
+  const [feelingDetail, setFeelingDetail] = useState<MedicationEntry | null>(null);
+  const [fadingFeelingId, setFadingFeelingId] = useState<string | null>(null);
+  const [signalDetail, setSignalDetail] = useState<MedicationEntry | null>(null);
+  const [alcoholReadDetail, setAlcoholReadDetail] = useState<AlcoholEntry | null>(null);
+  const [stateTimeOpen, setStateTimeOpen] = useState(false);
+  const [stateDate, setStateDate] = useState("");
+  const [stateTime, setStateTime] = useState("");
+  const [feelingsToast, setFeelingsToast] = useState("");
+  const [undoFeelingId, setUndoFeelingId] = useState<string | null>(null);
+  useEffect(() => { if (!undoFeelingId) return; const timer = setTimeout(() => setUndoFeelingId(null), 5000); return () => clearTimeout(timer); }, [undoFeelingId]);
+  useEffect(() => { if (!feelingsToast) return; const timer = setTimeout(() => { setFeelingsToast(""); setUndoFeelingId(null); }, 5000); return () => clearTimeout(timer); }, [feelingsToast]);
   const signalStateContext = useMemo(() => mode !== "meds" ? [] : medicationEntries
     .filter((entry) => entry.entryType === "observation" && !isFeelingDefinitionsEntry(entry))
     .map((entry) => {
@@ -5234,10 +5268,11 @@ export default function MinimalTaskTracker() {
   const [feelingWhenMode, setFeelingWhenMode] = useState<"now" | "manual">("now");
   const [feelingDate, setFeelingDate] = useState("");
   const [feelingTime, setFeelingTime] = useState("");
-  const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "Vyvanse" | "Prozac" | "Coffee" | "Creatine" | "alcohol" | "feelings" | "state-map">("all");
+  const [medsHistoryFilter, setMedsHistoryFilter] = useState<"all" | "inputs" | "Vyvanse" | "Prozac" | "Coffee" | "Creatine" | "alcohol" | "feelings" | "state-map">("all");
   const [medsTodayMode, setMedsTodayMode] = useState<"day" | "night">("day");
   const signalsDayView = medsTodayMode === "day";
   const visibleHistoryFilter = medsHistoryFilter;
+  const [showEarlierSignals, setShowEarlierSignals] = useState(false);
   const [medsLevelRange, setMedsLevelRange] = useState<MedsLevelRange>("24h");
   const [medsRangeOffset, setMedsRangeOffset] = useState(0);
   const [pannedMedsRange, setPannedMedsRange] = useState<MedsChartRange | null>(null);
@@ -6131,16 +6166,22 @@ useEffect(() => {
       if (!date || isFeelingDefinitionsEntry(entry) || time > Date.now()) continue;
       const isIntake = entry.entryType === "input";
       const snapshot = readStateSnapshot(entry.metadata?.stateMap);
-      const label = isIntake ? medicationLabel(entry) : snapshot?.words || entry.feeling || "Observation";
+      const report = feelingReport(entry.metadata?.stateMap);
+      const label = isIntake ? medicationLabel(entry) : report ? moodPhrase(report.v, report.a) : snapshot?.words || entry.feeling || "Observation";
       const group = isIntake ? medicationTrackerIdentity(entry) ?? (entry.medication ?? label).toLowerCase() : label.toLowerCase().trim();
-      const mark = { id: entry.id, time, label, group, kind: isIntake ? "intake" : "observation", colour: signalIdentity(entry)?.colour ?? "#78649a" } as const;
+      const mark = { id: entry.id, time, label, group, kind: isIntake ? "intake" : "observation", colour: report ? matrixColour(report.v, report.a) : signalIdentity(entry)?.colour ?? "#78649a", indicators: reportedIndicators(entry), ...(report ?? {}) } as const;
       const marks = byDate.get(date);
       if (marks) marks.push(mark);
       else byDate.set(date, [mark]);
     }
+    for (const entry of alcoholEntries) {
+      const time = Date.parse(entry.startedAt), date = localSignalDate(time); if (!date || time > Date.now()) continue;
+      const mark: SignalMark = { id: entry.id, time, label: entry.drinkType, group: "alcohol", kind: "intake", colour: "#FB6A87" };
+      byDate.set(date, [...(byDate.get(date) ?? []), mark]);
+    }
     for (const marks of byDate.values()) marks.sort((a, b) => a.time - b.time);
     return byDate;
-  }, [medicationEntries, mode, medsView]);
+  }, [medicationEntries, alcoholEntries, mode, medsView]);
   function labDay(date: string): RhythmDay {
     const sessions = labWork.get(date) ?? [];
     return {
@@ -6332,7 +6373,8 @@ useEffect(() => {
     return sortedMedicationEntries.filter((entry) => {
       if (visibleHistoryFilter === "all") return true;
       if (visibleHistoryFilter === "state-map") return entry.entryType === "observation" && Boolean(readStateSnapshot(entry.metadata?.stateMap));
-      if (visibleHistoryFilter === "feelings") return entry.entryType === "observation" && !readStateSnapshot(entry.metadata?.stateMap);
+      if (visibleHistoryFilter === "feelings") return entry.entryType === "observation";
+      if (visibleHistoryFilter === "inputs") return entry.entryType === "input";
       return entry.entryType === "input" && entry.medication === visibleHistoryFilter;
     });
   }, [visibleHistoryFilter, sortedMedicationEntries]);
@@ -6349,7 +6391,7 @@ useEffect(() => {
   const [alcoholHistoryLoading, setAlcoholHistoryLoading] = useState(!isDemoMode);
   const alcoholLoading = alcoholHistoryLoading || alcoholEntriesLoading;
   const showAlcoholTotals = !alcoholLoading || importedAlcoholHistory.length > 0;
-  const historyIncludesAlcohol = visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol";
+  const historyIncludesAlcohol = visibleHistoryFilter === "all" || visibleHistoryFilter === "inputs" || visibleHistoryFilter === "alcohol";
   const [alcoholHistoryRefresh, setAlcoholHistoryRefresh] = useState(0);
   useEffect(() => {
     if (hasMounted && mode === "meds") localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`, medsView);
@@ -6425,7 +6467,7 @@ useEffect(() => {
       timestamp: entry.timestamp,
       entry,
     }));
-    const alcoholItems = (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol")
+    const alcoholItems = (visibleHistoryFilter === "all" || visibleHistoryFilter === "inputs" || visibleHistoryFilter === "alcohol")
       ? [...alcoholEntriesBySessionDate].flatMap(([sessionDate, entries]) => entries.map((entry) => ({
           kind: "alcohol" as const,
           id: entry.id,
@@ -6448,7 +6490,7 @@ useEffect(() => {
       days.set(date, entries);
     }
     const totals = new Map<string, AlcoholHistoryTotal>();
-    if (visibleHistoryFilter === "all" || visibleHistoryFilter === "alcohol") {
+    if (visibleHistoryFilter === "all" || visibleHistoryFilter === "inputs" || visibleHistoryFilter === "alcohol") {
       for (const total of importedAlcoholHistory) {
         totals.set(total.date, total);
         if (!days.has(total.date)) days.set(total.date, []);
@@ -6806,27 +6848,30 @@ useEffect(() => {
 
   async function saveStateMap(snapshot: StateSnapshot) {
     if (!stateMapDraft) return false;
-    const existing = stateMapDraft.entry;
+    const timestamp = stateMapDraft.at ?? new Date().toISOString();
+    if (!stateMapDraft.at) setStateMapDraft(current => current?.id === stateMapDraft.id ? { ...current, at: timestamp } : current);
     const entry: MedicationEntry = {
-      ...existing, id: stateMapDraft.id, entryType: "observation", timestamp: existing?.timestamp ?? stateMapDraft.at ?? new Date().toISOString(),
+      id: stateMapDraft.id, entryType: "observation", timestamp,
       feeling: snapshot.position ? "State Map" : "Body",
-      metadata: { ...existing?.metadata,
-        ...(existing?.metadata?.stateMap && !readStateSnapshot(existing.metadata.stateMap)?.version
-          ? { stateMapLegacy: existing.metadata.stateMap } : {}),
-        stateMap: snapshot,
-      },
+      metadata: { stateMap: snapshot },
     };
-    const saved = await (existing ? updateMedicationEntry(entry, SYNC_CODE) : saveMedicationEntry(entry, SYNC_CODE));
+    const saved = await saveMedicationEntry(entry, SYNC_CODE);
     if (saved) {
       setMedicationEntries((previous) => [entry, ...previous.filter(({ id }) => id !== entry.id)]);
       setStateMapDraft((current) => current?.id === entry.id ? null : current);
+      setFeelingsToast(`Feelings logged · ${formatMedicationTime(entry.timestamp)}`); setUndoFeelingId(entry.id);
     }
     return saved;
   }
 
+  function openSignalDetail(entry: MedicationEntry) {
+    if (entry.entryType === "observation") setFeelingDetail(entry);
+    else setSignalDetail(entry);
+  }
+
   function openMedicationEntryEditor(entry: MedicationEntry) {
-    if (readStateSnapshot(entry.metadata?.stateMap)) {
-      setStateMapDraft({ id: entry.id, entry });
+    if (entry.entryType === "observation") {
+      setFeelingDetail(entry);
       return;
     }
     const timestamp = new Date(entry.timestamp);
@@ -9946,7 +9991,7 @@ useEffect(() => {
         </div>
       </nav>
 
-      <main className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#f4f5f9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+      <main data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <div className={`mx-auto max-w-[1440px] px-4 pb-5 ${mode === "meds" && medsView === "today" ? "pt-[calc(env(safe-area-inset-top)+0.5rem)]" : "pt-[calc(env(safe-area-inset-top)+1rem)]"} sm:px-6 sm:py-5 lg:px-8`}>
           {mode === "meds" || mode === "logger" || mode === "planner" ? null : (
           <div className={mode === "board" ? "" : "border-b border-slate-200/70 pb-4"}>
@@ -9963,16 +10008,16 @@ useEffect(() => {
 
         {/* Main */}
         {mode === "meds" ? (
-          <div data-signals-dashboard={medsView === "today" ? "" : undefined} className={`mx-auto w-full min-w-0 md:mt-2 ${medsView === "tracker" ? "max-w-[920px]" : "max-w-[640px]"}`}>
+          <div data-signals-dashboard={medsView === "today" ? "" : undefined} className={`signals-two mx-auto w-full min-w-0 md:mt-2 ${medsView === "tracker" ? "max-w-[920px]" : "max-w-[640px]"}`}>
             <div className={`flex items-start justify-between gap-4 ${medsView === "today" ? "pt-0 sm:pt-2" : "pt-2"}`}>
               <div>
-                <h1 className="text-[26px] font-semibold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
+                <h1 className="text-[34px] font-bold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setStateMapDraft({ id: createMedicationEntryId(), at: new Date().toISOString() })}
-                  className={`flex h-12 w-12 items-center justify-center rounded-full border bg-white text-slate-700 ${medsView === "today" ? "border-white shadow-[0_4px_12px_rgba(25,40,65,0.08)] sm:border-slate-200 sm:shadow-sm" : "border-slate-200 shadow-sm"}`}
+                  onClick={() => setStateMapDraft({ id: createMedicationEntryId() })}
+                  className="signals-state-trigger flex h-12 w-12 items-center justify-center rounded-full text-[#0F1B2D]"
                   aria-label="Log state or body"
                   title="Log state or body"
                 >
@@ -10013,17 +10058,6 @@ useEffect(() => {
                         <Coffee className="h-4 w-4 text-amber-500" aria-hidden />
                         Caffeine
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMedsEntryLauncherOpen(false);
-                          openAlcoholModal();
-                        }}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                      >
-                        <Wine className="h-4 w-4 text-rose-500" aria-hidden />
-                        Alcohol
-                      </button>
                     </div>
                   ) : null}
                 </div>
@@ -10031,7 +10065,8 @@ useEffect(() => {
             </div>
 
             <div className="mt-4">
-              <div className="grid grid-cols-4" role="group" aria-label="Signals views">
+              <div className="relative grid grid-cols-4 rounded-2xl bg-[#EDF1F7] p-1" role="group" aria-label="Signals views">
+                <span aria-hidden className="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(25%-2px)] rounded-xl bg-white shadow-sm motion-safe:transition-transform motion-safe:duration-[350ms]" style={{ transform: `translateX(${["today", "history", "tracker", "lab"].indexOf(medsView) * 100}%)` }} />
                 {[
                   { id: "today", label: "Dashboard" },
                   { id: "history", label: "History" },
@@ -10043,7 +10078,7 @@ useEffect(() => {
                     type="button"
                     onClick={() => setMedsView(option.id as MedsView)}
                     aria-pressed={medsView === option.id}
-                    className={`relative min-w-0 border-b-2 border-transparent px-1 py-2 text-sm font-semibold transition-colors after:absolute after:inset-x-4 after:bottom-0 after:h-0.5 after:rounded-full ${medsView === option.id ? "text-[#10464b] after:bg-[#10464b]" : "text-[#a0aeb6] hover:text-slate-700"}`}
+                    className={`relative min-h-11 min-w-0 rounded-xl px-1 py-2 text-sm font-semibold motion-safe:transition-colors motion-safe:duration-300 ${medsView === option.id ? "text-[#0F1B2D]" : "text-[#5B6678] hover:text-slate-800"}`}
                   >
                     {option.label}
                   </button>
@@ -10051,241 +10086,60 @@ useEffect(() => {
               </div>
             </div>
 
+            <div key={medsView} className="signals-enter">
             {medsView === "today" ? (
               <div className="mt-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="text-sm font-medium text-[#102038]">Quick log</div>
-                  <div role="group" aria-label="Signals display mode" className="grid grid-cols-2 rounded-full bg-slate-200/70 p-0.5 text-xs font-medium text-slate-600">
-                  {(["day", "night"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={medsTodayMode === mode}
-                      onClick={() => setMedsTodayMode(mode)}
-                      className={`min-h-9 rounded-full px-2.5 transition-colors ${
-                        medsTodayMode === mode ? "bg-slate-950 text-white shadow-sm" : "hover:text-slate-800"
-                      }`}
-                    >
-                      {mode === "day" ? "Day" : "Night"}
-                    </button>
-                  ))}
-                  </div>
-                </div>
-                <MobileSignalSelection recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
-                {medsTodayMode === "night" ? <div className="mt-2">
-                    <button
-                      type="button"
-                      onClick={openAlcoholModal}
-                      className="flex shrink-0 items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-slate-800"
-                    >
-                      <Wine className="h-3.5 w-3.5 text-rose-500" aria-hidden />
-                      Alcohol
-                    </button>
-                </div> : null}
+                <MobileSignalSelection recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onRemoved={id => setMedicationEntries(current => current.filter(entry => entry.id !== id))} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
               </div>
             ) : null}
 
             {medsView === "today" ? (
               <div className="mt-4 space-y-5">
-                <section aria-label="Live effects" className="grid gap-2">
-                  <div className="flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Live effects</h2><span className="text-[10px] text-slate-600" title="Reference periods based on intake, model peak, effect timer and half-life. They do not measure how you feel.">Model estimates</span></div>
+                <section aria-label="Live effects" className="grid gap-3 rounded-[22px] bg-white p-4">
                   <PhaseBars name="Vyvanse" colour={SIGNAL_COLOURS.Vyvanse} icon={<PillIcon size={15} />}
                     bounds={liveEffects.vyvanse} now={mobileSignalMetrics.referenceNowMs} level="" />
                   <PhaseBars name="Caffeine" colour={SIGNAL_COLOURS.Coffee} icon={<Coffee size={15} />}
                     bounds={liveEffects.caffeine} now={mobileSignalMetrics.referenceNowMs}
                     level={liveEffects.caffeine && mobileSignalMetrics.displayCaffeineMg !== null ? `${mobileSignalMetrics.displayCaffeineMg} mg` : ""} />
                 </section>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-white px-3 py-2 text-xs">
-                  <span className="flex items-center gap-2 font-medium"><Moon className="size-4 text-slate-500" aria-hidden />Sleep outlook</span>
-                  <span className="flex items-center gap-1.5 text-slate-600">
-                    {inOutlook(liveEffects.vyvanse) ? <PillIcon className="size-3.5" style={{ color: SIGNAL_COLOURS.Vyvanse }} aria-hidden /> : null}
-                    {inOutlook(liveEffects.caffeine) ? <Coffee className="size-3.5" style={{ color: SIGNAL_COLOURS.Coffee }} aria-hidden /> : null}
-                    {inOutlook(liveEffects.vyvanse) || inOutlook(liveEffects.caffeine) ? "Potential residual effects" : "No estimate available"}
-                  </span>
-                </div>
                 {medsError ? (
                   <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                     {medsError}
                   </div>
                 ) : null}
-                <section>
-                  {signalsDayView ? <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
-                    {([{ id: "vyvanse", label: "Vyvanse" }, { id: "caffeine", label: "Caffeine" }] as const).map((graph) => <button key={graph.id} id={`signals-${graph.id}-tab`} type="button" role="tab" aria-selected={mobileSignalGraph === graph.id} aria-controls={`signals-${graph.id}-graph`} onClick={() => setMobileSignalGraph(graph.id)} className={`border-b-2 pb-1.5 text-xs font-semibold ${mobileSignalGraph === graph.id ? "border-[#10464b] text-[#10464b]" : "border-transparent text-slate-400"}`}>{graph.label}</button>)}
-                  </div> : null}
-                  <div className="sm:space-y-3">
-                    {signalsDayView ? (
-                      <>
-                        <div id="signals-vyvanse-graph" role="tabpanel" aria-labelledby="signals-vyvanse-tab" className={mobileSignalGraph === "vyvanse" ? "" : "hidden"}>
-                        <MedsChartCard
-                          title="Vyvanse"
-                          mobileDashboard
-                          bedtimeXs={bedtimeXs}
-                          subtitle={
-                            latestVyvanseInRange
-                              ? `LEVEL ${Math.round(visibleSignalLevels.vyvanse)}% · PEAK ~${signalPeakLabel(VYVANSE_REFERENCE_PEAK_HOURS)} · LAST ${formatMedicationTime(latestVyvanseInRange.timestamp)}`
-                              : "No intake in this window"
-                          }
-                          meta={latestVyvanseInRange ? `${formatMedicationAmount(latestVyvanseInRange.amount!)} ${latestVyvanseInRange.unit ?? "mg"}` : "ESTIMATED"}
-                          tone={SIGNAL_COLOURS.Vyvanse}
-                          softTone={signalColourMix(SIGNAL_COLOURS.Vyvanse, 0.85)}
-                          icon={<PillIcon className="h-4 w-4" aria-hidden />}
-                          points={vyvanseChartSeries.points}
-                          dots={vyvanseChartDots}
-                          nowX={medsNowX}
-                          axisLabels={medsAxis.labels}
-                          axisPositions={medsAxis.positions}
-                          maxPercent={vyvanseChartSeries.maxPercent}
-                          onPan={panSignalGraph}
-                          transitionDomain={medsLevelRange}
-                        />
-                        </div>
+                <div className="grid grid-cols-4 rounded-full bg-white p-1" role="group" aria-label="Graph span">{(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map(range => <button key={range} type="button" aria-pressed={medsLevelRange === range} onClick={() => { setMedsLevelRange(range); goToCurrentSignalRange(); }} className={`min-h-11 rounded-full text-sm ${medsLevelRange === range ? "bg-slate-900 text-white" : "text-slate-600"}`}>{MEDS_RANGE_CONFIG[range].label}</button>)}</div>
+                <SignalsGraph start={presetMedsRange.startMs} end={presetMedsRange.endMs} now={medsChartNow} entries={sortedMedicationEntries.filter(entry => !isFeelingDefinitionsEntry(entry))} alcohol={alcoholEntries} level={(kind, time) => estimatedMedsLevel(kind === "vyvanse" ? vyvanseEntries : caffeineEntries, time, kind)} />
 
-                        <div id="signals-caffeine-graph" role="tabpanel" aria-labelledby="signals-caffeine-tab" className={mobileSignalGraph === "caffeine" ? "" : "hidden"}>
-                        <MedsChartCard
-                          title="Caffeine"
-                          mobileDashboard
-                          unit="mg"
-                          subtitle={latestCaffeineInRange ? `LEVEL ${Math.round(visibleSignalLevels.caffeine)} MG · PEAK ~${signalPeakLabel(CAFFEINE_REFERENCE_PEAK_HOURS)} · HALF-LIFE ~5H · LAST ${formatMedicationTime(latestCaffeineInRange.timestamp)}` : "No caffeine in this window"}
-                          meta={caffeineTotalInRange > 0 ? `${Math.round(caffeineTotalInRange)} mg` : "ESTIMATED"}
-                          tone={SIGNAL_COLOURS.Coffee}
-                          softTone={signalColourMix(SIGNAL_COLOURS.Coffee, 0.85)}
-                          icon={<Coffee className="h-4 w-4" aria-hidden />}
-                          points={caffeineChartSeries.points}
-                          dots={caffeineChartDots}
-                          nowX={medsNowX}
-                          axisLabels={medsAxis.labels}
-                          axisPositions={medsAxis.positions}
-                          maxPercent={caffeineChartSeries.maxPercent}
-                          onPan={panSignalGraph}
-                          transitionDomain={medsLevelRange}
-                        />
-                        </div>
-                      </>
-                    ) : (
-                      <EstimatedBacCard
-                        samples={bacWindowModel.samples}
-                        rangeStart={bacWindowModel.rangeStart}
-                        rangeEnd={bacWindowModel.rangeEnd}
-                        nowMs={bacWindowModel.nowMs}
-                        onSwipePrevious={() => setMedsRangeOffset((value) => value + 1)}
-                        onSwipeNext={
-                          medsRangeOffset > 0
-                            ? () => setMedsRangeOffset((value) => Math.max(0, value - 1))
-                            : undefined
-                        }
-                      />
-                    )}
-                  </div>
+                <section aria-label="Today" className="rounded-[22px] bg-white p-4">
+                  <h2 className="mb-2 text-[17px] font-bold">Today</h2>
+                  <div className="divide-y divide-slate-100">{[
+                    ...todaysMedicationEntries.map(entry => ({ id: entry.id, time: Date.parse(entry.timestamp), entry, alcohol: null as AlcoholEntry | null })),
+                    ...alcoholEntries.filter(entry => localSignalDate(Date.parse(entry.startedAt)) === clientToday).map(alcohol => ({ id: alcohol.id, time: Date.parse(alcohol.startedAt), entry: null as MedicationEntry | null, alcohol })),
+                  ].sort((a,b) => b.time-a.time).map(item => {
+                    const report = item.entry ? feelingReport(item.entry.metadata?.stateMap) : null;
+                    const identity = item.entry ? signalIdentity(item.entry) : null;
+                    const name = report ? moodPhrase(report.v, report.a) : item.alcohol?.drinkType ?? (item.entry?.entryType === "input" ? isCaffeineEntry(item.entry) ? caffeineDrinkLabel(item.entry) : isProzacEntry(item.entry) ? "Fluoxetine" : item.entry.medication : item.entry ? medicationLabel(item.entry) : "");
+                    return <button key={item.id} type="button" onClick={() => item.alcohol ? setAlcoholReadDetail(item.alcohol) : item.entry && openSignalDetail(item.entry)} className="flex min-h-12 w-full items-center gap-3 py-3 text-left">
+                      <time className="w-14 shrink-0 text-xs tabular-nums text-slate-600">{formatMedicationTime(new Date(item.time).toISOString())}</time>
+                      <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: report ? matrixColour(report.v,report.a) : item.alcohol ? "#FB6A87" : identity?.colour ?? "#5B6678" }} />
+                      <span className="min-w-0 text-sm"><span className="block font-medium">{name}</span>{report?.indicators.length ? <span className="mt-1 block text-xs text-slate-600">{report.indicators.map(id=>INDICATORS.find(item=>item.id===id)?.label).join(" · ")}</span> : item.alcohol?.alcoholUnits != null ? <span className="block text-xs text-slate-600">{item.alcohol.alcoholUnits} UK units</span> : null}</span>
+                    </button>;
+                  })}</div>
+                  {!todaysMedicationEntries.length && !alcoholEntries.some(entry=>localSignalDate(Date.parse(entry.startedAt))===clientToday) ? <p className="py-3 text-sm text-slate-600">No records logged today.</p> : null}
                 </section>
-
-                  <div className="mt-2 flex items-center justify-end gap-2">
-                    <div className="grid grid-cols-4 rounded-full bg-white p-0.5 text-xs font-semibold text-[#63768f]" role="group" aria-label="Graph span">
-                      {(Object.keys(MEDS_RANGE_CONFIG) as MedsLevelRange[]).map((range) => (
-                        <button
-                          key={range}
-                          type="button"
-                          aria-pressed={medsLevelRange === range}
-                          onClick={() => {
-                            setMedsLevelRange(range);
-                            goToCurrentSignalRange();
-                          }}
-                          className={`min-h-9 rounded-full px-2 py-1 ${medsLevelRange === range ? "bg-slate-950 text-white shadow-sm" : ""}`}
-                        >
-                          {MEDS_RANGE_CONFIG[range].label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mb-3 flex justify-end">
-                    <div className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-slate-200/70 bg-white/70 p-0.5" role="group" aria-label="Chart time navigation">
-                      <button type="button" onClick={() => stepSignalRange(-1)} aria-label="Previous range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600"><ChevronLeft className="h-3.5 w-3.5" aria-hidden /></button>
-                      <button type="button" onClick={goToCurrentSignalRange} aria-label="Current range" title="Return to today" className="h-7 min-w-14 px-2 text-[11px] font-medium text-slate-700">{signalRangeReferenceLabel(medsVisibleRange.startMs, medsVisibleRange.endMs, manualMedsRange ? Number(hasOlderMedsRange) : medsRangeOffset)}</button>
-                      <button type="button" onClick={() => stepSignalRange(1)} disabled={!hasOlderMedsRange} aria-label="Next range" className="flex h-7 w-7 shrink-0 items-center justify-center text-slate-600 disabled:text-slate-300"><ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
-                    </div>
-                  </div>
-
-                <details className="pb-3">
-                  <summary className="cursor-pointer text-xs font-medium text-slate-700">Today’s log</summary>
-                  <div className="divide-y divide-slate-200/70">
-                    {todaysMedicationEntries.length ? todaysMedicationEntries.map((entry) => {
-                      const isCaffeine = isCaffeineEntry(entry);
-                      const identity = signalIdentity(entry);
-                      const EntryIcon = identity?.Icon ?? PillIcon;
-                      const feelingLogs = entry.entryType === "observation" ? feelingLogsFromEntry(entry) : [];
-                      const primaryFeelingLog = feelingLogs[0];
-                      const PrimaryFeelingIcon = primaryFeelingLog ? feelingIconComponent(primaryFeelingLog.icon) : HeartPulse;
-                      const title = entry.entryType === "observation" ? "Feeling" : isCaffeine ? caffeineDrinkLabel(entry) : isProzacEntry(entry) ? "Fluoxetine" : entry.medication ?? "Dose";
-                      const detail =
-                        entry.entryType === "observation"
-                          ? ""
-                          : isCaffeine
-                            ? `Coffee · ~${formatMedicationAmount(entry.amount ?? 0)} mg caffeine`
-                            : [entry.amount ? formatMedicationAmount(entry.amount) : "", entry.unit ?? ""].filter(Boolean).join(" ");
-                      return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        onClick={() => openMedicationEntryEditor(entry)}
-                        className="grid w-full grid-cols-[64px_42px_1fr_auto] items-center gap-3 py-3 text-left"
-                      >
-                        <div className="text-xs tabular-nums text-slate-400">{formatMedicationTime(entry.timestamp)}</div>
-                        <div className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-900" style={identity ? { backgroundColor: signalColourMix(identity.colour, 0.82), color: identity.colour } : undefined}>
-                          {entry.entryType === "observation" ? (
-                            <PrimaryFeelingIcon className="h-5 w-5 text-emerald-600" aria-hidden />
-                          ) : (
-                            <EntryIcon className="h-5 w-5" aria-hidden />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold text-slate-950">{title}</div>
-                          {entry.entryType === "observation" ? (
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {feelingLogs.length ? feelingLogs.map((log) => {
-                                const FeelingIcon = feelingIconComponent(log.icon);
-                                return (
-                                  <span
-                                    key={`${entry.id}-${log.id}`}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${feelingValenceTone(log.valence)}`}
-                                  >
-                                    <FeelingIcon className="h-3 w-3" aria-hidden />
-                                    {log.name} · {log.intensity}/5
-                                  </span>
-                                );
-                              }) : (
-                                <span className="text-xs text-slate-500">{entry.metadata?.stateMap ? "State Map" : "Feeling"}</span>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="truncate text-xs text-slate-500">{detail}</div>
-                          )}
-                        </div>
-                        <Ellipsis className="h-5 w-5 text-slate-400" aria-hidden />
-                      </button>
-                      );
-                    }) : (
-                      <div className="py-5 text-sm text-slate-400">No Signals entries logged today.</div>
-                    )}
-                  </div>
-
-                </details>
               </div>
             ) : medsView === "history" ? (
               <div className="-mx-1 mt-4 space-y-3 px-1 sm:mx-0 sm:px-0">
                 <div className="space-y-2 border-b border-slate-200/70 pb-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">History</div>
+                    <span />
                     <button type="button" onClick={openFeelingModal} className="min-h-9 rounded-full px-2 text-xs text-slate-600">Custom feelings</button>
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1">
                     {[
                       { id: "all", label: "All" },
-                      { id: "Vyvanse", label: "Vyvanse" },
-                      { id: "Prozac", label: "Fluoxetine" },
-                      { id: "Coffee", label: "Coffee" },
-                      { id: "Creatine", label: "Creatine" },
-                      { id: "alcohol", label: "Alcohol" },
                       { id: "feelings", label: "Feelings" },
-                      { id: "state-map", label: "State Map" },
+                      { id: "inputs", label: "Inputs" },
                     ].map((option) => (
                       <button
                         key={option.id}
@@ -10321,7 +10175,7 @@ useEffect(() => {
                 ) : null}
                 <div className="space-y-5">
                   {medsHistoryDays.length ? (
-                    medsHistoryDays.map(({ date, items, alcoholTotal }) => {
+                    medsHistoryDays.filter(({ date }) => showEarlierSignals || date >= relativeDay(clientToday, -13)).map(({ date, items, alcoholTotal }) => {
                       const orderedItems = items.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
                       const archived = archiveDates.has(date);
                       const drinks = archiveDrinksByDate.get(date) ?? [];
@@ -10335,7 +10189,7 @@ useEffect(() => {
                       const renderTimedDrink = (entry: AlcoholEntry) => {
                         const DrinkIcon = alcoholDrinkIcons[trackerDrinkCategory(entry.drinkType)];
                         return (
-                          <button key={entry.id} type="button" onClick={() => openAlcoholEntryEditor(entry)}
+                          <button key={entry.id} type="button" onClick={() => setAlcoholReadDetail(entry)}
                             className="flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left text-sm hover:bg-slate-50/80">
                             {renderDrink(DrinkIcon, entry.drinkType)}
                           </button>
@@ -10351,8 +10205,8 @@ useEffect(() => {
                       return (
                       <div key={date}>
                         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-                            {formatMedicationDate(`${date}T12:00:00`)}
+                          <div className="text-sm font-semibold text-slate-600">
+                            {date === clientToday ? "Today" : date === relativeDay(clientToday, -1) ? "Yesterday" : new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}
                           </div>
                         </div>
                         {showAlcoholTotals && alcoholTotal ? (
@@ -10389,6 +10243,7 @@ useEffect(() => {
                               }
 
                               const entry = item.entry;
+                              const report = feelingReport(entry.metadata?.stateMap);
                               const feelingLogs = entry.entryType === "observation" ? feelingLogsFromEntry(entry) : [];
                               const identity = entry.entryType === "input" ? signalIdentity(entry) : null;
                               const EntryIcon = identity?.Icon ?? PillIcon;
@@ -10396,8 +10251,9 @@ useEffect(() => {
                                 <button
                                   key={entry.id}
                                   type="button"
-                                  onClick={() => openMedicationEntryEditor(entry)}
-                                  className="grid w-full grid-cols-[48px_1fr] items-center gap-3 rounded-lg px-1 py-2.5 text-left text-sm transition-colors hover:bg-white/80"
+                                  onClick={() => openSignalDetail(entry)}
+                                  style={fadingFeelingId === entry.id ? { maxHeight: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 } : { maxHeight: 120 }}
+                                  className="grid w-full grid-cols-[48px_1fr] items-center gap-3 overflow-hidden rounded-lg px-1 py-2.5 text-left text-sm motion-safe:transition-[max-height,opacity,padding] motion-safe:duration-[350ms] hover:bg-white/80"
                                 >
                                   <div className="tabular-nums text-[12px] text-slate-400">{formatMedicationTime(entry.timestamp)}</div>
                                   {entry.entryType === "input" ? (
@@ -10419,8 +10275,8 @@ useEffect(() => {
                                           </span>
                                         );
                                       }) : (
-                                        <span className="flex min-w-0 items-center gap-2 text-violet-800">
-                                          <HeartPulse className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
+                                        <span className="flex min-w-0 items-center gap-2 text-slate-800">
+                                          <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: report ? matrixColour(report.v, report.a) : "#5B6678" }} aria-hidden />
                                           <span className="truncate">{medicationLabel(entry)}</span>
                                         </span>
                                       )}
@@ -10439,19 +10295,22 @@ useEffect(() => {
                     </div>
                   )}
                 </div>
+                {!showEarlierSignals && medsHistoryDays.some(({ date }) => date < relativeDay(clientToday, -13)) ? <button type="button" className="min-h-11 rounded-full px-3 text-sm text-slate-600" onClick={() => setShowEarlierSignals(true)}>Show earlier records</button> : null}
               </div>
             ) : medsView === "lab" ? (
               <>
-                <SignalsLab today={clientToday} signalsState={medicationTrackerLoad} workState={labLoggerState} dayFor={labDay} recordedDays={[...new Set([...labMarks.keys(), ...labWork.keys()])].sort()} />
-                <details className="mt-3 rounded-[20px] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold">Focus Window</summary><FocusWindowCard intakeTimes={focusIntakeTimes} /></details>
+                <SignalsLab today={clientToday} signalsState={medicationTrackerLoad} workState={labLoggerState} dayFor={labDay} recordedDays={[...new Set([...labMarks.keys(), ...labWork.keys()])].sort()} estimate={(kind, time) => estimatedMedsLevel(kind === "vyvanse" ? vyvanseEntries : caffeineEntries, time, kind)} eventModel={(id, time) => { const entry = medicationEntries.find(entry => entry.id === id); return entry && (isVyvanseEntry(entry) || isCaffeineEntry(entry)) ? estimatedMedsLevel([entry], time, isVyvanseEntry(entry) ? "vyvanse" : "caffeine") : null; }} />
               </>
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
-                <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
-                  setAlcoholBreakdownDate(null);
-                  setTrackerSignal(signal);
-                  localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
-                }} />
+                <div className="flex gap-1 overflow-x-auto" aria-label="Tracker filters">{[{ id: "all", label: "All" }, { id: "vyvanse", label: "Vyvanse" }, { id: "prozac", label: "Fluoxetine" }, { id: "creatine", label: "Creatine" }, { id: "caffeine", label: "Coffee" }, { id: "alcohol", label: "Alcohol" }, { id: "feelings", label: "Feelings" }].map(option => <button key={option.id} type="button" aria-pressed={(trackerReview ?? trackerSignal) === option.id} onClick={() => {
+                  if (option.id === "all" || option.id === "feelings") setTrackerReview(option.id);
+                  else { setTrackerReview(null); setAlcoholBreakdownDate(null); setTrackerSignal(option.id as TrackerSignal); localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, option.id); }
+                }} className={`min-h-11 shrink-0 rounded-full px-3 text-sm ${(trackerReview ?? trackerSignal) === option.id ? "bg-slate-900 text-white" : "bg-white text-slate-600"}`}>{option.label}</button>)}</div>
+                {trackerReview || trackerSignal !== "alcohol" ? <SignalsRecordCalendar availability={medicationTrackerLoad} entries={sortedMedicationEntries.filter(entry => !isFeelingDefinitionsEntry(entry))} signal={trackerReview ?? trackerSignal} today={trackerToday} onOpen={openSignalDetail} extras={trackerReview === "all" ? [
+                  ...importedAlcoholHistory.map(day=>({id: 'alcohol-summary:'+day.date,date:day.date,timestamp:null,label:'Alcohol · '+(day.knownUnits === null ? 'Units unknown' : day.knownUnits+' UK units')+(day.unknownCount ? ' + unknown' : '')})),
+                  ...alcoholEntries.filter(entry=>!archiveDates.has(localSignalDate(Date.parse(entry.startedAt)))).map(entry=>({id:entry.id,date:localSignalDate(Date.parse(entry.startedAt)),timestamp:entry.startedAt,label:entry.drinkType+(entry.alcoholUnits != null ? ' · '+entry.alcoholUnits+' UK units' : ''),onOpen:()=>setAlcoholReadDetail(entry)})),
+                ] : []} /> : <>
                 {trackerPending ? <p role="status" className="text-xs text-slate-500">
                   {trackerSignal === "alcohol" ? "Loading alcohol activity…" : "Loading signal activity…"}
                 </p> : null}
@@ -10469,8 +10328,10 @@ useEffect(() => {
                       alcoholBreakdownDate={alcoholBreakdownDate} clearAlcoholBreakdownDate={() => setAlcoholBreakdownDate(null)} />
                   </div>
                 ) : null}
+                </>}
               </div>
             )}
+            </div>
           </div>
         ) : mode === "list" ? (
           <>
@@ -13654,13 +13515,33 @@ useEffect(() => {
         ) : null}
       </Modal>
 
-      <Modal open={Boolean(stateMapDraft)} title="State Map" ariaLabel="State Map" compact hideHeader keyboardSafe onClose={() => setStateMapDraft(null)}>
+      <Modal open={Boolean(stateMapDraft)} title="State Map" ariaLabel="State Map" signalsSheet compact hideHeader keyboardSafe onClose={() => setStateMapDraft(null)}>
         {stateMapDraft ? <StateMap key={stateMapDraft.id} snapshot={readStateSnapshot(stateMapDraft.entry?.metadata?.stateMap) ?? undefined}
           date={localSignalDate(Date.parse(stateMapDraft.entry?.timestamp ?? stateMapDraft.at ?? "")) || clientToday}
           observedAt={Date.parse(stateMapDraft.entry?.timestamp ?? stateMapDraft.at ?? "") || Date.now()}
-          observations={signalStateContext} vocabulary={labVocabulary} onSave={saveStateMap} /> : null}
-        <button type="button" className="mt-2 min-h-10 w-full rounded-full bg-slate-100 text-sm font-medium" onClick={() => setStateMapDraft(null)}>Close</button>
+          observations={signalStateContext} vocabulary={labVocabulary} onSave={saveStateMap} onClose={() => setStateMapDraft(null)}
+          timeLabel={stateMapDraft.at ? new Date(stateMapDraft.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "Now"}
+          onTime={() => { const date = new Date(stateMapDraft.at ?? Date.now()); setStateDate(localDateISO(date)); setStateTime(timeInputFromTimestamp(date.toISOString())); setStateTimeOpen(true); }} /> : null}
       </Modal>
+      <Modal open={stateTimeOpen} title="Log time" ariaLabel="State Map time" signalsSheet compact keyboardSafe onClose={() => setStateTimeOpen(false)} footer={<div className="flex justify-end gap-2"><button type="button" className="min-h-11 rounded-full px-4" onClick={() => setStateTimeOpen(false)}>Cancel</button><button type="button" disabled={!signalTimestampFromInputs(stateDate, stateTime) || Date.parse(signalTimestampFromInputs(stateDate, stateTime)!) > Date.now()} className="min-h-11 rounded-full bg-slate-900 px-4 text-white disabled:opacity-40" onClick={() => { const at = signalTimestampFromInputs(stateDate, stateTime); if (at && Date.parse(at) <= Date.now()) { setStateMapDraft(current => current ? { ...current, at } : null); setStateTimeOpen(false); } }}>Confirm</button></div>}>
+        <button type="button" className="min-h-11 px-3" onClick={() => { setStateMapDraft(current => current ? { ...current, at: new Date().toISOString() } : null); setStateTimeOpen(false); }}>Now</button>
+        {stateTimeOpen ? <SignalTimeKeypad date={stateDate} time={stateTime} onChange={(date, time) => { setStateDate(date); setStateTime(time); }} /> : null}
+      </Modal>
+      <Modal open={Boolean(feelingDetail)} title="Feelings" ariaLabel="Feelings detail" signalsSheet compact keyboardSafe onClose={() => setFeelingDetail(null)}>
+        {feelingDetail ? <FeelingsDetail key={feelingDetail.id} entry={feelingDetail} onDelete={async () => {
+          const id = feelingDetail.id; if (!await deleteFeelingsEntry(id, SYNC_CODE)) return false;
+          setFadingFeelingId(id);
+          if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise(resolve => setTimeout(resolve, 350));
+          setMedicationEntries(current => current.filter(entry => entry.id !== id)); setFeelingDetail(null); setUndoFeelingId(null); setFeelingsToast("Feelings entry deleted"); return true;
+        }} /> : null}
+      </Modal>
+      <Modal open={Boolean(signalDetail)} title="Input" ariaLabel="Input detail" signalsSheet compact onClose={() => setSignalDetail(null)}>
+        {signalDetail ? <div className="grid gap-3"><h2 className="text-2xl font-bold">{signalDetail.medication === "Prozac" ? "Fluoxetine" : signalDetail.medication}</h2><p className="text-sm text-slate-600">{new Date(signalDetail.timestamp).toLocaleString([], { dateStyle: "full", timeStyle: "long" })}</p><p>{signalDetail.amount} {signalDetail.unit}</p>{signalDetail.metadata?.drinkLabel ? <p>{String(signalDetail.metadata.drinkLabel)}</p> : null}</div> : null}
+      </Modal>
+      <Modal open={Boolean(alcoholReadDetail)} title="Alcohol" ariaLabel="Alcohol record detail" signalsSheet compact onClose={() => setAlcoholReadDetail(null)}>
+        {alcoholReadDetail ? <div className="grid gap-3"><h2 className="text-2xl font-bold">{alcoholReadDetail.drinkType}</h2><p>{alcoholReadDetail.quantity} drinks{alcoholReadDetail.alcoholUnits != null ? ` · ${alcoholReadDetail.alcoholUnits} UK units` : ""}</p><p className="text-sm text-slate-600">{new Date(alcoholReadDetail.startedAt).toLocaleString()}{alcoholReadDetail.endedAt ? ` → ${new Date(alcoholReadDetail.endedAt).toLocaleString()}` : ""}</p></div> : null}
+      </Modal>
+      {mode === "meds" && feelingsToast ? <div role="status" className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-2 text-sm text-white">{feelingsToast}{undoFeelingId ? <button type="button" className="min-h-11 px-2 font-semibold" onClick={async () => { const id = undoFeelingId; if (await deleteMedicationEntry(id, SYNC_CODE, "observation")) { setMedicationEntries(current => current.filter(entry => entry.id !== id)); setUndoFeelingId(null); setFeelingsToast("Logging undone"); } else setFeelingsToast("Could not undo. Try again."); }}>Undo</button> : <button type="button" className="min-h-11 px-2" onClick={() => setFeelingsToast("")}>Close</button>}</div> : null}
 
       {/* Log Time modal */}
       <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe onClose={() => {

@@ -1,0 +1,18 @@
+[
+  {
+    "width": 390,
+    "sharedTimestamp": true,
+    "stateMapSave": true,
+    "isolatedDeletion": true,
+    "overflow": false,
+    "runtimeErrors": []
+  },
+  {
+    "width": 1280,
+    "sharedTimestamp": true,
+    "stateMapSave": true,
+    "isolatedDeletion": true,
+    "overflow": false,
+    "runtimeErrors": []
+  }
+]
