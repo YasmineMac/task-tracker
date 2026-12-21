@@ -1,16 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronDown, X } from "lucide-react";
 import type { TimeLog } from "../taskStore/taskTypes";
 import { dayPosition } from "../timeLogStore/loggerDay";
 import { monthWorkingSummary } from "../timeLogStore/loggerMonth";
 import { loggerDay, type DaySession } from "../timeLogStore/loggerTimeline";
-import { weekCalendarHours, weekCommitments, weekHourLabel, type WeekCommitment } from "../timeLogStore/loggerWeek";
+import { weekTimelineHours, weekCommitments, weekHourLabel, type WeekCommitment } from "../timeLogStore/loggerWeek";
 import { LoggerCapsule } from "./LoggerCapsule";
 import { LoggerComposition } from "./LoggerDayView";
-import { LoggerElapsedSummary } from "./LoggerMonthView";
-import { segmentLabel, sessionRange, type LoggerIdentity } from "./LoggerVisuals";
+import { loggerCard, segmentLabel, sessionRange, type LoggerIdentity } from "./LoggerVisuals";
 
 const dayName = new Intl.DateTimeFormat("en", { weekday: "long", month: "short", day: "numeric" });
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -37,20 +36,73 @@ function commitmentTime(event: WeekCommitment, formatHours: (hours: number) => s
   return `${eventClock.format(start)} – ${eventClock.format(end)} · ${formatHours((end - start) / 3_600_000)}`;
 }
 
-export function LoggerWeekView({ dates, today, index, commitments, identity, openDay, formatHours }: {
+type WeekProps = {
   dates: string[]; today: string;
   index: Map<string, DaySession[]>; commitments: WeekCommitment[];
   identity: (log: TimeLog) => LoggerIdentity; openDay: (date: string) => void;
-  formatHours: (hours: number) => string;
-}) {
+  onEdit: (log: TimeLog) => void; formatHours: (hours: number) => string;
+};
+
+export function LoggerWeekView({ dates, today, index, ...props }: WeekProps) {
   const days = useMemo(() => dates.map((date) => loggerDay(date, index.get(date))), [dates, index]);
   const elapsedDays = days.filter(({ date }) => date <= today);
   const summary = monthWorkingSummary(elapsedDays, today);
+  const maxHours = Math.max(0, ...elapsedDays.map(({ hours }) => hours));
+  const [expanded, setExpanded] = useState(false);
+  const timelineId = useId();
+  const { formatHours, identity, openDay } = props;
+
+  return <>
+    <section aria-label="Weekly summary" className={loggerCard}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="text-lg font-semibold tabular-nums text-slate-950">{formatHours(summary.total)} <span className="text-xs font-medium text-slate-500">logged</span></h2>
+        <span className="text-xs text-slate-500">{summary.active} active {summary.active === 1 ? "day" : "days"}</span>
+      </div>
+      <ol className="mt-2 grid gap-0.5">
+        {days.map((day, index) => {
+          const hours = day.date <= today ? day.hours : 0;
+          const total = hours ? formatHours(hours) : "0m";
+          return <li key={day.date}>
+            <button type="button" aria-label={`Open ${dayName.format(day.start)}, ${total} logged`}
+              aria-current={day.date === today ? "date" : undefined} data-week-total={day.date}
+              className="grid min-h-7 w-full grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-1 text-left text-xs text-slate-600 hover:bg-slate-50 aria-[current=date]:bg-slate-50 aria-[current=date]:font-semibold"
+              onClick={() => openDay(day.date)}>
+              <span className="tabular-nums">{weekdays[index]} {new Date(day.start).getDate()}</span>
+              <span aria-hidden className="h-2 overflow-hidden rounded-full bg-slate-100">
+                <span className="flex h-full overflow-hidden rounded-full" style={{ width: maxHours ? `${hours / maxHours * 100}%` : 0 }}>
+                  {hours > 0 ? day.sessions.filter(session => session.hours > 0).map((session) =>
+                    <span key={session.log.id} className="h-full" style={{ width: `${session.hours / hours * 100}%`, backgroundColor: identity(session.log).colour }} />) : null}
+                </span>
+              </span>
+              <span className="min-w-12 text-right tabular-nums">{total}</span>
+            </button>
+          </li>;
+        })}
+      </ol>
+      <button type="button" aria-expanded={expanded} aria-controls={timelineId}
+        className="mt-1 flex min-h-10 items-center gap-1.5 rounded-full px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        onClick={() => setExpanded(value => !value)}>
+        <ChevronDown size={15} aria-hidden className={expanded ? "rotate-180" : ""} />
+        {expanded ? "Hide timeline" : "Show timeline"}
+      </button>
+    </section>
+    <div id={timelineId} hidden={!expanded}>
+      {expanded ? <LoggerWeekCalendar key={dates[0]} days={days} today={today} {...props} /> : null}
+    </div>
+    <LoggerComposition period="week" sessions={elapsedDays.flatMap(({ sessions }) => sessions)} identity={identity} formatHours={formatHours} />
+  </>;
+}
+
+function LoggerWeekCalendar({ days, today, commitments, identity, openDay, onEdit, formatHours }: Omit<WeekProps, "dates" | "index"> & { days: ReturnType<typeof loggerDay>[] }) {
+  const [mode, setMode] = useState<"adaptive" | "full-day">("adaptive");
   const [showCalendar, setShowCalendar] = useState(false);
   useEffect(() => { setShowCalendar(localStorage.getItem(calendarPreference) === "true"); }, []);
   const calendar = days.map((day) => weekCommitments(day, showCalendar ? commitments : []));
-  const { first, last } = weekCalendarHours(days, calendar);
+  const range = weekTimelineHours(mode, days, calendar);
+  const { first, last } = range ?? { first: 0, last: 24 };
   const marks = Array.from({ length: last - first + 1 }, (_, step) => first + step);
+  const axisHeight = Math.max(104, (last - first) * 22);
+  const untimed = days.flatMap(day => day.sessions.filter(({ parts }) => !parts.length).map(session => ({ ...session, date: day.date })));
   const [selected, setSelected] = useState<Details | null>(null);
   const selectedLog = selected && "log" in selected ? selected.log : null;
   const live = selectedLog ? days.flatMap(({ sessions }) => sessions).find(({ log }) => log.id === selectedLog.id)?.live : undefined;
@@ -61,7 +113,7 @@ export function LoggerWeekView({ dates, today, index, commitments, identity, ope
     const block = button.getBoundingClientRect();
     const navTop = document.querySelector<HTMLElement>('[aria-label="Mobile navigation"]')?.getBoundingClientRect().top || Infinity;
     const viewportBottom = Math.min(navTop, window.visualViewport?.height ?? innerHeight);
-    const top = viewportBottom - block.bottom >= 112 ? block.bottom + 5 : Math.max(8, block.top - 108);
+    const top = viewportBottom - block.bottom >= 150 ? block.bottom + 5 : Math.max(8, block.top - 145);
     setSelected({ ...detail, left: block.left + block.width / 2 - rect.left, top: top - rect.top });
   }
 
@@ -88,10 +140,13 @@ export function LoggerWeekView({ dates, today, index, commitments, identity, ope
     };
   }, [selected]);
 
-  return <>
-    <LoggerElapsedSummary summary={summary} formatHours={formatHours} label="Weekly summary" />
-    <section ref={card} className="relative min-w-0 rounded-[26px] bg-white px-2.5 py-3 sm:px-5 sm:py-4" aria-label="Weekly calendar">
-      <div className="flex justify-end">
+  return <section ref={card} className="relative min-w-0 rounded-[26px] bg-white px-2.5 py-3 sm:px-5 sm:py-4" aria-label="Weekly calendar">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div role="group" aria-label="Timeline time range" className="flex rounded-full bg-slate-100 p-0.5">
+          {(["adaptive", "full-day"] as const).map(option => <button key={option} type="button" aria-pressed={mode === option}
+            className="min-h-9 rounded-full px-2.5 text-xs text-slate-700 aria-pressed:bg-white aria-pressed:font-semibold"
+            onClick={() => { setMode(option); setSelected(null); }}>{option === "adaptive" ? "Adaptive" : "Full Day"}</button>)}
+        </div>
         <button type="button" aria-pressed={showCalendar} className={`min-h-9 rounded-full px-3 text-xs font-medium ${showCalendar ? "bg-[#14263f] text-white" : "bg-slate-100 text-slate-700"}`}
           onClick={() => {
             localStorage.setItem(calendarPreference, String(!showCalendar));
@@ -115,8 +170,8 @@ export function LoggerWeekView({ dates, today, index, commitments, identity, ope
         <span className="text-[9px] text-slate-500">Untimed</span>
         {calendar.map(({ allDay }, index) => <div key={days[index].date} className="min-w-0 space-y-0.5">{allDay.map((event) => commitmentButton(event))}</div>)}
       </div> : null}
-      <div className={`relative mt-1 grid ${axisColumns} gap-x-0.5 sm:gap-x-1`}
-        style={{ height: Math.max(220, (last - first) * 17) }}>
+      {range ? <div data-week-start-hour={first} data-week-end-hour={last} className={`relative mt-1 grid ${axisColumns} gap-x-0.5 sm:gap-x-1`}
+        style={{ height: axisHeight }}>
         {marks.map((hour) => {
           const top = `${(hour - first) / (last - first) * 100}%`;
           const major = hour >= 9 && hour <= 21 && hour % 3 === 0;
@@ -142,7 +197,7 @@ export function LoggerWeekView({ dates, today, index, commitments, identity, ope
               return commitmentButton(event, {
                 top: `${top}%`, height: `${height}%`, minHeight: 8,
                 left: `calc(${100 - eventShare + lane * width}% + 1px)`, width: `calc(${width}% - 2px)`,
-              }, height * Math.max(220, (last - first) * 17) >= 13);
+              }, height / 100 * axisHeight >= 14);
             })}
             {day.sessions.map((session) => {
               const info = identity(session.log);
@@ -160,19 +215,28 @@ export function LoggerWeekView({ dates, today, index, commitments, identity, ope
                     aria-expanded={selectedLog?.id === session.log.id}
                     className="absolute top-1/2 left-0 h-full min-h-5 w-full -translate-y-1/2 rounded-[6px] focus-visible:outline focus-visible:outline-2"
                     onClick={(event) => selectedLog?.id === session.log.id ? setSelected(null) :
-                      openDetails(event.currentTarget, { log: session.log, unknown: part.kind === "envelope" })} /> : null}
+                      openDetails(event.currentTarget, { log: session.log, unknown: part.kind === "envelope" })}>
+                    {part.start === session.parts.find(piece => piece.kind !== "pause")?.start && height / 100 * axisHeight >= 23
+                      ? <span aria-hidden className={`truncate rounded bg-white/90 px-1 text-left text-[10px] font-medium text-slate-900 ${width >= 99 && info.task.length <= 4 ? "block" : "hidden lg:block"}`}>{info.task}</span> : null}
+                  </button> : null}
                 </div>;
               });
             })}
           </div>;
         })}
-      </div>
-      <div className={`mt-1 grid ${axisColumns} gap-x-0.5 border-t border-slate-100 pt-2 sm:gap-x-1`}>
-        <span aria-hidden />
-        {days.map((day) => <span key={day.date} data-week-total={day.date} className={`min-w-0 text-center text-[9px] leading-tight tabular-nums text-slate-600 sm:text-xs ${day.date > today ? "opacity-55" : ""}`}>
-          {day.hours ? formatHours(day.hours) : "—"}
-        </span>)}
-      </div>
+      </div> : <p className="py-3 text-center text-xs text-slate-500">No timed sessions this week.</p>}
+      {untimed.length ? <details className="mt-3 border-t border-slate-100 pt-1 text-xs">
+        <summary className="min-h-9 cursor-pointer py-2 font-medium text-slate-700">Untimed logs ({untimed.length})</summary>
+        <ul>
+          {untimed.map(({ log, date, hours }) => <li key={`${log.id}:${date}`}>
+            <button type="button" className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => onEdit(log)}>
+              <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: identity(log).colour }} />
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{identity(log).task}</span>
+              <span className="shrink-0 text-slate-500">{dayName.format(new Date(`${date}T12:00:00`))} · {formatHours(hours)}</span>
+            </button>
+          </li>)}
+        </ul>
+      </details> : null}
       {selected ? <div role="dialog" aria-label={"commitment" in selected ? "Calendar commitment details" : "Session details"} data-week-popover
         className="absolute z-30 w-52 -translate-x-1/2 rounded-2xl bg-slate-900 p-3 pr-9 text-white shadow-md"
         style={{ left: `clamp(7rem, ${selected.left}px, calc(100% - 7rem))`, top: selected.top }}>
@@ -180,13 +244,12 @@ export function LoggerWeekView({ dates, today, index, commitments, identity, ope
           <div className="break-words text-xs font-semibold">{selected.commitment.title}</div>
           <div className="mt-1 text-[11px] tabular-nums">{commitmentTime(selected.commitment, formatHours)}</div>
         </> : <>
-          <div className="line-clamp-2 break-words text-xs font-semibold">{identity(selected.log).task}</div>
+          <div className="[overflow-wrap:anywhere] text-xs font-semibold">{identity(selected.log).task}</div>
           <div className="mt-1 text-[11px] tabular-nums">{sessionRange(selected.log, live)} · {formatHours(live?.hours ?? selected.log.hours ?? 0)} worked</div>
+          {!live ? <button type="button" className="mt-1 min-h-8 text-xs font-semibold underline" onClick={() => { onEdit(selected.log); setSelected(null); }}>Edit log</button> : null}
           {selected.unknown ? <div className="mt-1 text-[10px] text-slate-200">Historical pause positions unavailable</div> : null}
         </>}
         <button type="button" onClick={() => setSelected(null)} aria-label="Close session details" className="absolute top-0 right-0 grid size-8 place-items-center rounded-full"><X size={14} /></button>
       </div> : null}
-    </section>
-    <LoggerComposition period="week" sessions={elapsedDays.flatMap(({ sessions }) => sessions)} identity={identity} formatHours={formatHours} />
-  </>;
+    </section>;
 }

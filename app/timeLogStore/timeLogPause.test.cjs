@@ -586,7 +586,7 @@ test("weekly calendar commitments extend the axis, split overlapping events and 
   assert.equal(commitmentLayout.allDay.length, 0);
   assert.deepEqual(clone(commitmentLayout.timed.map(({ lane }) => lane)), [0, 1, 0]);
   assert.equal(commitmentLayout.timed[2].end, day.end);
-  assert.deepEqual(clone(week.weekCalendarHours([day], [commitmentLayout])), { first: 6, last: 24 });
+  assert.deepEqual(clone(week.weekCalendarHours([day], [commitmentLayout])), { first: 5, last: 24 });
   assert.equal(day.hours, 0);
   assert.deepEqual([0, 9, 12, 15, 21, 24].map(week.weekHourLabel), ["12am", "9am", "12pm", "3pm", "9pm", "12am"]);
 });
@@ -604,4 +604,32 @@ test("Logger search matches combined category and destination names, including a
   const { matchesLoggerDestination } = loadModule("../logger/loggerDestinations.ts");
   assert.equal(matchesLoggerDestination("  DESiGN estudio ", "Design review", "Estúdio"), true);
   assert.equal(matchesLoggerDestination("design studio", "Design review", "Research"), false);
+});
+
+test("Week adaptive range pads recorded time, ignores duration-only logs and offers Full Day", () => {
+  const timeline = loadModule("loggerTimeline.ts", { "../taskStore/taskTypes": types, "./timeLogPause": pause });
+  const week = loadModule("loggerWeek.ts");
+  const logs = [
+    { ...openLog(), id: "morning", date: "2026-11-21", startTime: "10:15", endTime: "11:45", hours: 1.5 },
+    { ...openLog(), id: "untimed", date: "2026-11-22", startTime: undefined, hours: 2 },
+  ];
+  const index = timeline.indexLoggerDays(logs);
+  const days = timeline.loggerDateList("2026-11-16", "2026-11-22").map(date => timeline.loggerDay(date, index.get(date)));
+  assert.deepEqual(clone(days.map(day => day.hours)), [0, 0, 0, 0, 0, 1.5, 2]);
+  assert.equal(days.reduce((total, day) => total + day.hours, 0), 3.5);
+  assert.equal(days[6].sessions[0].parts.length, 0);
+  assert.deepEqual(clone(week.weekTimelineHours("adaptive", days, [])), { first: 9, last: 13 });
+  assert.deepEqual(clone(week.weekTimelineHours("full-day", days, [])), { first: 0, last: 24 });
+  assert.equal(week.weekTimelineHours("adaptive", [days[6]], []), null);
+});
+
+test("Week adaptive range includes both calendar days of a midnight-spanning session", () => {
+  const timeline = loadModule("loggerTimeline.ts", { "../taskStore/taskTypes": types, "./timeLogPause": pause });
+  const week = loadModule("loggerWeek.ts");
+  const log = { ...openLog(), date: "2026-11-21", startTime: "23:45", endDate: "2026-11-22", endTime: "00:30", hours: 0.75 };
+  const index = timeline.indexLoggerDays([log]);
+  const days = ["2026-11-21", "2026-11-22"].map(date => timeline.loggerDay(date, index.get(date)));
+  assert.deepEqual(clone(days.map(day => day.hours)), [0.25, 0.5]);
+  assert.equal(days[0].sessions[0].parts[0].end, days[1].sessions[0].parts[0].start);
+  assert.deepEqual(clone(week.weekTimelineHours("adaptive", days, [])), { first: 0, last: 24 });
 });

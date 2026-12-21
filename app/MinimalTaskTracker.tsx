@@ -11372,8 +11372,8 @@ useEffect(() => {
                 totals={activityMap} identity={loggerIdentity} assignedColour={assignedLoggerColour}
                 onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "week" ? (
-              <LoggerWeekView key={loggerDateRange.start} dates={loggerDays} today={loggerToday} index={loggerDayIndex}
-                commitments={loggerWeekCommitments} identity={loggerIdentity} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
+              <LoggerWeekView dates={loggerDays} today={loggerToday} index={loggerDayIndex}
+                commitments={loggerWeekCommitments} identity={loggerIdentity} onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "year" ? (
               <LoggerYearView key={loggerDateRange.start} year={Number(loggerDateRange.start.slice(0, 4))}
                 totals={activityMap} today={loggerToday || todayISO()} earliestDate={firstLoggerDate} index={loggerDayIndex}
