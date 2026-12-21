@@ -6,9 +6,10 @@ const SYNC_CODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true" ? "DEMO-TASKS" : 
 export async function POST() {
   try {
     const result = await syncSelectedGoogleCalendarEvents(SYNC_CODE);
-    return NextResponse.json({ ok: true, ...result });
-  } catch (error) {
-    console.error("Failed to sync Google Calendar events:", error);
+    const ok = result.completed > 0 || result.errors === 0;
+    return NextResponse.json({ ok, ...result }, { status: ok ? 200 : 502 });
+  } catch {
+    console.error("Failed to sync Google Calendar events");
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import type { GoogleSyncResult } from "./googleSyncResult";
 import type {
   GoogleCalendarConnectionSummary,
   GoogleCalendarEvent,
@@ -33,9 +34,10 @@ export async function updateGoogleCalendarSettings(
 
 export async function syncGoogleCalendarEvents() {
   const response = await fetch("/api/google/sync", { method: "POST" });
-  if (!response.ok) return { ok: false, synced: 0, errors: 0 };
-  const data = (await response.json()) as { ok: boolean; synced?: number; errors?: number };
-  return { ok: data.ok === true, synced: data.synced ?? 0, errors: data.errors ?? 0 };
+  const data = (await response.json()) as Partial<GoogleSyncResult>;
+  if (typeof data.completed !== "number" || typeof data.synced !== "number" ||
+      typeof data.errors !== "number" || !Array.isArray(data.failures)) return null;
+  return { completed: data.completed, synced: data.synced, errors: data.errors, failures: data.failures };
 }
 
 export async function loadGoogleCalendarEvents() {

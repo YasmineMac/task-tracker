@@ -2,6 +2,7 @@ import "server-only";
 
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { isCalendarEventType, type CalendarEventType } from "../calendarEventStore/calendarEventTypes";
+import type { GoogleSyncFailure, GoogleSyncResult } from "./googleSyncResult";
 import { decryptGoogleToken, encryptGoogleToken } from "./googleTokenCrypto";
 import type {
   GoogleCalendarConnectionSummary,
@@ -77,9 +78,7 @@ type GoogleCalendarApiEvent = {
 type GoogleCalendarEventsResponse = {
   items?: GoogleCalendarApiEvent[];
   nextPageToken?: string;
-  error?: {
-    message?: string;
-  };
+  error?: { errors?: { reason?: string }[] };
 };
 
 function normalizedCalendarKey(value?: string | null) {
@@ -102,13 +101,23 @@ function nullableGoogleCategory(value: unknown): CalendarEventType | null {
   return isCalendarEventType(value) ? value : null;
 }
 
+class GoogleSyncError extends Error {
+  constructor(
+    readonly reason: GoogleSyncFailure,
+    readonly stage: "configuration" | "connection" | "refresh" | "events" | "upsert" | "reconcile",
+    readonly status?: number
+  ) {
+    super(`Google Calendar ${stage} failed (${reason}).`);
+  }
+}
+
 function googleEnv() {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const redirectUri = process.env.GOOGLE_REDIRECT_URI;
 
   if (!clientId || !clientSecret || !redirectUri) {
-    throw new Error("Missing Google OAuth configuration.");
+    throw new GoogleSyncError("configuration", "configuration");
   }
 
   return { clientId, clientSecret, redirectUri };
@@ -164,15 +173,13 @@ async function refreshGoogleAccessToken(refreshToken: string) {
       grant_type: "refresh_token",
     }),
   });
-  const token = (await response.json()) as GoogleTokenResponse;
-
+  const token = (await response.json().catch(() => ({}))) as GoogleTokenResponse;
   if (!response.ok || !token.access_token) {
-    const oauthError = typeof token.error === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(token.error)
-      ? token.error
-      : "unknown_error";
-    throw new Error(`Google OAuth failure; stage: token refresh; HTTP ${response.status}; OAuth error: ${oauthError}`);
+    const reason = token.error === "invalid_grant" ? "authentication"
+      : ["invalid_client", "unauthorized_client"].includes(token.error ?? "") ? "configuration"
+      : "temporary";
+    throw new GoogleSyncError(reason, "refresh", response.status);
   }
-
   return token;
 }
 
@@ -192,7 +199,7 @@ export async function fetchGoogleCalendarList(accessToken: string) {
   return data.items ?? [];
 }
 
-export async function getFreshGoogleAccessToken(connectionId: string) {
+export async function getFreshGoogleAccessToken(connectionId: string, forceRefresh = false) {
   const supabase = createSupabaseServerClient();
   const { data, error } = await supabase
     .from("google_calendar_connections")
@@ -201,15 +208,23 @@ export async function getFreshGoogleAccessToken(connectionId: string) {
     .single();
 
   if (error || !data) {
-    throw new Error("Google Calendar connection was not found.");
+    throw new GoogleSyncError("storage", "connection");
   }
 
   const expiresAt = Date.parse(String(data.expires_at));
-  if (Number.isFinite(expiresAt) && expiresAt > Date.now() + 60_000) {
-    return decryptGoogleToken(String(data.encrypted_access_token));
+  function readToken(value: unknown) {
+    try {
+      return decryptGoogleToken(String(value));
+    } catch {
+      throw new GoogleSyncError("configuration", "connection");
+    }
   }
 
-  const refreshToken = decryptGoogleToken(String(data.encrypted_refresh_token));
+  if (!forceRefresh && Number.isFinite(expiresAt) && expiresAt > Date.now() + 60_000) {
+    return readToken(data.encrypted_access_token);
+  }
+
+  const refreshToken = readToken(data.encrypted_refresh_token);
   const refreshed = await refreshGoogleAccessToken(refreshToken);
   const expiresIn = typeof refreshed.expires_in === "number" ? refreshed.expires_in : 3600;
   const nextExpiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
@@ -220,13 +235,14 @@ export async function getFreshGoogleAccessToken(connectionId: string) {
       encrypted_access_token: encryptGoogleToken(refreshed.access_token ?? ""),
       expires_at: nextExpiresAt,
       token_type: refreshed.token_type ?? "Bearer",
-      granted_scope: refreshed.scope ?? null,
+      ...(refreshed.scope ? { granted_scope: refreshed.scope } : {}),
+      ...(refreshed.refresh_token ? { encrypted_refresh_token: encryptGoogleToken(refreshed.refresh_token) } : {}),
       last_refreshed_at: new Date().toISOString(),
     })
     .eq("id", connectionId);
 
   if (updateError) {
-    throw new Error("Failed to persist refreshed Google access token.");
+    throw new GoogleSyncError("storage", "refresh");
   }
 
   return refreshed.access_token ?? "";
@@ -557,11 +573,18 @@ async function fetchGoogleEventsForCalendar(
         accept: "application/json",
       },
     });
-    const data = (await response.json()) as GoogleCalendarEventsResponse;
-
     if (!response.ok) {
-      throw new Error(data.error?.message || "Google event sync failed.");
+      const data = (await response.json().catch(() => ({}))) as GoogleCalendarEventsResponse;
+      const reasons = data.error?.errors?.map(error => error.reason);
+      const limited = reasons?.some(reason => reason === "rateLimitExceeded" || reason === "userRateLimitExceeded" || reason === "quotaExceeded");
+      const reason = response.status === 401 ? "authentication"
+        : reasons?.includes("accessNotConfigured") ? "configuration"
+        : !limited && (response.status === 403 || response.status === 404) ? "permission"
+        : "temporary";
+      throw new GoogleSyncError(reason, "events", response.status);
     }
+
+    const data = (await response.json()) as GoogleCalendarEventsResponse;
 
     events.push(...(data.items ?? []));
     pageToken = data.nextPageToken ?? "";
@@ -570,7 +593,7 @@ async function fetchGoogleEventsForCalendar(
   return events;
 }
 
-export async function syncSelectedGoogleCalendarEvents(syncCode: string) {
+export async function syncSelectedGoogleCalendarEvents(syncCode: string): Promise<GoogleSyncResult> {
   const supabase = createSupabaseServerClient();
   const { calendars } = await loadGoogleCalendarSettings(syncCode);
   const selectedCalendars = calendars.filter((calendar) => calendar.selected);
@@ -579,17 +602,24 @@ export async function syncSelectedGoogleCalendarEvents(syncCode: string) {
   const windowEnd = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
   const seenAt = new Date().toISOString();
   let synced = 0;
-  let errors = 0;
+  let completed = 0;
+  const failures: GoogleSyncResult["failures"] = [];
+  const tokens = new Map<string, Promise<string>>();
+  const retried = new Set<string>();
+  function accessToken(connectionId: string, force = false) {
+    if (force || !tokens.has(connectionId)) tokens.set(connectionId, getFreshGoogleAccessToken(connectionId, force));
+    return tokens.get(connectionId)!;
+  }
 
-  for (const calendar of selectedCalendars) {
+  for (const [index, calendar] of selectedCalendars.entries()) {
     try {
-      const accessToken = await getFreshGoogleAccessToken(calendar.connectionId);
-      const googleEvents = await fetchGoogleEventsForCalendar(
-        accessToken,
-        calendar.googleCalendarId,
-        windowStart,
-        windowEnd
-      );
+      const token = await accessToken(calendar.connectionId);
+      const load = (value: string) => fetchGoogleEventsForCalendar(value, calendar.googleCalendarId, windowStart, windowEnd);
+      const googleEvents = await load(token).catch(async (error: unknown) => {
+        if (!(error instanceof GoogleSyncError) || error.status !== 401 || retried.has(calendar.connectionId)) throw error;
+        retried.add(calendar.connectionId);
+        return load(await accessToken(calendar.connectionId, true));
+      });
       const payloads = googleEvents
         .map((event) => googleApiEventToPayload(event, calendar, syncCode, seenAt))
         .filter((event): event is NonNullable<typeof event> => Boolean(event));
@@ -599,8 +629,7 @@ export async function syncSelectedGoogleCalendarEvents(syncCode: string) {
           .from("google_calendar_events")
           .upsert(payloads, { onConflict: "connection_id,google_calendar_id,google_instance_id" });
 
-        if (upsertError) throw new Error("Failed to upsert Google events.");
-        synced += payloads.length;
+        if (upsertError) throw new GoogleSyncError("storage", "upsert");
       }
 
       const returnedIds = payloads.map((event) => event.google_instance_id);
@@ -618,14 +647,22 @@ export async function syncSelectedGoogleCalendarEvents(syncCode: string) {
       }
 
       const { error: staleError } = await staleQuery;
-      if (staleError) throw new Error("Failed to reconcile stale Google events.");
+      if (staleError) throw new GoogleSyncError("storage", "reconcile");
+      synced += payloads.length;
+      completed += 1;
     } catch (error) {
-      errors += 1;
-      console.error(`Failed to sync Google calendar ${calendar.googleCalendarId}:`, error);
+      const reason = error instanceof GoogleSyncError ? error.reason : "temporary";
+      failures.push({ calendar: index + 1, reason });
+      console.error("Google Calendar sync failed", {
+        calendar: index + 1,
+        reason,
+        stage: error instanceof GoogleSyncError ? error.stage : "request",
+        status: error instanceof GoogleSyncError ? error.status : undefined,
+      });
     }
   }
 
-  return { synced, errors };
+  return { synced, completed, errors: failures.length, failures };
 }
 
 export async function loadCachedGoogleCalendarEvents(syncCode: string) {

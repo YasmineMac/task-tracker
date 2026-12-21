@@ -28,6 +28,7 @@ import { summarizeDashboardFocus } from "./dashboardFocusSummary";
 import { FocusGroupManagement } from "./FocusGroupManagement";
 import { initialFocusConfig, matchesFocus, type FocusConfig } from "./focusGroups";
 import { loadFocusGroups, saveFocusGroups } from "./focusGroupStore";
+import { googleSyncMessage } from "./googleCalendar/googleSyncResult";
 import { createPortal } from "react-dom";
 import { matchesLoggerDestination, recentLoggerDestinations } from "./logger/loggerDestinations";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -8361,19 +8362,24 @@ useEffect(() => {
   async function syncGoogleCalendarsNow() {
     if (googleCalendarSyncing) return;
     setGoogleCalendarSyncing(true);
-    const result = await syncGoogleCalendarEvents();
-    if (result.ok) {
-      const events = await loadGoogleCalendarEvents();
-      if (events.ok) setGoogleCalendarEvents(events.events);
-      setGoogleCalendarConnectionMessage(
-        `Google Calendar synced ${result.synced} event${result.synced === 1 ? "" : "s"}${
-          result.errors ? ` · ${result.errors} calendar${result.errors === 1 ? "" : "s"} failed` : ""
-        }.`
-      );
-    } else {
-      setGoogleCalendarConnectionMessage("Google Calendar sync failed. Check server logs and configuration.");
+    try {
+      const result = await syncGoogleCalendarEvents();
+      if (result?.completed) {
+        try {
+          const events = await loadGoogleCalendarEvents();
+          if (!events.ok) throw new Error("Could not reload cached calendar events.");
+          setGoogleCalendarEvents(events.events);
+        } catch {
+          setGoogleCalendarConnectionMessage(`${googleSyncMessage(result)} Could not refresh the Planner display.`);
+          return;
+        }
+      }
+      setGoogleCalendarConnectionMessage(googleSyncMessage(result));
+    } catch {
+      setGoogleCalendarConnectionMessage(googleSyncMessage(null));
+    } finally {
+      setGoogleCalendarSyncing(false);
     }
-    setGoogleCalendarSyncing(false);
   }
 
   function closeSmartImport() {

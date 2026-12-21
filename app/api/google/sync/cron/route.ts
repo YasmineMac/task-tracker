@@ -13,9 +13,10 @@ export async function GET(request: NextRequest) {
     }
 
     const result = await syncSelectedGoogleCalendarEvents(SYNC_CODE);
-    return NextResponse.json({ ok: true, ...result });
-  } catch (error) {
-    console.error("Google Calendar cron sync failed:", error);
+    const ok = result.completed > 0 || result.errors === 0;
+    return NextResponse.json({ ok, ...result }, { status: ok ? 200 : 502 });
+  } catch {
+    console.error("Google Calendar cron sync failed");
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }
