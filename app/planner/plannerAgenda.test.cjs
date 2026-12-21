@@ -266,3 +266,56 @@ test("Three Months and Year only select the five strategic classifications plus 
   assert.equal(semantics.plannerStrategic(
     item({ ...ordinary.event, metadata: { plannerImportant: true } }), { type: "general", category: "uncategorised" }), true);
 });
+
+const { dashboardSchedule, formatDashboardDate, formatDashboardTaskDate } = load("../dashboard/dashboardSchedule.ts", {
+  "../planner/plannerAgenda": { plannerAgenda },
+  "../planner/plannerDomain": domain,
+});
+
+test("Dashboard timeline separates untimed items and groups only concurrently timed events", () => {
+  const date = "2026-12-21";
+  const span = (title, from, to) => item({ title, startAt: date + "T" + from + ":00+01:00", endAt: to ? date + "T" + to + ":00+01:00" : null });
+  const schedule = dashboardSchedule(date, [
+    span("Studio", "10:00", "12:00"), span("Review", "11:00", "11:20"),
+    span("Work", "13:00", "14:00"), span("Reminder", "08:00"),
+    item({ title: "Closure", allDay: true, startDate: date }),
+    item({ title: "Errands", allDay: true, startDate: date, metadata: { timeMode: "daypart", daypart: "morning" } }),
+    { sourceType: "task_deadline", task: { title: "Deliver" }, date },
+  ], Date.parse(date + "T09:15:00+01:00"));
+  assert.equal(schedule.events.map(({ lane, lanes }) => `${lane}:${lanes}`).join(","), "0:2,1:2,0:1");
+  assert.equal(schedule.events[1].actualEnd - schedule.events[1].actualStart, 20 * 60000);
+  assert.equal(schedule.allDay.length, 1);
+  assert.equal(schedule.untimed.length, 2);
+  assert.equal(schedule.points.length, 1);
+  assert.equal(new Date(schedule.axis.start).getHours(), 8);
+  assert.equal(new Date(schedule.axis.end).getHours(), 15);
+  assert.equal(dashboardSchedule(date, [], 0).axis, null);
+});
+
+test("Dashboard timeline preserves overnight bounds and orders repeated DST hours by instant", () => {
+  const input = [
+    item({ startAt: "2026-10-24T23:30:00+02:00", endAt: "2026-10-25T00:20:00+02:00" }),
+    item({ startAt: "2026-10-25T02:10:00+02:00", endAt: "2026-10-25T02:40:00+02:00" }),
+    item({ startAt: "2026-10-25T02:10:00+01:00", endAt: "2026-10-25T02:40:00+01:00" }),
+  ];
+  const schedule = dashboardSchedule("2026-10-25", input, Date.parse("2026-10-25T02:25:00+01:00"));
+  assert.equal(schedule.events[0].minutes, 20);
+  assert.equal(schedule.events[2].actualStart - schedule.events[1].actualStart, 3600000);
+  assert(schedule.events.every(event => event.lanes === 1));
+  assert.equal(schedule.axis.dst, true);
+  assert.equal(schedule.axis.nowInDay, true);
+});
+
+test("Dashboard formats date-only values in UK order without interpreting timestamps", () => {
+  assert.equal(formatDashboardDate("2026-12-05"), "5 Dec 2026");
+  assert.equal(formatDashboardDate("2026-12-21"), "21 Dec 2026");
+  assert.equal(formatDashboardDate("2026-12-21T23:00:00-05:00"), "2026-12-21T23:00:00-05:00");
+});
+
+
+test("Dashboard task dates use relative days, short dates and years without a timezone conversion", () => {
+  assert.equal(formatDashboardTaskDate("2026-12-31", "2026-12-31", "2027-01-01"), "Today");
+  assert.equal(formatDashboardTaskDate("2027-01-01", "2026-12-31", "2027-01-01"), "Tomorrow");
+  assert.equal(formatDashboardTaskDate("2026-12-23", "2026-12-21", "2026-12-22"), "23 Dec");
+  assert.equal(formatDashboardTaskDate("2026-12-21", "2027-01-01", "2027-01-02"), "21 Dec 2026");
+});

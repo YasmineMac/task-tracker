@@ -1,0 +1,81 @@
+"use client";
+
+import { useId, useState } from "react";
+import { Activity, CalendarDays, ChevronDown, ChevronRight, Timer } from "lucide-react";
+import { deriveFocusWindow, FOCUS_PHASES } from "../medicationStore/focusWindow";
+import { dashboardSchedule } from "./dashboardSchedule";
+import { DashboardSchedule } from "./DashboardSchedule";
+import { plannerItemTitle, type PlannerDateItem } from "../planner/plannerDomain";
+
+const dayTitle = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
+const mini = "grid min-w-0 content-start gap-1 rounded-[22px] p-3 text-left text-[#102038] sm:p-4";
+
+export function DashboardToday({ date, now, items, plannerReady, appearance, openEvent, go, hours, completions, completionDatesIncomplete, intakes,
+  signalsReady, formatHours }: {
+  date: string; now: number; items: PlannerDateItem[]; plannerReady: boolean;
+  appearance: (item: PlannerDateItem) => { colour: string; foreground: string }; openEvent: (item: PlannerDateItem) => void;
+  go: (view: "planner" | "logger" | "meds") => void; hours: number | null; completions: number | null;
+  completionDatesIncomplete: boolean; intakes: number[]; signalsReady: "loading" | "ready" | "unavailable"; formatHours: (hours: number) => string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const scheduleId = useId();
+  const schedule = date ? dashboardSchedule(date, items, now) : null;
+  const agenda = schedule?.agenda;
+  const next = agenda?.timed.find(event => event.actualStart > now);
+  const current = new Date(now);
+  const minute = current.getHours() * 60 + current.getMinutes();
+  const focus = signalsReady === "ready" && now ? deriveFocusWindow(intakes, now) : null;
+  const phase = focus && focus.phaseIndex >= 0 ? FOCUS_PHASES[focus.phaseIndex] : null;
+  return <section className="grid gap-2.5" aria-label="Today">
+    <h2 className="text-sm font-semibold text-slate-700">Today</h2>
+    <div className="relative min-w-0 rounded-[24px] bg-[#14263F] p-4 text-white sm:p-5">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-200">
+          <button type="button" aria-label="Open Planner" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg hover:underline" onClick={() => go("planner")}>
+            <CalendarDays size={15} aria-hidden />Planner<ChevronRight size={14} aria-hidden />
+          </button>
+          <button type="button" aria-expanded={expanded} aria-controls={scheduleId}
+            className="inline-flex min-h-9 items-center gap-1 rounded-full bg-white/10 px-2.5 font-medium text-white"
+            onClick={() => setExpanded(value => !value)}>
+            {expanded ? "Hide schedule" : "Show schedule"}
+            <ChevronDown size={14} aria-hidden className={expanded ? "rotate-180" : ""} />
+          </button>
+        </div>
+        <div className="mt-1 text-xl font-semibold">{date ? dayTitle.format(new Date(`${date}T12:00:00`)) : "Today"}</div>
+        <div className="text-xs text-slate-300">Working time availability unavailable</div>
+        <div className="relative mt-3 h-4 rounded-full bg-white/15" role="img" aria-label={`Today's timeline, ${agenda?.timed.length ?? 0} scheduled events`}>
+          {agenda?.timed.map(({ item, start, end }, index) => <span key={index} className="absolute inset-y-0 rounded-sm" style={{ left: `${Math.min(start, 1438) / 14.4}%`, width: `${Math.max(2, end - start) / 14.4}%`, backgroundColor: appearance(item).colour }} />)}
+          {now ? <span className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
+        </div>
+        <div className="mt-1 flex justify-between text-[10px] text-slate-300"><span>00:00</span><span>12:00</span><span>24:00</span></div>
+        {next ? <button type="button" className="mt-2 flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 rounded-lg text-left text-sm font-medium hover:underline" onClick={() => openEvent(next.item)}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{plannerItemTitle(next.item)}</span><span className="shrink-0 text-xs text-slate-200">{next.time}</span>
+        </button> : <p className="mt-2 text-xs text-slate-300">{plannerReady ? "No upcoming timed event today" : "Schedule unavailable"}</p>}
+      </div>
+      <div id={scheduleId} inert={!expanded} aria-hidden={!expanded}
+        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="pt-3"><DashboardSchedule schedule={schedule} now={now} ready={plannerReady} appearance={appearance} open={openEvent} /></div>
+        </div>
+      </div>
+    </div>
+    <div className="grid grid-cols-2 gap-2.5">
+      <button type="button" className={`${mini} bg-[#99E1FF]`} onClick={() => go("logger")}>
+        <span className="flex items-center gap-1.5 text-xs font-semibold"><Timer size={15} aria-hidden />Logger</span>
+        <span className="text-lg font-bold tabular-nums">{hours === null ? "Unavailable" : formatHours(hours)}</span>
+        <span className="text-xs">Logged today</span>
+        <span className="text-xs">{completions === null ? "Completion dates unavailable" : `${completions} ${completionDatesIncomplete ? "known completed" : "completed"} today`}</span>
+      </button>
+      <button type="button" className={`${mini} border border-slate-100 bg-white`} onClick={() => go("meds")}>
+        <span className="flex items-center gap-1.5 text-xs font-semibold"><Activity size={15} aria-hidden />Signals</span>
+        <span className="text-sm font-semibold">Focus Window</span>
+        <span className="text-xs">{phase?.status ?? (focus ? "Window complete" : signalsReady === "ready" ? "No dose logged" : signalsReady === "loading" ? "Loading" : "Unavailable")}</span>
+        {phase && focus ? <span className="text-xs tabular-nums">{formatHours(focus.remainingMinutes / 60)} remaining</span> : null}
+        <span className="relative mt-1 flex gap-0.5" aria-hidden>
+          {FOCUS_PHASES.map(phase => <span key={phase.status} className="h-1.5 rounded-full" style={{ flex: phase.minutes, backgroundColor: phase.colour }} />)}
+          {focus ? <span className="absolute top-0 size-1.5 -translate-x-1/2 rounded-full bg-[#14263F]" style={{ left: `${focus.markerFraction * 100}%` }} /> : null}
+        </span>
+      </button>
+    </div>
+  </section>;
+}

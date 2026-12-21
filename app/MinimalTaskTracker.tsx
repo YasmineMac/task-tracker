@@ -21,10 +21,11 @@ import { LoggerWeekView } from "./logger/LoggerWeekView";
 import { LoggerMonthView } from "./logger/LoggerMonthView";
 import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, loggerCard } from "./logger/LoggerVisuals";
 import { indexLoggerDays, loggerDateList, loggerSessionParts } from "./timeLogStore/loggerTimeline";
-import { FocusWindowCard } from "./medicationStore/FocusWindowCard";
+import { DashboardToday } from "./dashboard/DashboardToday";
+import { formatDashboardTaskDate } from "./dashboard/dashboardSchedule";
+import { dashboardInventory, inventoryDefaults, inventoryFocusOptions, matchesInventoryFocus, type InventoryFilters, type InventoryFocus } from "./dashboard/dashboardInventory";
 import { CategoryTemplateEditor } from "./CategoryTemplateEditor";
-import { attentionSection, commitmentLogTotals, deadlineCountdown, defaultCategoryTemplate, fieldsForCommitment, validWeeklyTarget, weeklyTargetFor, type Commitment, type EditorField } from "./taskStore/commitments";
-import { summarizeDashboardFocus } from "./dashboardFocusSummary";
+import { attentionSection, commitmentLogTotals, defaultCategoryTemplate, fieldsForCommitment, validWeeklyTarget, weeklyTargetFor, type Commitment, type EditorField } from "./taskStore/commitments";
 import { FocusGroupManagement } from "./FocusGroupManagement";
 import { initialFocusConfig, matchesFocus, type FocusConfig } from "./focusGroups";
 import { loadFocusGroups, saveFocusGroups } from "./focusGroupStore";
@@ -4041,7 +4042,7 @@ function daysUntil(dueISO?: string | null) {
   return Math.floor(ms / (1000 * 60 * 60 * 24));
 }
 
-function urgencyScore(
+function attentionComponents(
   t: {
   due?: string | null;
   deadlineMode?: DeadlineMode;
@@ -4089,7 +4090,16 @@ function urgencyScore(
   // workload: 0..20 (cap at 6h)
   const workload = clamp((dur / 6) * 20, 0, 20);
 
- return clamp((timePressure*weights.time + priorityScore*weights.priority + workload*weights.duration)/100,0,100);
+  return {
+    time: timePressure * weights.time,
+    priority: priorityScore * weights.priority,
+    duration: workload * weights.duration,
+  };
+}
+
+function urgencyScore(task: Parameters<typeof attentionComponents>[0], weights = DEFAULT_ATTENTION_WEIGHTS) {
+  const components = attentionComponents(task, weights);
+  return clamp((components.time + components.priority + components.duration) / 100, 0, 100);
 }
 
 function daysBetweenISODates(startISO: string, endISO: string) {
@@ -4099,49 +4109,6 @@ function daysBetweenISODates(startISO: string, endISO: string) {
   return Math.max(0, Math.floor((end - start) / DAY_MS));
 }
 
-function dashboardScoreColour(score: number) {
-  if (score >= 85) return { text: "text-rose-700", bar: "bg-rose-500" };
-  if (score >= 70) return { text: "text-orange-700", bar: "bg-orange-400" };
-  if (score >= 55) return { text: "text-amber-700", bar: "bg-amber-300" };
-  if (score >= 35) return { text: "text-lime-800", bar: "bg-lime-300" };
-  return { text: "text-emerald-800", bar: "bg-emerald-300" };
-}
-
-function visualAttentionLevel(score: number) {
-  if (score >= 85) return "highest";
-  if (score >= 70) return "high";
-  if (score >= 55) return "elevated";
-  if (score >= 35) return "medium";
-  return "low";
-}
-
-function visualAttentionScores(rawScores: number[]) {
-  if (rawScores.length === 0) return [];
-
-  const min = Math.min(...rawScores);
-  const max = Math.max(...rawScores);
-  const range = max - min;
-  const rangeStrength = clamp((range - 1) / 12, 0, 1);
-  const relativeWeight = 0.45 * rangeStrength;
-  const absoluteWeight = 1 - relativeWeight;
-
-  return rawScores.map((rawScore) => {
-    const absoluteScore = clamp((rawScore / 50) * 100, 0, 100);
-    const relativePosition = range > 0 ? clamp((rawScore - min) / range, 0, 1) : 0.5;
-    const relativeScore = relativePosition * 100;
-    const visualScore = clamp(absoluteScore * absoluteWeight + relativeScore * relativeWeight, 18, 100);
-
-    return {
-      relativePosition,
-      visualAttentionScore: visualScore,
-      visualLevel: visualAttentionLevel(visualScore),
-    };
-  });
-}
-
-
-
-/* ----------------------------- UI bits ----------------------------- */
 
 function Pill({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "red" }) {
   const base =
@@ -4364,6 +4331,7 @@ function Modal({
   hideHeader = false,
   signalsSheet = false,
   viewportCentered = signalsSheet,
+  bottomSheet = false,
 }: {
   open: boolean;
   title: string;
@@ -4377,6 +4345,7 @@ function Modal({
   hideHeader?: boolean;
   signalsSheet?: boolean;
   viewportCentered?: boolean;
+  bottomSheet?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number; keyboard: boolean } | null>(null);
@@ -4429,13 +4398,13 @@ function Modal({
   const taskEditor = ariaLabel === "Edit task" || ariaLabel === "New task";
 
   const modal = (
-    <div className={`fixed inset-0 flex items-center justify-center px-4 ${signalsSheet ? "signals-sheet" : ""} ${viewportCentered ? `z-[60] h-dvh min-w-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${visibleViewport?.keyboard ? "pb-2" : "pb-[var(--mobile-navigation-height)] md:pb-4"}` : `z-50 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
+    <div className={`fixed inset-0 flex ${bottomSheet ? "items-end" : "items-center"} justify-center px-4 ${signalsSheet ? "signals-sheet" : ""} ${viewportCentered ? `z-[60] h-dvh min-w-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${visibleViewport?.keyboard ? "pb-2" : "pb-[var(--mobile-navigation-height)] md:pb-4"}` : `z-50 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
       <div
         className={`absolute inset-0 bg-black/30 ${softBackdrop ? "backdrop-blur-sm" : ""}`}
         onClick={onClose}
         aria-hidden="true"
       />
-      <div ref={dialogRef} tabIndex={viewportCentered ? -1 : undefined} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={!viewportCentered && visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${viewportCentered ? "max-h-full" : keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? "max-w-[400px] rounded-[28px] border-white/80 bg-white/95 shadow-lg" : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
+      <div ref={dialogRef} tabIndex={viewportCentered ? -1 : undefined} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={!viewportCentered && visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${viewportCentered ? "max-h-full" : keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? `max-w-[400px] rounded-[28px] border-white/80 shadow-lg ${bottomSheet ? "bg-white" : "bg-white/95"}` : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
         {!hideHeader ? <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
           <div className="text-sm font-semibold text-slate-900">{title}</div>
           {softBackdrop || viewportCentered ? <button type="button" aria-label={viewportCentered ? `Close ${title}` : "Close coffee choices"} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
@@ -5184,7 +5153,7 @@ export default function MinimalTaskTracker() {
   const plannerPreferencesRevision = useRef(0);
   const [plannerEditingEvent, setPlannerEditingEvent] = useState<CalendarEvent | null>(null);
   useEffect(() => {
-    if (mode !== "planner") return;
+    if (mode !== "planner" && mode !== "board") return;
     let active = true;
     const refresh = async () => {
       const revision = ++plannerPreferencesRevision.current;
@@ -5379,7 +5348,6 @@ export default function MinimalTaskTracker() {
   const [savedFocus, setSavedFocus] = useState<{ config: FocusConfig | null; revision: number } | null>(null);
   const [focusLoaded, setFocusLoaded] = useState(false);
   const [focusId, setFocusId] = useState("all");
-  const focusStripRef = useRef<HTMLDivElement>(null);
   const focusSelectionKey = `pineapple-attention-focus:${SYNC_CODE}`;
   useEffect(() => {
     let cancelled = false;
@@ -5392,11 +5360,11 @@ export default function MinimalTaskTracker() {
     });
     return () => { cancelled = true; };
   }, [focusSelectionKey]);
-  const [dashboardView, setDashboardView] = useState<"attention" | "categories">("attention");
-  const [dashboardCategoryId, setDashboardCategoryId] = useState<string | null>(null);
-  useEffect(() => {
-    if (localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:dashboard-view`) === "categories") setDashboardView("categories");
-  }, []);
+  const [inventoryFilters, setInventoryFilters] = useState<InventoryFilters>(inventoryDefaults);
+  const [inventoryFocus, setInventoryFocus] = useState<InventoryFocus>("All");
+  const [inventoryDraft, setInventoryDraft] = useState<(InventoryFilters & { focusGroup: string }) | null>(null);
+  const [dashboardPlannerReady, setDashboardPlannerReady] = useState(false);
+  const [dashboardGoogleReady, setDashboardGoogleReady] = useState(false);
 
 const [weights, setWeights] = useState(() => {
   if (typeof window === "undefined") {
@@ -5736,6 +5704,7 @@ useEffect(() => {
 
       if (remoteEvents.ok) {
         setCalendarEvents(remoteEvents.events);
+        setDashboardPlannerReady(true);
         return;
       }
 
@@ -5752,6 +5721,7 @@ useEffect(() => {
       const googleEvents = await loadGoogleCalendarEvents();
       if (googleEvents.ok) {
         setGoogleCalendarEvents(googleEvents.events);
+        setDashboardGoogleReady(true);
       }
     })();
 
@@ -7215,35 +7185,21 @@ useEffect(() => {
   }
 
   const dashboardCommitments = useMemo(() => activeTasks
-    .filter((task) => task.status !== "completed" && (task.status !== "frozen" || task.commitment?.type === "ongoing"))
+
     .map((task) => ({ task, total: urgencyScore(task, weights) }))
     .sort((a, b) => b.total - a.total ||
       (a.task.due || "9999-12-31").localeCompare(b.task.due || "9999-12-31") ||
       priorityRank(a.task.priority) - priorityRank(b.task.priority) ||
       (b.task.createdAt ?? 0) - (a.task.createdAt ?? 0)), [activeTasks, weights]);
 
-  const dashboardRankedTasks = dashboardCommitments.filter(({ task }) => task.status !== "frozen");
   const attentionWeek = useMemo(() => clientToday ? plannerWeekDaysForAnchor(clientToday) : [], [clientToday]);
   const activityTotals = useMemo(() => commitmentLogTotals(timeLogs, attentionWeek), [timeLogs, attentionWeek]);
 
   const focusConfig = useMemo(() => savedFocus?.config ?? initialFocusConfig(categories), [savedFocus, categories]);
   const selectedFocusId = focusConfig.groups.some(({ id }) => id === focusId) ? focusId : "all";
-  useEffect(() => {
-    const strip = focusStripRef.current;
-    const selected = strip?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    if (!strip || !selected) return;
-    const left = selected.offsetLeft - strip.clientWidth + selected.offsetWidth + 4;
-    if (left > strip.scrollLeft) strip.scrollLeft = left;
-    if (selected.offsetLeft < strip.scrollLeft) strip.scrollLeft = selected.offsetLeft;
-  }, [selectedFocusId, dashboardView, focusConfig]);
-  const inSelectedFocus = (task: Task) => matchesFocus(focusConfig, selectedFocusId, task.courseId);
   const isAttentionDeferred = (task: Task) => attentionDeferrals[task.id] ?? task.attentionDeferred === true;
-  const deferredAttentionTasks = dashboardCommitments.filter(({ task }) => isAttentionDeferred(task) && inSelectedFocus(task));
-  const visibleAttentionIds = new Set(filtered.map(({ id }) => id));
-  const dashboardAttentionTasks = dashboardCommitments.filter(({ task }) =>
-    !isAttentionDeferred(task) && inSelectedFocus(task) && visibleAttentionIds.has(task.id) && attentionIncludedCategoryIdSet.has(task.courseId));
-  const attentionActionTask = dashboardAttentionTasks.find(({ task }) => task.id === attentionActionTaskId)?.task;
-  const attentionActionCategory = activeCategories.find(({ id }) => id === attentionActionTask?.courseId);
+  const attentionActionTask = activeTasks.find(task => task.id === attentionActionTaskId);
+  const attentionActionCategory = categories.find(({ id }) => id === attentionActionTask?.courseId);
 
   async function changeAttentionDeferral(taskId: string, deferred: boolean) {
     if (!tasksLoaded || attentionDeferralSavingId) return;
@@ -7260,84 +7216,6 @@ useEffect(() => {
       setAttentionDeferralSavingId(null);
     }
   }
-
-  const dashboardCategories = useMemo(() => {
-    const byId = new Map(activeCategories.map((category) => [category.id, {
-      category, rows: [] as typeof dashboardRankedTasks, total: 0,
-    }]));
-    for (const row of dashboardRankedTasks) {
-      const group = byId.get(row.task.courseId || firstCategoryId);
-      if (!group) continue;
-      group.rows.push(row);
-      group.total += row.total;
-    }
-    return [...byId.values()].sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || b.total - a.total);
-  }, [activeCategories, dashboardRankedTasks, firstCategoryId]);
-
-  function renderDashboardRows(rows: typeof dashboardRankedTasks, onSelect = openEdit, compact = false) {
-    if (!rows.length) return <p className="py-5 text-sm text-slate-500">No tasks to show.</p>;
-    const colours = visualAttentionScores(rows.map(({ total }) => total));
-    return (
-      <ol className="divide-y divide-slate-200/70">
-        {rows.map(({ task, total }, index) => {
-          const category = activeCategories.find(({ id }) => id === (task.courseId || firstCategoryId));
-          const Icon = category ? categoryIcon(category) : Shapes;
-          const appearance = categoryAppearance(category?.colour);
-          const section = compact ? attentionSection(task) : null;
-          const invested = activityTotals.get(task.id);
-          const weeklyTarget = section === "ongoing" ? weeklyTargetFor(task.commitment, category?.editorTemplate) : null;
-          const tone = dashboardScoreColour(colours[index].visualAttentionScore);
-          return (
-            <li key={task.id}>
-              <button type="button" onClick={() => onSelect(task)}
-                className={`grid w-full items-center gap-2 rounded-lg px-1 text-left hover:bg-slate-100/70 focus-visible:outline focus-visible:outline-slate-500 sm:gap-3 ${compact ? "min-h-12 grid-cols-[2ch_1.75rem_minmax(0,1fr)] py-1.5" : "min-h-16 grid-cols-[2ch_3rem_minmax(0,1fr)] py-2"}`}>
-                <span className="text-right text-xs tabular-nums text-slate-500">{index + 1}</span>
-                <span className="flex min-w-0 flex-col items-center gap-0.5">
-                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${appearance.className}`} style={appearance.style}>
-                    <Icon className="h-3.5 w-3.5" aria-hidden />
-                  </span>
-                  <span className={compact ? "sr-only" : "w-full text-center text-[9px] leading-tight text-slate-500 [overflow-wrap:anywhere]"}>{category ? categoryHeaderName(category) : courseLabel(task.courseId)}</span>
-                </span>
-                <span className="min-w-0">
-                  <span className="block break-words text-[15px] font-semibold leading-snug text-slate-950 sm:text-base">{task.title}</span>
-                  {section === "ongoing" ? (
-                    <span className="mt-1 grid gap-1 text-xs text-slate-500">
-                      <span>{task.status === "frozen" ? "Paused · " : ""}{invested?.lastDate ? `Last worked ${invested.lastDate}` : "No recorded work"} · {taskTimeLabel(invested?.hours ?? 0)} invested</span>
-                      {weeklyTarget ? <>
-                        <span>{taskTimeLabel(invested?.weekHours ?? 0)} / {taskTimeLabel(weeklyTarget)} this week</span>
-                        <span role="progressbar" aria-label="Weekly time target" aria-valuenow={Math.min(weeklyTarget, invested?.weekHours ?? 0)} aria-valuemax={weeklyTarget} className="h-1 rounded-full bg-slate-200">
-                          <span className="block h-full rounded-full bg-teal-500" style={{ width: `${Math.min(100, (invested?.weekHours ?? 0) / weeklyTarget * 100)}%` }} />
-                        </span>
-                      </> : null}
-                    </span>
-                  ) : <>
-                  {section === "deadlines" && task.due ? <span className={`mt-0.5 block text-xs ${task.due <= clientToday ? "font-medium text-rose-700" : "text-slate-500"}`}>{deadlineCountdown(task.due, clientToday)}</span> : null}
-                  <span className="mt-0.5 flex items-center gap-2">
-                    <span className="block h-1 min-w-0 flex-1 rounded-full bg-slate-200/80" aria-hidden>
-                      <span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${total}%` }} />
-                    </span>
-                    <span className={`text-sm font-semibold tabular-nums ${tone.text}`} aria-label={`Attention score ${Math.round(total)}`}>{Math.round(total)}</span>
-                  </span>
-                  </>}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    );
-  }
-
-  const focusSummary = summarizeDashboardFocus(
-    dashboardCommitments.filter(({ task }) => inSelectedFocus(task)),
-    isAttentionDeferred,
-    attentionWeek,
-  );
-  const focusTopCategories = dashboardCategories
-    .filter(({ category, rows }) => rows.length && matchesFocus(focusConfig, selectedFocusId, category.id))
-    .slice(0, 3);
-
-  const selectedDashboardCategory = dashboardCategories.find(({ category }) => category.id === dashboardCategoryId);
 
   const plannerAnchor = isValidISODate(plannerAnchorDate)
     ? plannerAnchorDate
@@ -7356,7 +7234,15 @@ useEffect(() => {
   const plannerHours = useMemo(() => plannerHourLabels(), []);
   const plannerWeekStart = plannerWeekDays[0] ?? plannerAnchor;
   const plannerWeekEnd = plannerWeekDays[6] ?? plannerAnchor;
+  const dashboardNow = useSessionClock(mode === "board", false) ?? clientNowMs;
+  const dashboardDate = dashboardNow ? localDateISO(new Date(dashboardNow)) : clientToday;
+  const dashboardTomorrow = dashboardDate ? addDaysISO(dashboardDate, 1) : "";
+  const inventory = dashboardInventory(dashboardCommitments, inventoryFilters,
+    task => matchesFocus(focusConfig, selectedFocusId, task.courseId) &&
+      matchesInventoryFocus(task, inventoryFocus, dashboardDate) &&
+      (!inventoryFilters.attentionOnly || attentionIncludedCategoryIdSet.has(task.courseId)), isAttentionDeferred);
   const plannerVisibleRange = useMemo(() => {
+    if (mode === "board" && dashboardDate) return { start: dashboardDate, end: dashboardDate };
     if (plannerView === "day") return { start: plannerAnchor, end: plannerAnchor };
     if (plannerView === "week") return { start: plannerWeekStart, end: plannerWeekEnd };
     if (plannerView === "month") {
@@ -7368,7 +7254,7 @@ useEffect(() => {
     if (plannerView === "three_month") return plannerThreeMonthVisibleRange;
     return { start: `${plannerYearLabel}-01-01`, end: `${plannerYearLabel}-12-31` };
   }, [
-    plannerAnchor,
+    mode, dashboardDate, plannerAnchor,
     plannerMonthDays,
     plannerThreeMonthVisibleRange,
     plannerView,
@@ -7735,6 +7621,15 @@ useEffect(() => {
   }, [timeLogs]);
 
   const loggerNow = useSessionClock(mode === "logger", openTimeLogs.length > 0);
+  const dashboardClosedIndex = useMemo(() => indexLoggerDays(mode === "board" ? closedTimeLogs : []), [closedTimeLogs, mode]);
+  const dashboardLogs = useMemo(() => indexLiveLoggerDays(dashboardClosedIndex, mode === "board" ? openTimeLogs : [], dashboardNow || null), [dashboardClosedIndex, openTimeLogs, dashboardNow, mode]);
+  const dashboardHours = timeLogsLoaded && labLoggerState !== "unavailable" && labLoggerState !== "loading"
+    ? (dashboardLogs.get(dashboardDate) ?? []).reduce((total, session) => total + session.hours, 0) : null;
+  const completedRecords = activeTasks.filter(task => task.status === "completed");
+  const datedCompletions = completedRecords.filter(task => task.completedAt && Number.isFinite(Date.parse(task.completedAt)));
+  const knownCompletionsToday = datedCompletions.filter(task => localDateISO(new Date(task.completedAt!)) === dashboardDate).length;
+  const completionDatesIncomplete = datedCompletions.length < completedRecords.length;
+  const completionCount = knownCompletionsToday || (tasksLoaded && !completionDatesIncomplete ? 0 : null);
   const loggerToday = loggerNow === null ? clientToday : localDateISO(new Date(loggerNow));
   const firstLoggerDate = useMemo(() => timeLogs.reduce<string | undefined>((first, log) => !first || log.date < first ? log.date : first, undefined), [timeLogs]);
   const loggerDays = useMemo(() => mode === "logger" ? loggerDateList(loggerDateRange.start, loggerDateRange.end) : [], [loggerDateRange, mode]);
@@ -7979,10 +7874,6 @@ useEffect(() => {
     setLoggerBreakdownExpanded(false);
   }, [loggerBreakdownMode, loggerDateRange.end, loggerDateRange.start, loggerTaskFilter]);
 
-  function openNewTaskForCourse(courseId: string) {
-    setNewCourseId(courseId);
-    setNewOpen(true);
-  }
 
   function resetCategoryDraft() {
     setEditingCategory(null);
@@ -8174,7 +8065,6 @@ useEffect(() => {
     if (!(await confirmTaskSave(t))) return;
     setTasks((prev) => [t, ...prev.filter((item) => item.id !== t.id)]);
     newTaskSaveId.current = null;
-
     // reset
     setNewTitle("");
     setNewCommitment(undefined);
@@ -9687,6 +9577,43 @@ useEffect(() => {
           ? item.event.id
           : item.task.id;
     return `${prefix}-${item.sourceType}-${id}`;
+  }
+
+  function renderUnifiedInventory() {
+    function rows(items: typeof dashboardCommitments) {
+      return items.length ? <ol className="divide-y divide-slate-100">{items.map(({ task, total }) => {
+        const category = categoryById[task.courseId];
+        const section = attentionSection(task);
+        const invested = activityTotals.get(task.id);
+        const categoryLabel = courseLabel(task.courseId);
+        const activity = invested?.lastDate
+          ? `Last worked ${formatDashboardTaskDate(invested.lastDate, dashboardDate, dashboardTomorrow).replace(/^Today$/, "today")}`
+          : null;
+        const estimate = task.durationHrs && Number.isFinite(task.durationHrs) && task.durationHrs > 0 ? `${taskTimeLabel(task.durationHrs)} estimated` : null;
+        const context = section === "deadlines" && task.due
+          ? `${formatDashboardTaskDate(task.due, dashboardDate, dashboardTomorrow)} · ${categoryLabel}`
+          : [categoryLabel, activity ?? (section === "actions" ? estimate : null)].filter(Boolean).join(" · ");
+        return <li key={task.id}><button type="button" onClick={() => { setAttentionDeferralError(null); setAttentionActionTaskId(task.id); }}
+          className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-1 py-1.5 text-left hover:bg-slate-50">
+          <span title={courseLabel(task.courseId)}>{category ? <CategoryIdentity category={category} iconOnly /> : <Shapes className="size-5" aria-hidden />}</span>
+          <span className="min-w-0"><span className="block font-semibold text-slate-950 [overflow-wrap:anywhere]">{task.title}</span>
+            <span className="block truncate text-xs text-slate-500" title={context}>{context}</span>
+            <span aria-hidden className="mt-1 block h-1 rounded-full bg-slate-100"><span className="block h-full rounded-full" style={{ width: `${total}%`, backgroundColor: assignedLoggerColour(category?.colour) ?? "#94a3b8" }} /></span>
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-slate-400" aria-hidden />
+        </button></li>;
+      })}</ol> : <p className="py-2 text-xs text-slate-500">No matching tasks.</p>;
+    }
+    const groups = inventoryFilters.group === "category"
+      ? [...new Set(inventory.active.map(({ task }) => task.courseId))].map(id => ({ id, title: courseLabel(id), members: inventory.active.filter(({ task }) => task.courseId === id) }))
+      : ([["deadlines", "Deadlines"], ["actions", "Actions"], ["ongoing", "Ongoing activities"]] as const)
+        .map(([id, title]) => ({ id, title, members: inventory.active.filter(({ task }) => attentionSection(task) === id) }));
+    return <>{groups.map(({ id, title, members }) => <section key={id} aria-label={title} className="rounded-2xl bg-white px-3 py-2">
+      <h3 className="text-xs font-semibold text-slate-700">{title}</h3>{rows(members)}
+    </section>)}
+    {([["Completed", inventory.completed], ["Deferred", inventory.deferred]] as const).map(([label, members]) =>
+      <details key={label} className="rounded-2xl bg-slate-50 px-3"><summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">{label} ({members.length})</summary>{rows(members)}</details>)}
+    </>;
   }
 
   function openPlannerDateItem(item: PlannerDateItem) {
@@ -11435,164 +11362,40 @@ useEffect(() => {
             </LoggerAllLogs>
           </div>
         ) : (
-          <div className="mt-3 min-w-0 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] xl:items-start xl:gap-8">
-            <div className="min-w-0">
-            <div className="grid max-w-sm grid-cols-2 rounded-full bg-slate-200/80 p-1" role="group" aria-label="Dashboard view">
-              {(["attention", "categories"] as const).map((view) => (
-                <button key={view} type="button" aria-pressed={dashboardView === view}
+          <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] xl:items-start">
+            <DashboardToday date={dashboardDate} now={dashboardNow} items={dashboardDate ? plannerAgendaItems(dashboardDate) : []}
+              plannerReady={dashboardPlannerReady && dashboardGoogleReady && plannerPreferenceAccess !== null} appearance={plannerAgendaAppearance} openEvent={openPlannerDateItem}
+              go={view => {
+                if (view === "planner") { setPlannerView("day"); setPlannerAnchorDate(dashboardDate); }
+                if (view === "logger") { setLoggerRangeMode("day"); setLoggerAnchorDate(dashboardDate); }
+                setMode(view);
+              }} hours={dashboardHours} completions={completionCount} completionDatesIncomplete={completionDatesIncomplete} intakes={focusIntakeTimes}
+              signalsReady={medicationTrackerLoad} formatHours={formatLoggedTime} />
+            <section className="grid min-w-0 gap-2" aria-label="Tasks inventory">
+              <header><h2 className="text-base font-semibold text-slate-950">Your tasks</h2><p className="text-xs text-slate-600">Find what needs your attention</p></header>
+              <div className="flex min-w-0 gap-2">
+                <input type="search" aria-label="Search Dashboard tasks" placeholder="Search tasks"
+                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base"
+                  value={inventoryFilters.search} onChange={event => setInventoryFilters(current => ({ ...current, search: event.target.value }))} />
+                <button type="button" aria-label="Advanced task filters" className="min-h-11 shrink-0 rounded-full bg-slate-100 px-3 text-sm font-medium"
+                  onClick={() => setInventoryDraft({ ...inventoryFilters, focusGroup: selectedFocusId })}>Filters</button>
+              </div>
+              <div role="group" aria-label="Task focus" className="grid grid-cols-4 gap-1.5 py-1">
+                {inventoryFocusOptions.map(focus => <button key={focus} type="button" aria-pressed={inventoryFocus === focus}
+                  className="min-h-9 min-w-0 rounded-full bg-slate-100 px-1 text-xs font-medium aria-pressed:bg-slate-900 aria-pressed:text-white"
                   onClick={() => {
-                    setDashboardView(view);
-                    setDashboardCategoryId(null);
-                    localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:dashboard-view`, view);
-                  }}
-                  className={`min-h-9 rounded-full px-3 text-sm font-medium capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500 ${dashboardView === view ? "bg-slate-900 text-white" : "text-slate-700"}`}>
-                  {view}
-                </button>
-              ))}
-            </div>
-
-            {dashboardView === "attention" ? (
-              <section className="mt-3 w-full min-w-0 max-w-3xl" aria-label="Ranked attention list">
-                <div ref={focusStripRef} role="group" aria-label="Focus groups" className="relative -mx-0.5 mb-2 flex max-w-full gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 py-1">
-                  {[{ id: "all", name: "All" }, ...focusConfig.groups].map(({ id, name }) => (
-                    <button key={id} type="button" aria-pressed={selectedFocusId === id}
-                      className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-500 ${selectedFocusId === id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}
-                      onClick={() => {
-                        setFocusId(id);
-                        setAttentionDeferralError(null);
-                        localStorage.setItem(focusSelectionKey, id);
-                      }}>{name}</button>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between border-b border-slate-200/70 pb-1">
-                  <span className="text-xs font-medium text-slate-600">Priority order</span>
-                  <AttentionWeightsPopover weights={weights} onChange={setWeights} />
-                </div>
-                {([
-                  ["deadlines", "Deadlines"], ["actions", "Actions"], ["ongoing", "Ongoing activities"],
-                ] as const).map(([section, title]) => (
-                  <section key={section} aria-label={title} className="mt-3">
-                    <h2 className="border-b border-slate-200/70 pb-1 text-xs font-semibold text-slate-700">{title}</h2>
-                    {renderDashboardRows(
-                      dashboardAttentionTasks.filter(({ task }) => attentionSection(task) === section),
-                      (task) => {
-                        setAttentionDeferralError(null);
-                        setAttentionActionTaskId(task.id);
-                      }, true,
-                    )}
-                  </section>
-                ))}
-                {deferredAttentionTasks.length > 0 ? (
-                  <details className="mt-4 rounded-2xl bg-slate-50 px-3">
-                    <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-slate-700">
-                      Deferred tasks <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs tabular-nums">{deferredAttentionTasks.length}</span>
-                    </summary>
-                    <ul className="divide-y divide-slate-200">
-                      {deferredAttentionTasks.map(({ task }) => (
-                        <li key={task.id} className="flex items-center justify-between gap-2 py-2">
-                          <span className="min-w-0 break-words text-sm text-slate-800">{task.title}</span>
-                          <button type="button" aria-label={`Restore ${task.title}`} disabled={Boolean(attentionDeferralSavingId)}
-                            className="min-h-9 shrink-0 rounded-full bg-white px-3 text-xs font-medium text-slate-700 disabled:opacity-50"
-                            onClick={() => void changeAttentionDeferral(task.id, false)}>Restore</button>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-                {!attentionActionTask && attentionDeferralError ? <p role="alert" className="mt-2 text-xs text-rose-700">{attentionDeferralError}</p> : null}
-              </section>
-            ) : selectedDashboardCategory ? (
-              <section className="mt-4 max-w-3xl" aria-label="Ranked category tasks">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2">
-                  <button type="button" onClick={() => setDashboardCategoryId(null)}
-                    className="flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-800">
-                    <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden />
-                    <span className="break-words">{categoryHeaderName(selectedDashboardCategory.category)}</span>
-                  </button>
-                  <button type="button" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-slate-100"
-                    aria-label="New task in this category" onClick={() => openNewTaskForCourse(selectedDashboardCategory.category.id)}>
-                    <Plus className="h-4 w-4" aria-hidden />
-                  </button>
-                </div>
-                {renderDashboardRows(selectedDashboardCategory.rows)}
-              </section>
-            ) : (
-              <section className="mt-4 grid auto-rows-fr grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4" aria-label="Active categories">
-                {dashboardCategories.map(({ category, rows, total }) => {
-                  const Icon = categoryIcon(category);
-                  const appearance = categoryAppearance(category.colour);
-                  const swatch = categoryHeaderColourClass(category.colour).slice(3);
-                  const assignedColour = appearance.style?.backgroundColor ??
-                    (swatch.startsWith("[") ? swatch.slice(1, -1) : `var(--color-${swatch})`);
-                  const isEmpty = rows.length === 0;
-                  const cardStyle = isEmpty
-                    ? { backgroundColor: `color-mix(in srgb, ${assignedColour} 20%, white)` }
-                    : appearance.style;
-                  return (
-                    <button key={category.id} type="button" onClick={() => setDashboardCategoryId(category.id)}
-                      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-3 rounded-[18px] p-3 text-left hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 sm:min-h-[120px] sm:p-4 ${isEmpty ? "text-slate-600" : appearance.className}`} style={cardStyle}>
-                      <span className="flex min-w-0 items-start gap-2">
-                        <span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-white" aria-hidden>
-                          <Icon className="h-3 w-3 [filter:drop-shadow(0_0_0.45px_#334155)]" style={{ color: assignedColour }} />
-                        </span>
-                        <span className="min-w-0 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-base">{categoryHeaderName(category)}</span>
-                      </span>
-                      <span className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1 text-[11px] font-medium tabular-nums sm:text-xs">
-                        <span>{rows.length} {rows.length === 1 ? "task" : "tasks"}</span>
-                        <span className="inline-flex items-center gap-1" aria-label={`Combined attention score ${Math.round(total)}`}>
-                          <Activity className="h-3.5 w-3.5" aria-hidden />{Math.round(total)}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-                {!dashboardCategories.length ? <p className="col-span-2 py-4 text-sm text-slate-500">No active categories.</p> : null}
-              </section>
-            )}
-            </div>
-            <aside aria-label="Dashboard summary" className="hidden min-w-0 self-start rounded-2xl border border-slate-200/70 bg-slate-50/60 px-5 xl:block">
-              <section className="py-4">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Target className="h-4 w-4 text-slate-500" aria-hidden />Focus</h2>
-                {focusSummary.top ? (
-                  <div className="mt-3 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs text-slate-500">Highest attention</div>
-                      <div className="mt-1 break-words text-sm font-medium text-slate-900">{focusSummary.top.task.title}</div>
-                    </div>
-                    <span className={`rounded-full bg-white px-2 py-0.5 text-sm font-semibold tabular-nums ${dashboardScoreColour(focusSummary.top.total).text}`}>{Math.round(focusSummary.top.total)}</span>
-                  </div>
-                ) : <p className="mt-2 text-xs text-slate-500">No tasks in focus</p>}
-              </section>
-              <section className="border-t border-slate-200/70 py-4">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><CalendarDays className="h-4 w-4 text-slate-500" aria-hidden />This week</h2>
-                <dl className="mt-2 grid gap-2 text-sm text-slate-600">
-                  {[
-                    ["Due this week", focusSummary.due],
-                    ["Actions", focusSummary.actions],
-                    ["Ongoing activities", focusSummary.ongoing],
-                    ["In progress", focusSummary.inProgress],
-                    ["Deferred", focusSummary.deferred],
-                  ].map(([label, count]) => (
-                    <div key={label} className="flex justify-between gap-2">
-                      <dt>{label}</dt><dd className="font-medium tabular-nums text-slate-900">{count}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-              <section className="border-t border-slate-200/70 py-4">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Activity className="h-4 w-4 text-slate-500" aria-hidden />Top categories</h2>
-                {focusTopCategories.length ? (
-                  <ol className="mt-2 grid gap-2">
-                    {focusTopCategories.map(({ category, total }) => (
-                      <li key={category.id} className="flex min-w-0 items-center justify-between gap-2 text-xs text-slate-700">
-                        <CategoryIdentity category={category} compact wrap />
-                        <span className="shrink-0 font-medium tabular-nums text-slate-900" aria-label={`Combined attention score ${Math.round(total)}`}>{Math.round(total)}</span>
-                      </li>
-                    ))}
-                  </ol>
-                ) : <p className="mt-2 text-xs text-slate-500">No active categories in focus</p>}
-              </section>
-            </aside>
+                    setInventoryFocus(focus);
+                    if ((focus === "Today" || focus === "Upcoming") && inventoryFilters.status === "completed") {
+                      setInventoryFilters(current => ({ ...current, status: "all" }));
+                    }
+                  }}>{focus}</button>)}
+              </div>
+              {selectedFocusId !== "all" ? <button type="button" className="justify-self-start rounded-full bg-slate-100 px-2.5 py-1 text-xs"
+                onClick={() => { setFocusId("all"); localStorage.setItem(focusSelectionKey, "all"); }}
+                aria-label="Clear focus group filter">{focusConfig.groups.find(group => group.id === selectedFocusId)?.name} ×</button> : null}
+              {renderUnifiedInventory()}
+              {!attentionActionTask && attentionDeferralError ? <p role="alert" className="text-xs text-rose-700">{attentionDeferralError}</p> : null}
+            </section>
           </div>
         )}
 
@@ -13639,7 +13442,26 @@ useEffect(() => {
         </div>
       </Modal>
 
-      <Modal open={Boolean(attentionActionTask)} title="Task actions" ariaLabel="Task actions" compact hideHeader
+      <Modal open={Boolean(inventoryDraft)} title="Task filters" ariaLabel="Task filters" compact viewportCentered bottomSheet onClose={() => setInventoryDraft(null)}>
+        {inventoryDraft ? <div className="grid gap-2">
+          <Field label="Group by"><select aria-label="Group by" className="min-h-10 rounded-xl bg-slate-100 px-2 text-base" value={inventoryDraft.group} onChange={event => setInventoryDraft({ ...inventoryDraft, group: event.target.value as InventoryFilters["group"] })}><option value="commitment">Commitment</option><option value="category">Category</option></select></Field>
+          <Field label="Sort by"><select aria-label="Sort by" className="min-h-10 rounded-xl bg-slate-100 px-2 text-base" value={inventoryDraft.sort} onChange={event => setInventoryDraft({ ...inventoryDraft, sort: event.target.value as InventoryFilters["sort"] })}><option value="attention">Attention</option><option value="title">Title</option><option value="deadline">Deadline</option></select></Field>
+          <Field label="Status"><select aria-label="Status" className="min-h-10 rounded-xl bg-slate-100 px-2 text-base" value={inventoryDraft.status} onChange={event => setInventoryDraft({ ...inventoryDraft, status: event.target.value })}><option value="all">All</option><option value="to_do">To do</option><option value="in_progress">In progress</option><option value="frozen">Frozen</option><option value="completed">Completed</option></select></Field>
+          <Field label="Focus group"><select aria-label="Focus group" className="min-h-10 rounded-xl bg-slate-100 px-2 text-base"
+            value={inventoryDraft.focusGroup} onChange={event => setInventoryDraft({ ...inventoryDraft, focusGroup: event.target.value })}>
+            <option value="all">All</option>{focusConfig.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select></Field>
+          <Field label="Category"><select aria-label="Category" className="min-h-10 rounded-xl bg-slate-100 px-2 text-base" value={inventoryDraft.category} onChange={event => setInventoryDraft({ ...inventoryDraft, category: event.target.value })}><option value="all">All</option>{categories.map(category => <option key={category.id} value={category.id}>{categoryHeaderName(category)}</option>)}</select></Field>
+          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={inventoryDraft.attentionOnly} onChange={event => setInventoryDraft({ ...inventoryDraft, attentionOnly: event.target.checked })} />Only attention-enabled categories</label>
+          <AttentionWeightsPopover weights={weights} onChange={setWeights} />
+          <div className="flex justify-end gap-2"><button type="button" className="min-h-10 rounded-full bg-slate-100 px-3 text-sm" onClick={() => setInventoryDraft({ ...inventoryDefaults, focusGroup: "all" })}>Reset</button><button type="button" className="min-h-10 rounded-full bg-slate-900 px-3 text-sm text-white" onClick={() => { const { focusGroup, ...filters } = inventoryDraft;
+            if (filters.status === "completed" && (inventoryFocus === "Today" || inventoryFocus === "Upcoming")) setInventoryFocus("All");
+            setFocusId(focusGroup); localStorage.setItem(focusSelectionKey, focusGroup);
+            setInventoryFilters(filters); setInventoryDraft(null); }}>Apply</button></div>
+        </div> : null}
+      </Modal>
+
+      <Modal open={Boolean(attentionActionTask)} title="Task details" ariaLabel="Task details" compact hideHeader viewportCentered bottomSheet
         onClose={() => { if (!attentionDeferralSavingId) setAttentionActionTaskId(null); }}>
         {attentionActionTask ? (
           <div className="grid min-w-0 gap-3">
@@ -13650,16 +13472,39 @@ useEffect(() => {
                 className="grid h-9 w-9 place-items-center rounded-full text-slate-600 hover:bg-slate-100"
                 onClick={() => setAttentionActionTaskId(null)}><X className="h-4 w-4" aria-hidden /></button>
             </div>
+            <dl className="grid grid-cols-2 gap-2 text-xs text-slate-600">
+              {[
+                ["Category", courseLabel(attentionActionTask.courseId)],
+                ["Status", attentionActionTask.status.replaceAll("_", " ")],
+                ["Priority", attentionActionTask.priority],
+                ["Difficulty", attentionActionTask.difficulty],
+                ["Deadline", attentionActionTask.due ? formatDashboardTaskDate(attentionActionTask.due, dashboardDate, dashboardTomorrow) : null],
+                ["Estimate", attentionActionTask.durationHrs ? taskTimeLabel(attentionActionTask.durationHrs) : null],
+                ["Invested", activityTotals.has(attentionActionTask.id) ? taskTimeLabel(activityTotals.get(attentionActionTask.id)!.hours) : null],
+              ].map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd className="capitalize [overflow-wrap:anywhere]">{value ?? "—"}</dd></div>)}
+            </dl>
+            {attentionActionTask.notes ? <p className="whitespace-pre-wrap text-sm text-slate-600 [overflow-wrap:anywhere]">{attentionActionTask.notes}</p> : null}
+            <details className="text-xs text-slate-600"><summary className="min-h-9 cursor-pointer py-2 font-medium">Attention breakdown</summary>
+              {Object.entries(attentionComponents(attentionActionTask, weights)).map(([factor, contribution]) => <p key={factor} className="capitalize">{factor} · {Math.round(contribution / 100 * 10) / 10} points</p>)}
+              <p>Total · {Math.round(urgencyScore(attentionActionTask, weights))} points</p>
+            </details>
             {[
               { label: "Edit task", Icon: SquarePen, action: () => openEdit(attentionActionTask) },
-              { label: "Mark as completed", Icon: CircleCheck, action: () => completeTask(attentionActionTask.id) },
+              { label: attentionActionTask.status === "completed" ? "Reopen task" : "Mark as completed", Icon: CircleCheck, action: () => attentionActionTask.status === "completed" ? restoreTask(attentionActionTask.id) : completeTask(attentionActionTask.id) },
               { label: "Log time", Icon: Clock3, action: () => openLogTime(attentionActionTask.id) },
-              { label: "Defer task", Icon: Pause, action: null },
+              ...(attentionActionTask.status === "completed" ? [] : [
+                { label: isAttentionDeferred(attentionActionTask) || attentionActionTask.status === "frozen" ? "Reactivate task" : "Defer task", Icon: Pause, action: null },
+              ]),
             ].map(({ label, Icon, action }) => (
               <button key={label} type="button" disabled={Boolean(attentionDeferralSavingId) || (!action && !tasksLoaded)}
                 className="flex min-h-10 items-center gap-2 rounded-full bg-slate-100 px-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-200 disabled:opacity-50"
                 onClick={() => {
-                  if (!action) { void changeAttentionDeferral(attentionActionTask.id, true); return; }
+                  if (!action) {
+                    if (isAttentionDeferred(attentionActionTask)) void changeAttentionDeferral(attentionActionTask.id, false);
+                    else if (attentionActionTask.status === "frozen") { restoreTask(attentionActionTask.id); setAttentionActionTaskId(null); }
+                    else void changeAttentionDeferral(attentionActionTask.id, true);
+                    return;
+                  }
                   setAttentionActionTaskId(null);
                   action();
                 }}><Icon className="h-4 w-4 shrink-0" aria-hidden />{label}</button>
@@ -13793,7 +13638,7 @@ useEffect(() => {
             <TaskEditorFields task={draft} categories={categories.filter(c=>!c.archived||c.id===draft.courseId)} logged={loggedHoursByTask[draft.id] ?? 0} checklistReady={checklistReady} disabled={taskFormSaving} onChange={changes=>setDraft(changes.status ? applyTaskStatus({...draft,...changes},changes.status) : {...draft,...changes})} />
 
 
-            {mode === "planner" && editingPlannerTaskDeadline && draft.due ? <PlannerClassificationEditor
+            {(mode === "planner" || mode === "board") && editingPlannerTaskDeadline && draft.due ? <PlannerClassificationEditor
               item={{ sourceType: "task_deadline", task: draft, date: draft.due }} preferences={plannerPreferences}
               ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} onHide={closeTaskEdit} /> : null}
             {taskFormError ? <div role="alert" className="text-xs text-rose-600">{taskFormError}</div> : null}
