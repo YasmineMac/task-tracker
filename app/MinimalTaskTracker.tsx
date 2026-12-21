@@ -28,6 +28,8 @@ import { summarizeDashboardFocus } from "./dashboardFocusSummary";
 import { FocusGroupManagement } from "./FocusGroupManagement";
 import { initialFocusConfig, matchesFocus, type FocusConfig } from "./focusGroups";
 import { loadFocusGroups, saveFocusGroups } from "./focusGroupStore";
+import { createPortal } from "react-dom";
+import { matchesLoggerDestination, recentLoggerDestinations } from "./logger/loggerDestinations";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { taskChecklistAvailable } from "./taskStore/supabaseTaskStore";
 import { createLoggerOnlyTask, loadLoggerOnlyTasks } from "./taskStore/loggerOnlyTaskStore";
@@ -4360,6 +4362,7 @@ function Modal({
   compact = false,
   hideHeader = false,
   signalsSheet = false,
+  viewportCentered = signalsSheet,
 }: {
   open: boolean;
   title: string;
@@ -4372,31 +4375,33 @@ function Modal({
   compact?: boolean;
   hideHeader?: boolean;
   signalsSheet?: boolean;
+  viewportCentered?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number } | null>(null);
+  const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number; keyboard: boolean } | null>(null);
   useEffect(() => {
-    if (!open || (!softBackdrop && !signalsSheet)) return;
+    if (!open || (!softBackdrop && !viewportCentered)) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     const focusable = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]') ?? []);
-    focusable()[0]?.focus();
+    if (viewportCentered) dialogRef.current?.focus({ preventScroll: true });
+    else focusable()[0]?.focus({ preventScroll: true });
     const trapFocus = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
-      if (signalsSheet && Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== dialogRef.current) return;
+      if (viewportCentered && Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== dialogRef.current) return;
       const items = focusable(), first = items[0], last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last?.focus({ preventScroll: true }); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus({ preventScroll: true }); }
     };
     document.addEventListener("keydown", trapFocus);
-    return () => { document.removeEventListener("keydown", trapFocus); previousFocus?.focus(); };
-  }, [open, softBackdrop, signalsSheet]);
+    return () => { document.removeEventListener("keydown", trapFocus); previousFocus?.focus({ preventScroll: true }); };
+  }, [open, softBackdrop, viewportCentered]);
   useEffect(() => {
-    if (!open || !keyboardSafe || !window.visualViewport || !window.matchMedia("(max-width: 639px)").matches) {
+    if (!open || (!keyboardSafe && !viewportCentered) || !window.visualViewport || !window.matchMedia("(max-width: 639px)").matches) {
       setVisibleViewport(null);
       return;
     }
     const viewport = window.visualViewport;
-    const update = () => setVisibleViewport({ height: viewport.height, top: viewport.offsetTop });
+    const update = () => setVisibleViewport({ height: viewport.height, top: viewport.offsetTop, keyboard: window.innerHeight - viewport.height > 120 });
     update();
     viewport.addEventListener("resize", update);
     viewport.addEventListener("scroll", update);
@@ -4404,41 +4409,42 @@ function Modal({
       viewport.removeEventListener("resize", update);
       viewport.removeEventListener("scroll", update);
     };
-  }, [open, keyboardSafe]);
+  }, [open, keyboardSafe, viewportCentered]);
   useEffect(() => {
     if (!open) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (signalsSheet && Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== dialogRef.current) return;
-      if (signalsSheet) event.preventDefault();
+      if (viewportCentered && Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) !== dialogRef.current) return;
+      if (viewportCentered) event.preventDefault();
       onClose();
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, signalsSheet]);
+  }, [open, onClose, viewportCentered]);
 
   if (!open) return null;
   const taskEditor = ariaLabel === "Edit task" || ariaLabel === "New task";
 
-  return (
-    <div className={`fixed inset-0 z-50 flex ${signalsSheet ? "signals-sheet items-end sm:items-center" : "items-center"} justify-center px-4 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
+  const modal = (
+    <div className={`fixed inset-0 flex items-center justify-center px-4 ${signalsSheet ? "signals-sheet" : ""} ${viewportCentered ? `z-[60] h-dvh min-w-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${visibleViewport?.keyboard ? "pb-2" : "pb-[var(--mobile-navigation-height)] md:pb-4"}` : `z-50 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
       <div
         className={`absolute inset-0 bg-black/30 ${softBackdrop ? "backdrop-blur-sm" : ""}`}
         onClick={onClose}
         aria-hidden="true"
       />
-      <div ref={dialogRef} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? "max-w-[400px] rounded-[28px] border-white/80 bg-white/95 shadow-lg" : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
+      <div ref={dialogRef} tabIndex={viewportCentered ? -1 : undefined} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={!viewportCentered && visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${viewportCentered ? "max-h-full" : keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? "max-w-[400px] rounded-[28px] border-white/80 bg-white/95 shadow-lg" : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
         {!hideHeader ? <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
           <div className="text-sm font-semibold text-slate-900">{title}</div>
-          {softBackdrop || signalsSheet ? <button type="button" aria-label={signalsSheet ? `Close ${title}` : "Close coffee choices"} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
+          {softBackdrop || viewportCentered ? <button type="button" aria-label={viewportCentered ? `Close ${title}` : "Close coffee choices"} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
         </div> : null}
-        <div className={`${footer ? "min-h-0 " : ""}min-w-0 overflow-y-auto ${taskEditor ? "overscroll-contain [touch-action:pan-y_pinch-zoom] px-4" : "px-5"} py-4`}>{children}</div>
+        <div className={`${footer || viewportCentered ? "min-h-0 " : ""}min-w-0 overflow-y-auto ${viewportCentered ? "overscroll-contain" : ""} ${taskEditor ? "overscroll-contain [touch-action:pan-y_pinch-zoom] px-4" : "px-5"} ${signalsSheet && hideHeader ? "py-3 sm:py-4" : "py-4"}`}>{children}</div>
         {footer ? <div className={`shrink-0 px-5 py-3 ${compact ? "" : "border-t border-slate-100"}`}>{footer}</div> : null}
       </div>
     </div>
   );
+  return viewportCentered ? createPortal(modal, document.body) : modal;
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -4643,19 +4649,48 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
   );
 }
 
-function LoggerTaskSelector({ tasks, categories, taskId, onChange, disabled, customReady, onCreate }: { tasks: Task[]; categories: Category[]; taskId: string; onChange: (id: string) => void; disabled: boolean; customReady: boolean; onCreate: (title: string, categoryId: string) => Promise<Task | null> }) {
+function LoggerTaskSelector({ tasks, categories, recent, taskId, onChange, disabled, customReady, onCreate }: { tasks: Task[]; categories: Category[]; recent?: Task[]; taskId: string; onChange: (id: string) => void; disabled: boolean; customReady: boolean; onCreate: (title: string, categoryId: string) => Promise<Task | null> }) {
   const selected = tasks.find(task => task.id === taskId);
   const [categoryId, setCategoryId] = useState(selected?.courseId ?? "");
   const [expanded, setExpanded] = useState(!selected);
   const [customOpen, setCustomOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [query, setQuery] = useState("");
+  const searching = Boolean(query.trim());
+  const categoryLabels = new Map(categories.map(category => [category.id, category.label]));
+  const matches = searching ? tasks.filter(task => matchesLoggerDestination(query, task.title, categoryLabels.get(task.courseId) ?? "")) : [];
+  const matchingCategories = searching ? categories.filter(category => !category.archived && matchesLoggerDestination(query, category.label)) : [];
+  function browse(id: string) {
+    setCategoryId(id); setExpanded(false); setCustomOpen(false); setTitle(""); setQuery("");
+    if (selected?.courseId !== id) onChange("");
+  }
+  function choose(id: string) {
+    onChange(id); setQuery(""); setCustomOpen(false); setTitle("");
+  }
+  function destination(task: Task) {
+    return <button type="button" key={task.id} aria-pressed={taskId === task.id} onClick={() => choose(task.id)}
+      className="min-w-0 rounded-xl border border-slate-100 px-3 py-2 text-left text-sm [overflow-wrap:anywhere] aria-pressed:bg-slate-100">
+      <span className="font-medium">{task.title}</span>
+      <span className="block text-xs text-slate-500">{categoryLabels.get(task.courseId)}</span>
+    </button>;
+  }
   useEffect(() => { if (selected) { setCategoryId(selected.courseId); setExpanded(false); } }, [taskId, selected?.courseId]);
   const visibleTasks = tasks.filter(task => task.courseId === categoryId);
   return <fieldset disabled={disabled} className="grid min-w-0 gap-3">
+    {recent?.length && !searching ? <div role="group" aria-label="Recent logging destinations" className="grid gap-1">
+      <h3 className="text-xs font-medium text-slate-500">Recent</h3>
+      {recent.map(destination)}
+    </div> : null}
+    <input type="search" aria-label="Search categories, tasks and projects" placeholder="Search categories, tasks and projects"
+      value={query} onChange={event => setQuery(event.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base sm:text-sm" />
+    {searching ? <div role="group" aria-label="Logging search results" className="grid gap-1.5">
+      {matchingCategories.map(category => <button key={category.id} type="button" onClick={() => browse(category.id)} className="min-h-10 justify-self-start rounded-full bg-slate-50 px-3"><CategoryIdentity category={category} compact wrap /></button>)}
+      {matches.map(destination)}
+      {!matchingCategories.length && !matches.length ? <p className="py-2 text-sm text-slate-500">No matching destinations.</p> : null}
+    </div> : <>
     <Field label="Category"><div className="flex flex-wrap gap-2">{categories.filter(category => (expanded || !categoryId || category.id === categoryId) && (!category.archived || category.id === categoryId || category.id === selected?.courseId)).map(category => <button key={category.id} type="button" aria-expanded={categoryId === category.id ? expanded : undefined} aria-pressed={categoryId === category.id} onClick={() => {
       if (categoryId === category.id && !expanded) { setExpanded(true); return; }
-      setCategoryId(category.id); setExpanded(false); setCustomOpen(false); setTitle("");
-      if (selected?.courseId !== category.id) onChange("");
+      browse(category.id);
     }} className={`flex max-w-full items-center gap-1.5 rounded-full border px-3 py-2 text-xs ${categoryId === category.id ? "border-slate-300 bg-slate-100" : "border-slate-100 bg-slate-50"}`}><CategoryIdentity category={category} compact wrap />{categoryId === category.id ? <ChevronRight className={`h-3 w-3 ${expanded ? "rotate-90" : ""}`} aria-hidden /> : null}</button>)}</div></Field>
     {categoryId ? <Field label="Task / project"><div className="grid max-h-52 min-w-0 gap-1.5 overflow-y-auto">
       {visibleTasks.map(task => <button type="button" key={task.id} aria-pressed={taskId === task.id} onClick={() => onChange(task.id)} className={`min-w-0 rounded-lg border px-3 py-2 text-left text-sm whitespace-normal break-words ${taskId === task.id ? "border-slate-900 bg-slate-100 text-slate-900" : "border-slate-100 bg-white text-slate-600"}`}>{task.title}</button>)}
@@ -4669,6 +4704,7 @@ function LoggerTaskSelector({ tasks, categories, taskId, onChange, disabled, cus
         if (task) { onChange(task.id); setCustomOpen(false); setTitle(""); }
       }} className="rounded-full bg-slate-900 px-4 text-xs font-medium text-white disabled:opacity-40">Add</button></div> : null}
     </div> : null}
+    </>}
   </fieldset>;
 }
 
@@ -11729,7 +11765,7 @@ useEffect(() => {
       </main>
 
       <div className="hidden sm:block">
-      <Modal open={medsModalMode === "alcohol"} title={editingAlcoholEntry ? "Edit alcohol" : "Log alcohol"} onClose={closeMedsModal}>
+      <Modal open={medsModalMode === "alcohol"} title={editingAlcoholEntry ? "Edit alcohol" : "Log alcohol"} ariaLabel="Alcohol logging" keyboardSafe viewportCentered onClose={closeMedsModal}>
         <div className="grid gap-3">
           {medsError ? (
             <div className="rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -11891,6 +11927,8 @@ useEffect(() => {
       <Modal
         open={medsModalMode === "dose"}
         title={editingMedicationEntry?.entryType === "input" ? "Edit dose" : "Add entry"}
+        ariaLabel="Signal dose"
+        viewportCentered
         onClose={closeMedsModal}
         keyboardSafe
       >
@@ -12092,6 +12130,8 @@ useEffect(() => {
       <Modal
         open={medsModalMode === "feeling"}
         title={editingMedicationEntry?.entryType === "observation" ? "Edit feeling" : "Add feeling"}
+        ariaLabel="Signal feeling"
+        viewportCentered
         onClose={closeMedsModal}
       >
         <div className="grid gap-3">
@@ -13652,13 +13692,13 @@ useEffect(() => {
       {mode === "meds" && feelingsToast ? <div role="status" className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-2 text-sm text-white">{feelingsToast}{undoFeelingId ? <button type="button" className="min-h-11 px-2 font-semibold" onClick={async () => { const id = undoFeelingId; if (await deleteMedicationEntry(id, SYNC_CODE, "observation")) { setMedicationEntries(current => current.filter(entry => entry.id !== id)); setUndoFeelingId(null); setFeelingsToast("Logging undone"); } else setFeelingsToast("Could not undo. Try again."); }}>Undo</button> : <button type="button" className="min-h-11 px-2" onClick={() => setFeelingsToast("")}>Close</button>}</div> : null}
 
       {/* Log Time modal */}
-      <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe onClose={() => {
+      <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe viewportCentered onClose={() => {
         if (logSubmitLock.current || loggerTaskSaveLock.current) return;
         pendingLogId.current = null; pendingLogNow.current = null; pendingLoggerTask.current = null;
         setEditingLogId(null); setEditingLogSnapshot(null); setPlannerLogSourceEventId(null); setLogOpen(false);
       }}>
         <div className="grid min-w-0 gap-4">
-          <LoggerTaskSelector key={editingLogId ?? "new-log"} tasks={logTaskOptions} categories={categories} taskId={logTaskId} onChange={setLogTaskId} disabled={logSaving || loggerTaskSaving} customReady={loggerOnlyReady} onCreate={addLoggerTask} />
+          <LoggerTaskSelector key={editingLogId ?? "new-log"} tasks={logTaskOptions} categories={categories} recent={logOpen && !editingLogId ? recentLoggerDestinations(timeLogs, logTaskOptions) : undefined} taskId={logTaskId} onChange={setLogTaskId} disabled={logSaving || loggerTaskSaving} customReady={loggerOnlyReady} onCreate={addLoggerTask} />
           {editingTimeLog && !loggerTaskById[editingTimeLog.taskId] ? <p className="text-xs text-slate-400">Unlinked / archived task</p> : null}
 
           {logTaskId && !editingTimeLog && !plannerLogSourceEventId ? (

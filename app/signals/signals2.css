@@ -10,7 +10,7 @@
 @media(prefers-reduced-motion:reduce){.signals-bloom *,.signals-phrase,.signals-enter{animation:none!important;transition:none!important}}
 .signals-two,.signals-sheet{font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;letter-spacing:0}
 .signals-two{color:#0F1B2D}.signals-two input,.signals-two select,.signals-sheet input,.signals-sheet select{font-size:16px}
-.signals-sheet>[role=dialog]{animation:signals-sheet-in 420ms cubic-bezier(.32,.72,0,1) both;padding-bottom:env(safe-area-inset-bottom)}
+.signals-sheet>[role=dialog]{animation:signals-sheet-in 420ms cubic-bezier(.32,.72,0,1) both}
 @keyframes signals-sheet-in{from{opacity:0;transform:translateY(32px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.signals-sheet>[role=dialog]{animation:none!important}.signals-two *{scroll-behavior:auto!important}}
 :root[data-signals-theme=dark]{
