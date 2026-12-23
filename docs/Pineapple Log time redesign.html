@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pineapple Log time redesign</title>
+<meta name="claude:search" content="An interactive prototype of a redesigned Log time sheet for a personal time tracker, plus an app-wide light and dark theme switch. People search or pick a recent task, browse tasks grouped by category, create a new task from the search box, then start a timer, add past time or log a finished session from a pinned footer. It resembles a minimal macOS or iPhone productivity app dialog.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F3F5F8;--side:#FFFFFF;--card:#FFFFFF;--ink:#0F1B2D;--mute:#64748B;--line:#E6EAF0;--soft:#EEF1F5;--btn:#16203A;--onbtn:#FFFFFF;--scrim:rgba(15,27,45,.35);--sel:#EAF2FF}
+:root[data-theme=dark]{--bg:#0E131B;--side:#121822;--card:#18202C;--ink:#EEF2F8;--mute:#98A3B5;--line:#263042;--soft:#222B39;--btn:#EEF2F8;--onbtn:#0F1B2D;--scrim:rgba(0,0,0,.55);--sel:#1D2B45}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Inter",-apple-system,system-ui,sans-serif;transition:background .25s,color .25s;-webkit-font-smoothing:antialiased;overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2.5px solid #5FA9FF;outline-offset:2px}
+[hidden]{display:none!important}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.shell{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+.side{background:var(--side);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;gap:10px;align-items:center;margin-bottom:22px}
+.brand i{width:36px;height:36px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-style:normal;font-size:14px}
+.brand b{display:block;font-size:15px}.brand small{color:var(--mute);font-size:12px}
+.nv{border:0;background:none;display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;text-align:left;color:var(--mute);font-size:16px}
+.nv.on{background:var(--btn);color:var(--onbtn)}
+.theme{margin-top:auto;background:var(--soft);border-radius:14px;padding:4px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+.theme button{border:0;background:none;border-radius:10px;min-height:38px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;color:var(--mute)}
+.theme button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.thl{font-size:12px;color:var(--mute);margin:0 4px 6px}
+.main{padding:28px 40px}
+.mh{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.mh h1{flex:1;margin:0;font-size:30px;letter-spacing:-.02em}
+.lb{border:0;background:var(--btn);color:var(--onbtn);border-radius:99px;min-height:46px;padding:0 20px;font-weight:600;display:flex;align-items:center;gap:8px}
+.ph{background:var(--card);border-radius:20px;padding:24px;color:var(--mute)}
+.ph b{display:block;color:var(--ink);font-size:22px}
+.mtop{display:none}
+@media (max-width:760px){.shell{grid-template-columns:1fr}.side{display:none}.main{padding:16px 16px 40px}.mtop{display:flex;justify-content:flex-end;margin-bottom:8px}.mtop .theme{margin:0;width:220px}}
+</style>
+
+<div class="shell">
+  <aside class="side" aria-label="Navigation">
+    <div class="brand"><i>●●</i><div><b>Yasmine's Tracker</b><small>Personal operating system</small></div></div>
+    <button class="nv">Dashboard</button><button class="nv">Planner</button><button class="nv">Tasks</button><button class="nv on">Logger</button><button class="nv">Signals</button>
+    <div class="thl" style="margin-top:auto">Appearance</div>
+    <div class="theme" data-theme-ctl></div>
+  </aside>
+  <main class="main">
+    <div class="mtop"><div class="theme" data-theme-ctl></div></div>
+    <div class="mh"><h1>Logger</h1><button class="lb" id="open"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Log time</button></div>
+    <div class="ph"><b>74h 35m</b>Total worked in December · your existing Logger page stays as it is</div>
+    <p style="color:var(--mute);font-size:13px;margin:14px 4px">Prototype of the Log time sheet with sample tasks from your screenshot. The theme switch applies to the whole app.</p>
+  </main>
+</div>
+
+<style>
+.scrim{position:fixed;inset:0;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
+.scrim.on{opacity:1;pointer-events:auto}
+.dlg{position:fixed;z-index:31;left:50%;top:50%;width:min(420px,calc(100vw - 32px));max-height:min(640px,calc(100vh - 48px));transform:translate(-50%,-48%) scale(.98);opacity:0;pointer-events:none;transition:transform .25s cubic-bezier(.32,.72,0,1),opacity .2s;background:var(--card);border-radius:24px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.25)}
+.dlg.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+@media (max-width:760px){.dlg{left:0;right:0;top:auto;bottom:0;width:100%;max-height:88dvh;border-radius:26px 26px 0 0;transform:translateY(100%);opacity:1}.dlg.on{transform:none}}
+.dh{display:flex;align-items:center;gap:10px;padding:18px 20px 12px}
+.dh h2{flex:1;margin:0;font-size:17px}
+.xb{width:32px;height:32px;border-radius:50%;border:0;background:var(--soft);display:grid;place-items:center}
+.srch{margin:0 20px 10px;display:flex;align-items:center;gap:10px;background:var(--soft);border-radius:14px;padding:0 14px}
+.srch input{flex:1;border:0;background:none;min-height:42px;font-size:16px;outline:none}
+.srch .ic{color:var(--mute)}
+.cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 20px 10px}
+.cats::-webkit-scrollbar{display:none}
+.cat{flex:none;border:1px solid var(--line);background:var(--card);border-radius:99px;min-height:34px;padding:0 12px;font-size:13px;display:flex;align-items:center;gap:6px}
+.cat i{width:9px;height:9px;border-radius:50%}
+.cat[aria-pressed=true]{background:var(--btn);color:var(--onbtn);border-color:var(--btn)}
+.body{flex:1;overflow-y:auto;padding:4px 20px 12px;overscroll-behavior:contain}
+.sl{font-size:12px;font-weight:600;color:var(--mute);margin:10px 2px 8px;display:flex;align-items:center;gap:8px}
+.sl i{width:9px;height:9px;border-radius:50%}
+.rec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:6px}
+@media (max-width:480px){.rec{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rt{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:10px 12px;text-align:left;min-height:66px;display:flex;flex-direction:column;gap:4px;position:relative;overflow:hidden}
+.rt::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.rt b{font-weight:600;font-size:14px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.rt small{font-size:12px;color:var(--mute);margin-top:auto}
+.rt[aria-pressed=true],.row[aria-pressed=true]{background:var(--sel);border-color:#5FA9FF}
+.row{width:100%;border:1px solid transparent;background:none;border-radius:12px;display:flex;align-items:center;gap:12px;padding:12px 10px;text-align:left;font-size:15px}
+.row:hover{background:var(--soft)}
+.row i{width:8px;height:8px;border-radius:50%;flex:none}
+.tg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-top:2px}
+.tk{border:0;background:var(--soft);border-radius:16px;padding:10px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;min-height:84px;transition:background .25s}
+.tk .o{width:32px;height:32px;border-radius:50%;background:var(--c);display:grid;place-items:center;color:#fff;transition:background .25s}
+.tk .o .ic{width:15px;height:15px}
+.tk .nm{font-size:12px;font-weight:500;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.tk[aria-pressed=true]{background:var(--c);color:#0F1B2D}
+.tk[aria-pressed=true] .o{background:rgba(255,255,255,.55);color:#0F1B2D}
+.tk.cat{background:none;box-shadow:0 0 0 1px var(--line) inset}
+.tk.cat .nm{font-size:11px;overflow-wrap:normal;hyphens:auto}
+.tk.cat small{font-size:11px;color:var(--mute);margin-top:-4px}
+.bk{border:0;background:none;display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px;min-height:36px;padding:0 4px 0 0;margin-bottom:6px}
+.bk i{width:9px;height:9px;border-radius:50%}
+.tk.add .o{background:none;border:1.5px dashed var(--line);color:var(--mute)}
+.tk.add .nm{color:var(--mute);font-weight:500}
+.lnk{border:0;background:none;color:var(--mute);font-size:14px;padding:10px;min-height:44px}
+.row small{color:var(--mute);font-size:12px}
+.mk{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;flex:none}
+.row[aria-pressed=true] .mk{background:#2F7FE0;border-color:#2F7FE0;color:#fff}
+.new{width:100%;border:1.5px dashed var(--line);background:none;border-radius:12px;padding:11px 12px;text-align:left;color:var(--mute);display:flex;gap:8px;align-items:center;margin-top:6px}
+.new b{color:var(--ink);font-weight:600}
+.foot{border-top:1px solid var(--line);padding:12px 20px calc(env(safe-area-inset-bottom) + 14px);background:var(--card)}
+.picked{display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:10px;min-height:22px;color:var(--mute)}
+.picked b{color:var(--ink);font-weight:600}
+.picked i{width:9px;height:9px;border-radius:50%}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mb{border:0;background:var(--soft);border-radius:12px;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:600;font-size:13px;white-space:nowrap}
+.mb small{display:none;font-weight:400;font-size:11px;color:var(--mute)}
+.mb.pr{background:var(--btn);color:var(--onbtn)}.mb.pr small{color:inherit;opacity:.7}
+.mb:disabled{opacity:.4;cursor:default}
+.mb[aria-pressed=true]:not(.pr){box-shadow:0 0 0 2px #5FA9FF inset}
+.more{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.more label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+.more input{min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 10px;font-size:16px}
+.durs{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.durs button{border:0;background:var(--soft);border-radius:99px;min-height:34px;padding:0 12px;font-size:13px}
+.durs button[aria-pressed=true]{background:var(--btn);color:var(--onbtn)}
+.save{grid-column:1/-1;border:0;background:var(--btn);color:var(--onbtn);border-radius:14px;min-height:48px;font-weight:600}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--btn);color:var(--onbtn);border-radius:99px;padding:12px 20px;font-weight:600;font-size:14px;z-index:50;transition:.25s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.empty{color:var(--mute);font-size:14px;padding:10px 4px}
+</style>
+<div class="scrim" id="scrim"></div>
+<section class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt">
+  <div class="dh"><h2 id="dt">Log time</h2><button class="xb" id="x" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div class="srch"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="q" type="search" placeholder="Search or create a task" aria-label="Search or create a task" autocomplete="off"></div>
+  <div class="body" id="body"></div>
+  <div class="foot">
+    <div class="picked" id="picked">Pick a task to log</div>
+    <div class="modes">
+      <button class="mb pr" data-m="now" disabled>Start now<small>Timer runs</small></button>
+      <button class="mb" data-m="time" disabled>Add time<small>Start – end</small></button>
+      <button class="mb" data-m="done" disabled>Log completed<small>Just finished</small></button>
+    </div>
+    <div class="more" id="more" hidden></div>
+  </div>
+</section>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+/* theme: app-wide, remembered on this device */
+const ICON={Light:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',Dark:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',Auto:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'};
+let pref='Light';try{pref=localStorage.getItem('pa-theme')||'Light'}catch(e){}
+const mq=matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(){const dark=pref==='Dark'||(pref==='Auto'&&mq.matches);document.documentElement.dataset.theme=dark?'dark':'light';
+  $$('[data-theme-ctl]').forEach(el=>{el.innerHTML=['Light','Dark','Auto'].map(k=>`<button data-t="${k}" aria-pressed="${k===pref}"><svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px">${ICON[k]}</svg>${k}</button>`).join('');
+    el.querySelectorAll('button').forEach(b=>b.onclick=()=>{pref=b.dataset.t;try{localStorage.setItem('pa-theme',pref)}catch(e){}applyTheme()})})}
+mq.addEventListener('change',applyTheme);applyTheme();
+
+/* sample data from your Log time screenshot */
+const CAT={bloom:{n:'Project Bloomberg',c:'#F2C94C',i:'<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>'},thesis:{n:'Thesis',c:'#3FC9E0',i:'<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>'},corr:{n:'Correspondance',c:'#AAB4C3',i:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'},skill:{n:'Skillset',c:'#F08A4B',i:'<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>'}};
+let T=[
+ {id:1,n:'general tinkering 🍒🍍',cat:'bloom',last:1},{id:2,n:'Project Waterfall 🧊',cat:'bloom',last:2},{id:3,n:'Unscripted 🍒',cat:'bloom',last:3},
+ {id:4,n:'Project Pineapple 🍍',cat:'bloom',last:4},{id:5,n:'Review 04 prep',cat:'thesis',last:5},{id:6,n:'Final thesis presentation',cat:'thesis',last:6},
+ {id:7,n:'Project Aviator ✈️',cat:'bloom',last:7},{id:8,n:'Project Bloomberg 📈',cat:'bloom'},{id:9,n:'Project Florence 🔮',cat:'bloom'},{id:10,n:'Project Kiwi 🥝',cat:'bloom'},
+ {id:11,n:'Speak Leo',cat:'corr'},{id:12,n:'Contact Barcelona shipyards',cat:'corr'},{id:13,n:'SQL course',cat:'skill'}];
+let cat='all',sel=null,mode=null,dur=30,nid=50;
+let view=null;
+const cube=t=>`<button class="tk" data-id="${t.id}" aria-pressed="${sel===t.id}" style="--c:${CAT[t.cat].c}"><span class="o"><svg class="ic" viewBox="0 0 24 24">${CAT[t.cat].i}</svg></span><span class="nm">${esc(t.n)}</span></button>`;
+function draw(){const q=$('#q').value.trim().toLowerCase();let h='';
+  if(q){const list=T.filter(t=>t.n.toLowerCase().includes(q));h='<div class="tg">'+list.map(cube).join('');
+    if(!T.some(t=>t.n.toLowerCase()===q))h+=`<button class="tk add" id="create"><span class="o"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="nm">Create “${esc($('#q').value.trim())}”</span></button>`;h+='</div>'}
+  else if(view){const c=CAT[view];h=`<button class="bk" id="bk"><svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="m15 18-6-6 6-6"/></svg><i style="background:${c.c}"></i>${esc(c.n)}</button><div class="tg">${T.filter(t=>t.cat===view).map(cube).join('')||'<span class="empty">No tasks yet</span>'}</div>`}
+  else{h='<div class="tg">'+T.filter(t=>t.last).sort((a,b)=>a.last-b.last).slice(0,4).map(cube).join('')+'</div>'+
+    `<div class="sl">Categories</div><div class="tg">${Object.entries(CAT).map(([k,c])=>`<button class="tk cat" data-cat="${k}" style="--c:${c.c}"><span class="o"><svg class="ic" viewBox="0 0 24 24">${c.i}</svg></span><span class="nm">${esc(c.n)}</span><small>${T.filter(t=>t.cat===k).length}</small></button>`).join('')}</div>`}
+  $('#body').innerHTML=h;
+  $$('#body [data-id]').forEach(b=>b.onclick=()=>{sel=+b.dataset.id===sel?null:+b.dataset.id;mode=null;draw();foot()});
+  $$('#body [data-cat]').forEach(b=>b.onclick=()=>{view=b.dataset.cat;draw()});
+  const bk=$('#bk');if(bk)bk.onclick=()=>{view=null;draw()};
+  const c=$('#create');if(c)c.onclick=()=>{const t={id:nid++,n:$('#q').value.trim(),cat:view||'bloom'};T.push(t);sel=t.id;$('#q').value='';draw();foot();toast('Task created')};
+}
+function foot(){const t=T.find(x=>x.id===sel);$('#picked').hidden=true;
+  $$('.mb').forEach(b=>{b.disabled=!t;b.setAttribute('aria-pressed',b.dataset.m===mode)});
+  const m=$('#more');m.hidden=!(t&&(mode==='time'||mode==='done'));if(m.hidden)return;
+  const now=new Date(),st=new Date(now-60*60000);
+  if(mode==='time')m.innerHTML=`<label>Start<input type="time" id="st" value="${pad(st.getHours())}:${pad(st.getMinutes())}"></label><label>End<input type="time" id="en" value="${pad(now.getHours())}:${pad(now.getMinutes())}"></label><button class="save" id="sv">Save time</button>`;
+  else m.innerHTML=`<div class="durs">${[15,30,45,60,90,120].map(d=>`<button data-d="${d}" aria-pressed="${d===dur}">${d<60?d+'m':d/60+'h'}</button>`).join('')}</div><button class="save" id="sv">Log ${dur<60?dur+'m':dur/60+'h'} ending now</button>`;
+  $$('#more [data-d]').forEach(b=>b.onclick=()=>{dur=+b.dataset.d;foot()});
+  $('#sv').onclick=()=>finish(mode==='time'?`${$('#st').value}–${$('#en').value} logged`:`${dur<60?dur+'m':dur/60+'h'} logged`)}
+function finish(msg){const t=T.find(x=>x.id===sel);t.last=0;T.forEach(x=>{if(x.last)x.last++});t.last=1;close();toast(`${msg} · ${t.n}`);sel=null;mode=null}
+$$('.mb').forEach(b=>b.onclick=()=>{const m=b.dataset.m;if(m==='now'){finish('Timer started');return}mode=mode===m?null:m;foot()});
+$('#q').oninput=draw;
+function open(){$('#scrim').classList.add('on');$('#dlg').classList.add('on');$('#q').value='';view=null;draw();foot();setTimeout(()=>$('#q').focus(),200)}
+function close(){$('#scrim').classList.remove('on');$('#dlg').classList.remove('on')}
+$('#open').onclick=open;$('#x').onclick=close;$('#scrim').onclick=close;addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2400)}
+open();
+}
+</script>
+</body>
+</html>
