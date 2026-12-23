@@ -32,7 +32,6 @@
  .signals-two svg text[stroke=white]{stroke:#1b2430}
  .signals-two svg line[stroke="#334155"]{stroke:#A3ADBD}
  .signals-two svg line[stroke="#e2e8f0"]{stroke:#344050}
- .signals-sheet .signals-bloom{color:#0F1B2D!important}
  .signals-sheet .bg-rose-50{background:#351e25}
  .signals-two [data-chart-motion-key] .bg-slate-900{background:#EEF2F8!important;border-color:#EEF2F8!important}
  .signals-two [data-chart-motion-key] .border-slate-700{border-color:#A3ADBD!important}
@@ -40,5 +39,4 @@
  .signals-two [aria-label="Signals views"] button[aria-pressed=true]{color:#99E1FF}
  .signals-two [aria-label="Signals views"] button[aria-pressed=true]::after{background:#99E1FF}
  .signals-two [aria-label="Estimated level graph"] [aria-selected=true],.signals-two [aria-label="Lab views"] [aria-pressed=true]{color:#99E1FF;border-bottom-color:#99E1FF}
- .signals-two .signals-bloom[aria-pressed=false],.signals-sheet .signals-bloom[aria-pressed=false]{background:#212835!important;color:#EEF2F8!important}
 }

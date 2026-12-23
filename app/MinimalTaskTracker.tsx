@@ -6,9 +6,10 @@
 import { useChartTransition } from "./batch/useChartTransition";
 import { SignalsLab } from "./batch/SignalsLab";
 import { StateMap } from "./signals/StateMapPanel";
+import { QuickLogTile } from "./signals/QuickLogTile";
 import { SignalsThemeControl } from "./signals/SignalsThemeControl";
 import { FeelingsDetail } from "./signals/FeelingsDetail";
-import { feelingReport, reportedIndicators, matrixColour, moodPhrase, INDICATORS } from "./signals/feelingsModel";
+import { feelingReport, reportedIndicators, matrixColour, moodPhrase } from "./signals/feelingsModel";
 import { liveEffectTimeline } from "./signals/liveEffects";
 import { PhaseBars } from "./signals/PhaseBars";
 import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
@@ -3105,16 +3106,15 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
           const colour = SIGNAL_COLOURS[id];
           const active = id === "Coffee" ? Boolean(coffee) : selected.includes(id);
           const logged = loggedToday.includes(id);
-          return <button key={id} type="button" disabled={saving || Boolean(batch) || !storageReady} aria-pressed={active} aria-label={`${label}${logged ? ", logged today" : ", not logged today"}`} title={id === "Coffee" && chosenCoffee ? `${chosenCoffee.label}${coffee?.shots ? ` · ${coffee.shots} shots` : ""}` : undefined} onClick={() => {
-            if (id === "Coffee") { if (coffee) setCoffee(null); else openCoffee(); return; }
-            setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
-            setMessage("");
-          }} style={{ backgroundColor: active ? colour : "white", color: active ? "white" : "#0c2037" }} className="relative grid h-[100px] min-w-0 content-center justify-items-center gap-2 rounded-[18px] px-1 py-2 text-center text-[11px] font-medium transition-colors duration-150 disabled:opacity-60 sm:text-xs">
-            <span data-logged-today={logged} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150" style={{ backgroundColor: active ? "transparent" : colour }}>
-              <Icon className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />
-            </span>
-            <span className="max-w-full whitespace-nowrap leading-tight">{label}</span>
-          </button>;
+          return <QuickLogTile key={id} label={label} colour={colour} pressed={active} loggedToday={logged}
+            icon={<Icon className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />}
+            disabled={saving || Boolean(batch) || !storageReady} aria-label={`${label}${logged ? ", logged today" : ", not logged today"}`}
+            title={id === "Coffee" && chosenCoffee ? `${chosenCoffee.label}${coffee?.shots ? ` · ${coffee.shots} shots` : ""}` : undefined}
+            onClick={() => {
+              if (id === "Coffee") { if (coffee) setCoffee(null); else openCoffee(); return; }
+              setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+              setMessage("");
+            }} />;
         })}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
