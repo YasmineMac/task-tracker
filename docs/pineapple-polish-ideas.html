@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pineapple polish ideas</title>
+<meta name="claude:search" content="A clickable design review board for a personal productivity web app called Project Pineapple. It shows three gradient logo options with Lucide line icons, a planner with a vertical category panel and icons, a simplified editable calendar event card with automatic categories, day arrows on a dashboard card and a tidy settings sheet. It looks like a light, minimal app mockup.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F3F5F8;--card:#fff;--ink:#0F1B2D;--mute:#64748B;--line:#E6EAF0;--soft:#EEF1F5;--navy:#16203A}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Inter",-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2.5px solid #5FA9FF;outline-offset:2px}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.wrap{max-width:1120px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:32px;letter-spacing:-.02em;margin:0 0 4px}
+.lead{color:var(--mute);margin:0 0 28px}
+section{margin-bottom:40px}
+h2{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--mute);font-size:14px;margin:0 0 14px}
+.panel{background:var(--card);border-radius:22px;padding:20px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Pineapple polish ideas</h1>
+<p class="lead">Pick what you like on each part. Sample data from your screenshots.</p>
+
+<style>
+.logos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:760px){.logos{grid-template-columns:1fr}}
+.lo{border:2px solid transparent;background:var(--card);border-radius:20px;padding:18px;text-align:left}
+.lo[aria-pressed=true]{border-color:var(--navy)}
+.lo .side{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;background:var(--bg)}
+.lo b{display:block;font-size:16px;letter-spacing:-.01em}
+.lo small{display:block;font-size:12px;color:var(--mute)}
+.gt{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:radial-gradient(55% 40% at 52% 96%,#E6E6EC 0%,rgba(230,230,236,0) 75%),radial-gradient(75% 45% at 40% 78%,#86A6D2 0%,rgba(134,166,210,0) 72%),radial-gradient(70% 55% at 28% 34%,#FFAF5E 0%,rgba(255,175,94,0) 72%),radial-gradient(60% 45% at 85% 12%,#FF8770 0%,rgba(255,135,112,0) 70%),linear-gradient(180deg,#FF8E5C 0%,#F4A07E 55%,#F2A7BE 100%);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.35)}
+.gt svg{width:58%;height:58%;filter:drop-shadow(0 1px 2px rgba(120,60,40,.18))}
+.gt-l{width:96px;height:96px;border-radius:28px;box-shadow:0 10px 30px -12px var(--gl),inset 0 0 0 .5px rgba(255,255,255,.35)}
+.gt-l svg{stroke-width:1.75}
+.gt-s{width:22px;height:22px;border-radius:7px}.gt-s svg{width:64%;height:64%;filter:none}
+.lo .big{position:relative}.fav{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 1px 3px rgba(22,32,58,.12)}.fav svg{width:16px;height:16px;fill:none;stroke:#9AA3B5;stroke-width:2;stroke-linejoin:round}.fav[aria-checked=true] svg{fill:#E85D6F;stroke:#E85D6F}
+.rot .rhead{display:flex;align-items:center;gap:16px;margin-bottom:8px}.rside{background:var(--bg);padding:10px 14px;border-radius:14px;display:flex;align-items:center;gap:12px}.rside b{display:block;font-size:15px}.rside small{display:block;font-size:12px;color:var(--mute)}
+.rlive{position:relative;width:40px;height:40px;flex:none}.rl{position:absolute;inset:0;opacity:0;transform:scale(.85);transition:opacity .6s,transform .6s cubic-bezier(.3,1.4,.5,1)}.rl.in{opacity:1;transform:none}.rl:first-child{opacity:1;transform:none}
+#rotFavs .gt{width:34px;height:34px;border-radius:10px}.hint{font-size:13px;color:var(--mute)}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}@media(max-width:760px){.slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.slot{display:flex;align-items:center;gap:10px;padding:8px;border-radius:14px;border:1px solid #E6EAF0;background:#fff;text-align:left}.slot[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy)}.slot .gt{width:34px;height:34px;border-radius:10px}.slot b{display:block;font-size:13px}.slot small{display:block;font-size:11px;color:var(--mute)}
+.scrub{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}.scrub input{flex:1;min-width:140px;accent-color:#16203A}.scrub b{font-size:13px;min-width:38px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:420px}.wd{display:grid;justify-items:center;gap:4px;padding:6px 0;border-radius:12px}.wd.on{background:var(--bg)}.wd .gt{width:34px;height:34px;border-radius:10px}.wd small{font-size:11px;color:var(--mute)}
+.mix{margin-top:14px;background:var(--card);border-radius:20px;padding:14px 16px}.ml{font-size:12px;color:var(--mute);margin:4px 2px 8px}.mrow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.mx{display:flex;align-items:center;gap:7px;padding:5px 11px 5px 5px;border-radius:999px;border:1px solid #E6EAF0;background:#fff;font-size:12.5px;color:var(--ink)}.mx[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy)}
+.lo .big{display:grid;place-items:center;padding:22px 0 18px;margin-bottom:10px;border-radius:14px;background:#E6EDF6}
+.lo p{margin:12px 2px 0;font-size:13px;color:var(--mute)}
+</style>
+<section>
+<h2>1 · Logo</h2>
+<p class="sub">Soft gradient tiles with a clean white Lucide-style icon, then “Project Pineapple” with “Personal” small underneath. Tap one, mix any icon with any colour, and ♥ favourites to rotate them automatically.</p>
+<div class="logos" id="logos"></div>
+<div class="mix rot"><div class="rhead"><div class="side rside"><span id="rotLive" class="rlive"></span><div><b>Project Pineapple</b><small>Personal</small></div></div><div><b style="font-size:15px">Logo rotation</b><div class="ml" style="margin:2px 0 0" id="rotNow"></div></div></div>
+<div class="ml">Favourite icons · tap ♥ on any card</div><div class="mrow" id="rotFavs"></div>
+<div class="ml">Icon changes</div><div class="mrow" id="rotIc"></div>
+<div class="ml">Colour follows</div><div class="mrow" id="rotCo"></div>
+<div id="rotTime"><div class="ml">Your day · tap a slot to change its gradient</div><div class="slots" id="rotSlots"></div>
+<div class="scrub"><span class="ml" style="margin:0">Try a time</span><input type="range" min="0" max="23" step="1" id="rotHr" aria-label="Preview hour"><b id="rotHrL"></b><button class="mx" id="rotPlay" style="padding-left:11px">▶ Play a day</button><button class="mx" id="rotDark" style="padding-left:11px" aria-pressed="false">Dark mode</button></div></div>
+<div class="ml">This week</div><div class="week" id="rotWeek"></div>
+<p class="ml" id="rotNote" style="margin-top:6px"></p></div>
+<div class="mix"><div class="ml">Mix the selected one · icon</div><div class="mrow" id="mixI"></div><div class="ml">Colour</div><div class="mrow" id="mixG"></div></div>
+</section>
+
+<style>
+.dc{background:var(--navy);color:#fff;border-radius:22px;padding:18px 20px;max-width:560px}
+.dch{display:flex;align-items:center;gap:6px;font-size:14px;color:#C9D3E3}
+.dn{display:flex;align-items:center;gap:6px;margin:10px 0 2px}
+.ar{width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#C9D3E3;display:grid;place-items:center}
+.ar:hover{background:rgba(255,255,255,.08);color:#fff}
+.dn b{font-size:24px;letter-spacing:-.02em;min-width:0}
+.tdy{border:0;background:rgba(255,255,255,.1);color:#fff;border-radius:99px;font-size:12px;padding:4px 10px;margin-left:6px}
+.dc small{color:#9FB0C8;font-size:13px}
+.bar{height:10px;border-radius:5px;background:#343D52;margin:16px 0 6px;position:relative}
+.bar i{position:absolute;top:0;bottom:0;border-radius:5px}
+</style>
+<section>
+<h2>2 · Day arrows on the Dashboard</h2>
+<p class="sub">Small arrows either side of the date. “Today” appears only when you've moved away.</p>
+<div class="dc"><div class="dch"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Planner</div>
+<div class="dn"><button class="ar" id="dp" aria-label="Previous day"><svg class="ic" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><b id="dd"></b><button class="ar" id="dx" aria-label="Next day"><svg class="ic" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button><button class="tdy" id="dt" hidden>Today</button></div>
+<small id="ds"></small><div class="bar" id="db"></div></div>
+</section>
+
+<style>
+.pl{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:760px){.pl{grid-template-columns:1fr}}
+.cp{background:var(--card);border-radius:20px;padding:12px}
+.cp h3{font-size:13px;color:var(--mute);margin:4px 8px 8px;font-weight:600;display:flex;justify-content:space-between}
+.cr{width:100%;border:0;background:none;display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:12px;text-align:left;font-size:14px}
+.cr:hover{background:var(--soft)}
+.cr .o{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#fff}
+.cr .nm{flex:1}
+.cr small{color:var(--mute);font-size:12px}
+.cr[aria-pressed=false]{opacity:.4}
+.mo{background:var(--card);border-radius:20px;padding:14px}
+.mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.mg .h{font-size:11px;color:var(--mute);text-align:center;font-weight:600;letter-spacing:.04em}
+.mg .d{min-height:92px;border-radius:10px;background:var(--bg);padding:6px;font-size:12px}
+.mg .d b{font-weight:600;color:var(--mute);font-size:12px}
+.ev{width:100%;border:0;display:flex;align-items:center;gap:4px;border-radius:7px;padding:3px 6px;margin-top:4px;font-size:11px;text-align:left;color:#0F1B2D;white-space:nowrap;overflow:hidden}
+.ev .ic{width:11px;height:11px}
+.ev span{overflow:hidden;text-overflow:ellipsis}
+.ev em{font-style:normal;font-size:9px;font-weight:700;opacity:.55;margin-left:auto}
+.alts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+@media(max-width:760px){.alts{grid-template-columns:1fr}}
+.alt{background:var(--card);border-radius:18px;padding:14px;font-size:13px;color:var(--mute)}
+.alt b{display:block;color:var(--ink);font-size:14px;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:4px 9px 4px 5px;font-size:12px;color:#0F1B2D}
+.chip i{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.55)}
+.chip i .ic{width:11px;height:11px}
+.dots{display:flex;gap:6px;flex-wrap:wrap}
+.dots span{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;color:#fff}
+</style>
+<section>
+<h2>3 · Categories on desktop: vertical panel with icons</h2>
+<p class="sub">Panel on the left of the Planner. Tap a category to show or hide it. Tap an event to open the simpler card. Events marked “A” were sorted automatically.</p>
+<div class="pl"><div class="cp" id="cp"></div><div class="mo"><div class="mg" id="mg"></div></div></div>
+<div class="alts">
+ <div class="alt"><b>Option B · Soft chips</b>Colour fills with the icon in a white circle, wrapping above the calendar.<div class="chips" id="altB" style="margin-top:10px"></div></div>
+ <div class="alt"><b>Option C · Icon dock</b>Icons only, with names on hover. The most minimal option.<div class="dots" id="altC" style="margin-top:10px"></div></div>
+ <div class="alt"><b>My pick</b>Option A, the vertical panel, on desktop, and Option C, the icon dock, on mobile. Both show what's visible and both have room for icons.</div>
+</div>
+</section>
+
+<style>
+.sc{position:fixed;inset:0;background:rgba(15,27,45,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}.sc.on{opacity:1;pointer-events:auto}
+.es{position:fixed;left:50%;top:50%;z-index:31;width:min(420px,calc(100vw - 32px));background:var(--card);border-radius:24px;padding:20px;transform:translate(-50%,-47%);opacity:0;pointer-events:none;transition:.22s}
+.es.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+.eh{display:flex;align-items:flex-start;gap:10px}
+.eh input{flex:1;border:0;font-size:22px;font-weight:700;letter-spacing:-.02em;padding:2px 0;outline:none;background:none;border-bottom:1.5px solid transparent}
+.eh input:focus{border-color:var(--line)}
+.ib{width:34px;height:34px;border:0;border-radius:50%;background:var(--soft);display:grid;place-items:center;flex:none}
+.ib.on{background:#FFF1C2;color:#B07800}
+.when{color:var(--mute);font-size:14px;margin:2px 0 14px}
+.lab{font-size:12px;color:var(--mute);margin:0 0 6px;display:flex;gap:6px;align-items:center}
+.lab .auto{font-size:11px;background:#E8F1FF;color:#2F6FD0;border-radius:99px;padding:1px 7px;font-weight:600}
+.ecs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.ecs button{border:0;border-radius:99px;padding:4px 10px 4px 5px;font-size:12px;display:inline-flex;align-items:center;gap:5px;background:var(--soft);color:var(--ink)}
+.ecs button i{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.ecs button i .ic{width:11px;height:11px}
+.ecs button[aria-pressed=true]{background:var(--c);color:#0F1B2D;font-weight:600}
+.ecs button[aria-pressed=true] i{background:rgba(255,255,255,.6)!important;color:#0F1B2D}
+.row2{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.pill{border:0;background:var(--soft);border-radius:99px;padding:7px 12px;font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.pill.on{background:var(--navy);color:#fff}
+.ef{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--mute)}
+.ef a{color:#2F7FE0;font-weight:600;text-decoration:none}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:760px){.compare{grid-template-columns:1fr}}
+.cmp{background:var(--card);border-radius:18px;padding:16px;font-size:14px}
+.cmp b{display:block;margin-bottom:6px}
+.cmp ul{margin:0;padding-left:18px;color:var(--mute)}
+</style>
+<section>
+<h2>4 · Simpler event card</h2>
+<p class="sub">Open an event in the calendar above, or <button class="pill" id="openEv" style="padding:3px 10px">open a sample</button>. Everything can be changed right there.</p>
+<div class="compare">
+ <div class="cmp"><b>Now</b><ul><li>“Google Calendar event” heading, read-only email first</li><li>Two dropdowns: “Semantic category” and “Event type”</li><li>Reminder dropdown and “Effective:” text</li><li>Title and time at the bottom</li></ul></div>
+ <div class="cmp"><b>Proposed</b><ul><li>Title first and big, tap to rename (your own label; Google stays unchanged)</li><li>Date and time under it</li><li>Category as one-tap colour chips, with an “Auto” tag when it was guessed</li><li>Small toggles: ★ Important · 🔔 Remind 1h · Hide</li><li>Source and “Open in Google” as a quiet footer</li><li>Event type moves out of sight and is set automatically</li></ul></div>
+</div>
+</section>
+
+<style>
+.st{background:var(--card);border-radius:22px;max-width:420px;padding:16px 18px}
+.st h3{margin:0 0 8px;font-size:17px}
+.sr{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+.sr:first-of-type{border-top:0}
+.sr span{flex:1}
+.sr small{color:var(--mute);font-size:12px}
+.sb{border:0;background:var(--soft);border-radius:99px;padding:6px 12px;font-size:13px}
+.gear{display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:13px;margin-bottom:10px}
+</style>
+<section>
+<h2>5 · Keyboard, backups and notifications move into Settings</h2>
+<p class="sub">Removed from the bottom of the Planner. They live behind the existing ⚙︎ button instead.</p>
+<div class="gear"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</div>
+<div class="st"><h3>Settings</h3>
+ <div class="sr"><span>Appearance</span><small>Light · Dark · Auto</small></div>
+ <div class="sr"><span>Notifications<br><small>Not on yet</small></span><button class="sb">Turn on</button></div>
+ <div class="sr"><span>Backups<br><small>Last 7 Dec · 20 kept</small></span><button class="sb">Export</button><button class="sb">Import</button></div>
+ <div class="sr"><span>Shortcuts</span><small>/ search · n new task</small></div>
+</div>
+</section>
+
+<style>
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:760px){.rules{grid-template-columns:1fr}}
+.ru{background:var(--card);border-radius:14px;padding:10px 12px;display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;font-size:13px;align-items:start}
+.ru .o{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#fff}
+.ru b{display:block;font-size:14px}
+.ru span{color:var(--mute)}
+.try{display:flex;gap:8px;margin:14px 0 6px}
+.try input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font-size:16px}
+.res{font-size:14px;min-height:24px}
+</style>
+<section>
+<h2>6 · Automatic categories for imported events</h2>
+<p class="sub">Words in the title come first, then the calendar it came from, then what you've corrected before. Type a title to test it.</p>
+<div class="try"><input id="tq" placeholder="e.g. Haircut at 4, Dr Muez, Ryan pick up airport" aria-label="Try an event title"></div>
+<div class="res" id="tr"></div>
+<div class="rules" id="rules" style="margin-top:12px"></div>
+</section>
+</div>
+
+<div class="sc" id="sc"></div>
+<div class="es" id="es" role="dialog" aria-modal="true" aria-label="Event"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const I={
+grad:'<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',spark:'<path d="M12 3l1.9 5.8L20 10.7l-5 3.6L16.9 20 12 16.5 7.1 20 9 14.3l-5-3.6 6.1-1.9z"/>',lang:'<path d="M4 5h9M8 3v2M6 5c0 4 3 7 6 8M11 5c-1 4-4 7-7 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/>',heart:'<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/>',wine:'<path d="M8 22h8M12 15v7"/><path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5Z"/>',cup:'<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/>',people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a3.5 3.5 0 0 1 0 7M22 21a7 7 0 0 0-5-6.7"/>',run:'<circle cx="14" cy="4" r="2"/><path d="m6 22 3-7 3 2v5M9 15l1-6 4 2 3 3M4 10l3-2 3 1"/>',ticket:'<path d="M3 8a2 2 0 0 0 0 4v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4a2 2 0 0 0 0-4V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/><path d="M13 4v16" stroke-dasharray="2 2"/>',plane:'<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',clip:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',dot:'<circle cx="12" cy="12" r="3"/>',star:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>',eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>'};
+const ic=(k,s='')=>`<svg class="ic" viewBox="0 0 24 24" ${s}>${I[k]}</svg>`;
+const C={uni:['University','#5B8DEF','grad'],biz:['Business & Career','#2D3348','brief'],skill:['Skillset','#F08A4B','spark'],lang:['Languages','#F2B544','lang'],girl:['Girlies','#E85D6F','heart'],date:['Date night','#E879E0','wine'],meet:['Meetup','#7CC4EE','cup'],gath:['Gathering','#5562E8','people'],act:['Activity','#6CC24A','run'],cult:['Culture & Leisure','#B48CF2','ticket'],travel:['Travel','#3FD4E6','plane'],admin:['Life Admin','#A97C50','clip'],none:['Uncategorised','#CBD5E1','dot']};
+
+/* 1 logo */
+const ICO={
+ pineapple:'<path d="M12 7V2.5"/><path d="M12 7 8.5 3.5"/><path d="m12 7 3.5-3.5"/><ellipse cx="12" cy="14.5" rx="5" ry="6.5"/><path d="m9.2 11.6 5.6 5.6"/><path d="m14.8 11.6-5.6 5.6"/>',
+ sparkle:'<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+ sparkles:'<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
+ citrus:'<path d="M21.66 17.67a1.08 1.08 0 0 1-.04 1.6A12 12 0 0 1 4.73 2.38a1.1 1.1 0 0 1 1.61-.04z"/><path d="M19.65 15.66A8 8 0 0 1 8.35 4.34"/><path d="m14 10-5.5 5.5"/><path d="M14 17.85V10H6.15"/>',
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+ flower:'<circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><path d="M12 7.5V9"/><path d="M7.5 12H9"/><path d="M16.5 12H15"/><path d="M12 16.5V15"/><path d="m8 8 1.88 1.88"/><path d="M14.12 9.88 16 8"/><path d="m8 16 1.88-1.88"/><path d="M14.12 14.12 16 16"/>',
+ leaf:'<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>'};
+const T='rgba(255,255,255,0)';
+const mk=(top,mid,bot,glow,haze,base2)=>`radial-gradient(55% 40% at 52% 96%,${haze} 0%,transparent 75%),radial-gradient(75% 45% at 40% 78%,${bot} 0%,transparent 72%),radial-gradient(70% 55% at 28% 34%,${mid} 0%,transparent 72%),radial-gradient(60% 45% at 85% 12%,${glow} 0%,transparent 70%),linear-gradient(180deg,${top} 0%,${base2} 100%)`;
+const GR={
+ sunset:['Sunset',mk('#FF8E5C','#FFAF5E','#86A6D2','#FF8770','#E6E6EC','#F2A7BE'),'#F2785A'],
+ mango:['Mango',mk('#FFB347','#FFD46B','#FF7FA0','#FF8A4C','#FFE7B0','#FF9A8A'),'#FF9A4C'],
+ peach:['Peach lilac',mk('#FFB49A','#FFD0B5','#B9A6F0','#FF9FA0','#DCE6FA','#C9B8F2'),'#C9A0E0'],
+ dusk:['Ocean dusk',mk('#5B7FE8','#7E8CF2','#F2A0C4','#8F78F0','#FFD1C2','#B07FD8'),'#6F7FE8'],
+ berry:['Berry',mk('#E85D9F','#FF8A6B','#8A6CF0','#F7699A','#FFC6B5','#B46FD9'),'#E0609A'],
+ lime:['Lemon mint',mk('#F4D86A','#F9EA8E','#6FD3B4','#FFC05C','#DDF6EC','#5BC2C4'),'#7FCF9E'],
+ rose:['Rose gold',mk('#F2A49E','#FBD9C0','#E58FA6','#F4B48C','#FFF0E2','#E79AAE'),'#E89A9A'],
+ aqua:['Aqua pop',mk('#3FC8E6','#7FE3F0','#8E8CF2','#4FA8F0','#E2F4FF','#A39AF2'),'#4FB4EA'],
+ night:['Midnight',mk('#16203A','#2A3A6E','#FF8E5C','#3C4F94','#FFB36B','#3A2F5A'),'#3A3F6E']};
+const LOGOS=[['pineapple','sunset'],['sparkle','sunset'],['pineapple','mango'],['citrus','mango'],['sparkles','peach'],['pineapple','dusk'],['flower','berry'],['sun','rose'],['leaf','lime'],['pineapple','aqua'],['sparkle','night'],['citrus','rose']];
+const icoSvg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
+const tile=(i,g,cls)=>`<span class="gt ${cls||''}" style="background:${GR[g][1]};--gl:${GR[g][2]}">${icoSvg(i)}</span>`;
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+let lg=0;const favs=new Set([0,4,5]);function logos(){
+ $('#logos').innerHTML=LOGOS.map(([i,g],n)=>`<button class="lo" data-i="${n}" aria-pressed="${n===lg}"><div class="big">${tile(i,g,'gt-l')}<span class="fav" role="checkbox" aria-checked="${favs.has(n)}" aria-label="Add to rotation" data-f="${n}"><svg viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span></div><div class="side">${tile(i,g)}<div><b>Project Pineapple</b><small>Personal</small></div></div><p><strong style="color:var(--ink)">${cap(i)}</strong> · ${GR[g][0]}</p></button>`).join('');
+ $$('#logos .lo').forEach(b=>b.onclick=e=>{const f=e.target.closest('.fav');if(f){const n=+f.dataset.f;favs.has(n)?favs.delete(n):favs.add(n);logos();return}lg=+b.dataset.i;logos()});rotUI();
+ const [ci,cg]=LOGOS[lg];
+ $('#mixI').innerHTML=Object.keys(ICO).map(k=>`<button class="mx" data-k="${k}" aria-pressed="${k===ci}" title="${cap(k)}"><span class="gt gt-s" style="background:#16203A">${icoSvg(k)}</span>${cap(k)}</button>`).join('');
+ $('#mixG').innerHTML=Object.keys(GR).map(k=>`<button class="mx" data-k="${k}" aria-pressed="${k===cg}"><span class="gt gt-s" style="background:${GR[k][1]}"></span>${GR[k][0]}</button>`).join('');
+ $$('#mixI .mx').forEach(b=>b.onclick=()=>{LOGOS[lg][0]=b.dataset.k;logos()});
+ $$('#mixG .mx').forEach(b=>b.onclick=()=>{LOGOS[lg][1]=b.dataset.k;logos()});
+}
+const SLOTS=[{k:'morning',n:'Morning',h:[5,11],g:'peach',gd:'dusk'},{k:'midday',n:'Midday',h:[11,16],g:'aqua',gd:'dusk'},{k:'evening',n:'Evening',h:[16,20],g:'sunset',gd:'berry'},{k:'night',n:'Night',h:[20,29],g:'dusk',gd:'night'}];
+let icMode='week',coMode='time',simHr=new Date().getHours(),simDark=false,playT=null;
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const slotAt=h=>{const x=h<5?h+24:h;return SLOTS.find(s=>x>=s.h[0]&&x<s.h[1])};
+const favIcons=()=>{const out=[];[...favs].forEach(n=>{if(!out.includes(LOGOS[n][0]))out.push(LOGOS[n][0])});return out.length?out:[LOGOS[lg][0]]};
+const seeded=d=>{let x=Math.sin(d*99.13+7)*1e4;return x-Math.floor(x)};
+function iconFor(dayIdx){const f=favIcons();if(icMode==='fixed')return LOGOS[lg][0];if(icMode==='random')return f[Math.floor(seeded(dayIdx+3)*f.length)];return f[dayIdx%f.length]}
+function gradFor(h,dayIdx){if(coMode==='theme')return simDark?'night':'sunset';if(coMode==='fav'){const n=[...favs].find(n=>LOGOS[n][0]===iconFor(dayIdx));return n!=null?LOGOS[n][1]:LOGOS[lg][1]}const s=slotAt(h);return simDark?s.gd:s.g}
+const today=(new Date().getDay()+6)%7;
+const fmt=h=>`${((h+11)%12)+1}${h<12?'am':'pm'}`;
+let lastKey='';
+function rotUI(){
+ const ic=iconFor(today),g=gradFor(simHr,today),key=ic+g,rl=$('#rotLive');
+ if(rl&&key!==lastKey){lastKey=key;const nx=document.createElement('span');nx.className='rl';nx.innerHTML=tile(ic,g);rl.appendChild(nx);requestAnimationFrame(()=>requestAnimationFrame(()=>nx.classList.add('in')));setTimeout(()=>{while(rl.children.length>1)rl.firstChild.remove()},700)}
+ $('#rotNow').textContent=`Now: ${cap(ic)} · ${GR[g][0]} · ${DAYS[today]} ${fmt(simHr)}`;
+ $('#rotFavs').innerHTML=favIcons().map(i=>`<span class="gt" style="background:#16203A">${icoSvg(i)}</span>`).join('');
+ const opt=(id,arr,cur,set)=>{$(id).innerHTML=arr.map(([k,t])=>`<button class="mx" data-k="${k}" aria-pressed="${k===cur}" style="padding-left:11px">${t}</button>`).join('');$$(id+' .mx').forEach(b=>b.onclick=()=>{set(b.dataset.k);rotUI()})};
+ opt('#rotIc',[['week','By day of the week'],['random','Random each day'],['fixed','Keep one']],icMode,v=>icMode=v);
+ opt('#rotCo',[['time','Time of day'],['theme','Light / Dark mode'],['fav','Each favourite’s own colour']],coMode,v=>coMode=v);
+ $('#rotTime').style.display=coMode==='fav'?'none':'';
+ $('#rotSlots').innerHTML=(coMode==='theme'?[{k:'l',n:'Light mode',g:'sunset',lbl:'All day'},{k:'d',n:'Dark mode',g:'night',lbl:'All day'}]:SLOTS.map(s=>({...s,g:simDark?s.gd:s.g,lbl:`${fmt(s.h[0]%24)}–${fmt(s.h[1]%24)}`}))).map(s=>{const on=coMode==='theme'?(s.k==='d')===simDark:slotAt(simHr).k===s.k;return `<button class="slot" data-k="${s.k}" aria-pressed="${on}">${tile(ic,s.g)}<span><b>${s.n}</b><small>${s.lbl} · ${GR[s.g][0]}</small></span></button>`}).join('');
+ $$('#rotSlots .slot').forEach(b=>b.onclick=()=>{const keys=Object.keys(GR);if(coMode==='theme')return;const s=SLOTS.find(x=>x.k===b.dataset.k),f=simDark?'gd':'g';s[f]=keys[(keys.indexOf(s[f])+1)%keys.length];rotUI()});
+ $('#rotHr').value=simHr;$('#rotHrL').textContent=fmt(simHr);$('#rotDark').setAttribute('aria-pressed',simDark);
+ $('#rotWeek').innerHTML=DAYS.map((d,i)=>`<div class="wd${i===today?' on':''}">${tile(iconFor(i),gradFor(simHr,i))}<small>${d}</small></div>`).join('');
+ const ch={week:`a different favourite each day of the week`,random:`a random favourite each day`,fixed:`your selected logo`}[icMode],cc={time:`its colour shifts with the time of day${simDark?' (night palette in dark mode)':''}`,theme:`its colour matches Light or Dark mode`,fav:`each icon keeps its own colour`}[coMode];
+ $('#rotNote').textContent=`Shows ${ch}, and ${cc}. Changes fade in gently and stay the same on all your devices.`;
+}
+$('#rotHr').oninput=e=>{simHr=+e.target.value;rotUI()};
+$('#rotDark').onclick=()=>{simDark=!simDark;rotUI()};
+$('#rotPlay').onclick=()=>{if(playT){clearInterval(playT);playT=null;$('#rotPlay').textContent='▶ Play a day';return}$('#rotPlay').textContent='❚❚ Pause';playT=setInterval(()=>{simHr=(simHr+1)%24;rotUI()},450)};
+logos();
+
+/* 2 day arrows */
+const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MO=['January','February','March','April','May','June','July','August','September','October','November','December'];
+let off=0;function day(){const d=new Date();d.setDate(d.getDate()+off);$('#dd').textContent=`${WD[d.getDay()]} ${d.getDate()} ${MO[d.getMonth()]}`;$('#dt').hidden=off===0;$('#ds').textContent=off===0?'No more events today':off<0?'Past day · what you logged':'Upcoming · what\'s planned';
+  const seeds=[[[12,14,'#F2B544']],[[14,15,'#A97C50']],[[19.5,20.5,'#5562E8']],[[9,10,'#6CC24A'],[13,15,'#5B8DEF']]];const evs=seeds[((off%4)+4)%4];$('#db').innerHTML=evs.map(([s,e,c])=>`<i style="left:${s/24*100}%;width:${(e-s)/24*100}%;background:${c}"></i>`).join('')}
+$('#dp').onclick=()=>{off--;day()};$('#dx').onclick=()=>{off++;day()};$('#dt').onclick=()=>{off=0;day()};day();
+
+/* 6 auto categoriser (shared with calendar) */
+const RULES=[
+ ['admin',/\b(dr|doctor|dentist|clinic|hospital|appointment|appt|gp|physio|pharmacy|salon|hair|haircut|barber|nails?|tips and toes|manicure|pedicure|spa|bank|visa|embassy|passport|insurance|pick ?up|drop ?off|collect|delivery|car service|mot|plumber|landlord|tax)\b/i,'Doctor, dentist, appointment, salon, hair, nails, bank, visa, pick up, drop off, delivery'],
+ ['travel',/\b(flight|fly|airport|hotel|airbnb|check-?in|trip|holiday|abu dhabi|dubai|london|paris|train to|ferry)\b/i,'Flight, hotel, trip, holiday, city names, multi-day all-day events'],
+ ['uni',/\b(lecture|seminar|tutorial|studio|finals?|exam|thesis|iaac|class review|crit|jury|algorithmic|r ?& ?m)\b/i,'Lecture, seminar, finals, exam, thesis, studio, IAAC. Plus a default for anything from your IAAC calendar'],
+ ['lang',/\b(spanish|french|arabic|italian|language|español|clase)\b/i,'Spanish, French, Arabic, language class'],
+ ['biz',/\b(meeting|presentation|interview|business|client|pitch|call with|investor|networking|tech spirit|conference)\b/i,'Meeting, presentation, interview, pitch, client, conference'],
+ ['act',/\b(run|gym|yoga|pilates|padel|tennis|swim|hike|climb|workout|football|fc|match)\b/i,'Run, gym, yoga, padel, swim, hike, football'],
+ ['cult',/\b(comedy|show|cinema|film|museum|gallery|exhibition|concert|theatre|opera|gig)\b/i,'Comedy, show, cinema, museum, exhibition, concert'],
+ ['date',/\b(date|anniversary)\b/i,'Date, anniversary'],
+ ['girl',/\b(girls?|girlies|ladies|brunch with the)\b/i,'Girls, girlies, ladies'],
+ ['gath',/\b(party|christmas|new years?|birthday|bday|dinner|drinks|bbq|wedding|celebration)\b/i,'Party, Christmas, New Year, birthday, dinner, drinks'],
+ ['meet',/\b(coffee|catch ?up|meet|lunch with)\b/i,'Coffee, catch up, meet, lunch with'],
+ ['skill',/\b(course|workshop|bootcamp|coding|tutorial online|webinar|practice)\b/i,'Course, workshop, webinar, coding']];
+function guess(title,src){for(const[k,re]of RULES)if(re.test(title))return{k,why:'title'};if(/iaac/i.test(src||''))return{k:'uni',why:'IAAC calendar'};return{k:'none',why:''}}
+$('#rules').innerHTML=RULES.map(([k,,w])=>`<div class="ru"><span class="o" style="background:${C[k][1]}">${ic(C[k][2],'style="width:14px;height:14px"')}</span><div><b>${C[k][0]}</b><span>${w}</span></div></div>`).join('')+`<div class="ru"><span class="o" style="background:#94A3B8">${ic('star','style="width:14px;height:14px"')}</span><div><b>Learns from you</b><span>When you change one, events with the same title follow that choice next time. Your manual choices are never overwritten.</span></div></div>`;
+$('#tq').oninput=e=>{const v=e.target.value.trim();if(!v){$('#tr').innerHTML='';return}const g=guess(v);$('#tr').innerHTML=g.k==='none'?'<span style="color:var(--mute)">No match yet. It would stay Uncategorised until you pick one, then it learns.</span>':`<span class="chip" style="background:${C[g.k][1]}"><i>${ic(C[g.k][2])}</i>${C[g.k][0]}</span>`};
+
+/* 3 planner with panel */
+const EV=[[1,'Spanish class','12:00',''],[2,'run','08:45',''],[3,'Thesis work','12:00',''],[3,'Algorithmic Design II','12:30','iaac'],[4,'Tech Spirit Barcelona','12:00',''],[5,'Sergio Comedy show','00:45',''],[6,'Hasan business','14:00',''],[18,'BUSINESS INNOVATION','13:00','iaac'],[18,'Tips and toes','19:30',''],[19,'Ryan pick up airport','01:00',''],[22,'FC Saadiyat Christmas','19:30',''],[24,'Dr Muez','14:00',''],[31,'New years','',''],[10,'Lecture: Peris + Toral','22:00','iaac'],[9,'Haircut','11:00','']].map(([d,t,h,s],i)=>{const g=guess(t,s);return{id:i,d,t,h,s,k:g.k,auto:g.k!=='none',why:g.why}});
+let vis=new Set(Object.keys(C));
+function panel(){$('#cp').innerHTML=`<h3>Categories<span>${vis.size}/${Object.keys(C).length}</span></h3>`+Object.entries(C).map(([k,[n,c,i]])=>`<button class="cr" data-k="${k}" aria-pressed="${vis.has(k)}"><span class="o" style="background:${c}">${ic(i,'style="width:14px;height:14px"')}</span><span class="nm">${n}</span><small>${EV.filter(e=>e.k===k).length||''}</small></button>`).join('');
+  $$('#cp .cr').forEach(b=>b.onclick=()=>{const k=b.dataset.k;vis.has(k)?vis.delete(k):vis.add(k);panel();month()})}
+function month(){let h=['MON','TUE','WED','THU','FRI','SAT','SUN'].map(x=>`<div class="h">${x}</div>`).join('');
+  for(let i=0;i<28;i++){const d=i+1,es=EV.filter(e=>e.d===d&&vis.has(e.k));h+=`<div class="d"><b>${d}</b>${es.slice(0,3).map(e=>`<button class="ev" data-e="${e.id}" style="background:${C[e.k][1]}55">${ic(C[e.k][2])}<span>${e.h?e.h+' ':''}${esc(e.t)}</span>${e.auto?'<em>A</em>':''}</button>`).join('')}</div>`}
+  $('#mg').innerHTML=h;$$('#mg .ev').forEach(b=>b.onclick=()=>openEv(+b.dataset.e))}
+$('#altB').innerHTML=['uni','lang','admin','travel','act'].map(k=>`<span class="chip" style="background:${C[k][1]}">${'<i>'+ic(C[k][2])+'</i>'}${C[k][0]}</span>`).join('');
+$('#altC').innerHTML=Object.entries(C).slice(0,9).map(([k,[n,c,i]])=>`<span style="background:${c}" title="${n}">${ic(i)}</span>`).join('');
+panel();month();
+
+/* 4 event card */
+function openEv(id){const e=EV.find(x=>x.id===id);let imp=false,rem=true;
+  const draw=()=>{$('#es').innerHTML=`<div class="eh"><input value="${esc(e.t)}" aria-label="Event title"><button class="ib" data-x aria-label="Close">${ic('x')}</button></div>
+   <div class="when">${e.d} December${e.h?' · '+e.h:' · All day'}</div>
+   <div class="lab">Category ${e.auto?`<span class="auto">Auto${e.why?' · from '+e.why:''}</span>`:''}</div>
+   <div class="ecs">${Object.entries(C).filter(([k])=>k!=='none').map(([k,[n,c,i]])=>`<button data-k="${k}" aria-pressed="${k===e.k}" style="--c:${c}"><i style="background:${c}">${ic(i)}</i>${n}</button>`).join('')}</div>
+   <div class="row2"><button class="pill ${imp?'on':''}" data-t="imp">${ic('star')}Important</button><button class="pill ${rem?'on':''}" data-t="rem">${ic('bell')}Remind 1h before</button><button class="pill" data-t="hide">${ic('eye')}Hide</button></div>
+   <div class="ef"><span>From Google Calendar${e.s==='iaac'?' · IAAC':''}</span><a href="https://calendar.google.com" target="_blank" rel="noopener">Open in Google</a></div>`;
+   $('#es [data-x]').onclick=close;
+   $('#es input').oninput=ev=>{e.t=ev.target.value;month()};
+   $$('#es .ecs button').forEach(b=>b.onclick=()=>{e.k=b.dataset.k;e.auto=false;draw();month();panel()});
+   $$('#es [data-t]').forEach(b=>b.onclick=()=>{const t=b.dataset.t;if(t==='imp')imp=!imp;if(t==='rem')rem=!rem;if(t==='hide'){close();return}draw()})};
+  draw();$('#sc').classList.add('on');$('#es').classList.add('on')}
+function close(){$('#sc').classList.remove('on');$('#es').classList.remove('on')}
+$('#sc').onclick=close;addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+$('#openEv').onclick=()=>openEv(11);
+}
+</script>
+</body>
+</html>
