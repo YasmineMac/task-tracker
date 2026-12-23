@@ -45,7 +45,7 @@ export function DashboardToday({ date, now, items, plannerReady, appearance, ope
         <div className="text-xs text-slate-300">Working time availability unavailable</div>
         <div className="relative mt-3 h-4 rounded-full bg-white/15" role="img" aria-label={`Today's timeline, ${agenda?.timed.length ?? 0} scheduled events`}>
           {agenda?.timed.map(({ item, start, end }, index) => <span key={index} className="absolute inset-y-0 rounded-sm" style={{ left: `${Math.min(start, 1438) / 14.4}%`, width: `${Math.max(2, end - start) / 14.4}%`, backgroundColor: appearance(item).colour }} />)}
-          {now ? <span className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
+          {now ? <span data-dashboard-time-marker className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
         </div>
         <div className="mt-1 flex justify-between text-[10px] text-slate-300"><span>00:00</span><span>12:00</span><span>24:00</span></div>
         {next ? <button type="button" className="mt-2 flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 rounded-lg text-left text-sm font-medium hover:underline" onClick={() => openEvent(next.item)}>
@@ -66,7 +66,7 @@ export function DashboardToday({ date, now, items, plannerReady, appearance, ope
         <span className="text-xs">Logged today</span>
         <span className="text-xs">{completions === null ? "Completion dates unavailable" : `${completions} ${completionDatesIncomplete ? "known completed" : "completed"} today`}</span>
       </button>
-      <button type="button" className={`${mini} border border-slate-100 bg-white`} onClick={() => go("meds")}>
+      <button type="button" className={`${mini} border border-slate-100 bg-white dashboard-signals-card`} onClick={() => go("meds")}>
         <span className="flex items-center gap-1.5 text-xs font-semibold"><Activity size={15} aria-hidden />Signals</span>
         <span className="text-sm font-semibold">Focus Window</span>
         <span className="text-xs">{phase?.status ?? (focus ? "Window complete" : signalsReady === "ready" ? "No dose logged" : signalsReady === "loading" ? "Loading" : "Unavailable")}</span>

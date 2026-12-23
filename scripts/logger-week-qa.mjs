@@ -120,11 +120,11 @@ const original = [
       await ranges.getByRole("button", { name: /^day$/i }).click();
       await page.getByRole("region", { name: "Daily timeline" }).waitFor();
       await page.getByRole("button", { name: "Log time", exact: true }).first().click();
-      await editor.getByRole("group", { name: "Recent logging destinations" }).waitFor();
+      await editor.getByRole("group", { name: "Recent tasks" }).waitFor();
       await editor.getByRole("searchbox").fill("research");
       await editor.getByRole("group", { name: "Logging search results" }).getByRole("button", { name: /long research title/ }).click();
-      await editor.getByRole("button", { name: "Log completed" }).waitFor();
-      await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+      assert.equal(await editor.getByRole("button", { name: /^Log completed/ }).isEnabled(), true);
+      await editor.getByRole("button", { name: "Close Log time", exact: true }).click();
       await checkWidth();
       await ctx.close();
       console.log(`Logger Week WebKit ${width}px passed`);

@@ -591,13 +591,13 @@ test("weekly calendar commitments extend the axis, split overlapping events and 
   assert.deepEqual([0, 9, 12, 15, 21, 24].map(week.weekHourLabel), ["12am", "9am", "12pm", "3pm", "9pm", "12am"]);
 });
 
-test("Logger recent destinations are distinct, limited to five and ordered by latest recorded use", () => {
+test("Logger recent destinations are distinct, limited to four and ordered by latest recorded use", () => {
   const { recentLoggerDestinations } = loadModule("../logger/loggerDestinations.ts");
   const tasks = Array.from({ length: 7 }, (_, i) => ({ id: String(i) }));
   const logs = tasks.map((task, i) => ({ taskId: task.id, date: `2026-12-0${i + 1}` }));
   logs.push({ taskId: "0", date: "2026-12-01", timing: { start: "2026-12-08T23:30:00+01:00", end: "2026-12-09T00:30:00+01:00" } });
   logs.push({ taskId: "missing", date: "2026-12-10" });
-  assert.deepEqual(clone(recentLoggerDestinations(logs.reverse(), tasks).map(task => task.id)), ["0", "6", "5", "4", "3"]);
+  assert.deepEqual(clone(recentLoggerDestinations(logs.reverse(), tasks).map(task => task.id)), ["0", "6", "5", "4"]);
 });
 
 test("Logger search matches combined category and destination names, including accents", () => {

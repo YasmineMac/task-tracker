@@ -211,3 +211,151 @@
 :root {
   --mobile-navigation-height: calc(4.125rem + env(safe-area-inset-bottom, 0px));
 }
+
+/* App-wide dark tokens. Existing Light styles and semantic colours are retained. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #121923;
+  --foreground: #eef2f8;
+  --card: #1b2430;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #eef2f8;
+  --primary-foreground: #121923;
+  --muted: #212835;
+  --muted-foreground: #a3adbd;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: #293545;
+  --accent-foreground: var(--foreground);
+  --border: #344050;
+  --input: var(--border);
+  --ring: #536174;
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+
+  /* Legacy neutral surfaces map to the same palette, including opacity variants. */
+  --color-slate-50: var(--muted);
+  --color-slate-100: #273241;
+  --color-slate-200: var(--border);
+  --color-slate-300: #536174;
+
+  [data-app-shell], main.bg-\[\#F5F5F7\] { background-color: var(--background); }
+  .bg-\[\#F3F5F9\], .bg-\[\#F5F5F7\], .bg-\[\#f5f5f7\] { background-color: var(--background); }
+  .bg-\[\#e8e8ed\] { background-color: var(--muted); }
+  .bg-white, .hover\:bg-white:hover, .aria-pressed\:bg-white[aria-pressed="true"] { background-color: var(--card); }
+  .bg-white\/70, .bg-white\/80, .bg-white\/85, .bg-white\/90, .bg-white\/95 {
+    background-color: color-mix(in srgb, var(--card) 95%, transparent);
+  }
+  .dashboard-signals-card { color: var(--foreground); }
+  [data-dashboard-time-marker] { background-color: #fff; }
+  .text-slate-950, .text-slate-900, .aria-pressed\:text-slate-900[aria-pressed="true"],
+  .hover\:text-slate-900:hover, .hover\:text-slate-800:hover, .text-slate-800, .text-slate-700 { color: var(--foreground); }
+  .text-slate-600, .text-slate-500, .text-slate-400 { color: var(--muted-foreground); }
+  .text-slate-200 { color: #e2e8f0; }
+  .text-slate-300 { color: #cbd5e1; }
+  .bg-\[\#99E1FF\] { color: #0f1b2d; }
+  .bg-\[\#99E1FF\] :is(.text-slate-950, .text-slate-900, .text-slate-700, .text-slate-600, .text-slate-500) { color: #263a50; }
+}
+
+.logger-capture-dialog {
+  max-width: 420px;
+  max-height: min(640px, 100%);
+  border-radius: 24px;
+}
+
+.logger-capture-dialog > :first-child {
+  padding-block: .625rem;
+}
+
+.logger-capture-dialog > :first-child > :first-child {
+  font-size: 1.0625rem;
+}
+
+.logger-capture-dialog > :first-child > button {
+  background: var(--color-slate-50);
+}
+
+.logger-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.logger-picker-tile {
+  display: flex;
+  min-height: 84px;
+  min-width: 0;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 3px;
+  border-radius: 16px;
+  background: var(--color-slate-50);
+  transition: background-color 180ms ease;
+}
+
+.logger-picker-tile[aria-pressed="true"] {
+  background: var(--tile-colour);
+  color: #0f1b2d;
+}
+
+.logger-picker-tile[aria-pressed="true"] .logger-picker-icon {
+  background: rgb(255 255 255 / 55%);
+  color: #0f1b2d;
+}
+
+.logger-picker-category {
+  border: 1px solid var(--color-slate-200);
+  background: transparent;
+}
+
+.logger-picker-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--tile-colour, transparent);
+  color: white;
+}
+
+.logger-picker-category .logger-picker-icon:has(.lucide-plus) {
+  color: var(--muted-foreground);
+}
+
+.logger-picker-label {
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.logger-picker-category small {
+  font-size: .625rem;
+}
+
+@media (max-width: 767px) {
+  .logger-capture-overlay {
+    align-items: flex-end;
+    padding-inline: 0;
+  }
+
+  .logger-capture-dialog {
+    max-width: none;
+    max-height: min(88dvh, 100%);
+    border-radius: 26px 26px 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logger-picker-tile { transition: none; }
+}

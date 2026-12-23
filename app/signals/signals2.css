@@ -13,15 +13,15 @@
 .signals-sheet>[role=dialog]{animation:signals-sheet-in 420ms cubic-bezier(.32,.72,0,1) both}
 @keyframes signals-sheet-in{from{opacity:0;transform:translateY(32px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.signals-sheet>[role=dialog]{animation:none!important}.signals-two *{scroll-behavior:auto!important}}
-:root[data-signals-theme=dark]{
- main[data-signals-page=true]{background:#121923!important;color-scheme:dark}
+:root[data-theme=dark]{
+ main[data-signals-page=true]{background:var(--background)!important;color-scheme:dark}
  .signals-two,.signals-sheet{color:#EEF2F8}
- .signals-two .bg-white,.signals-two .signals-surface,.signals-sheet .bg-white,.signals-sheet>[role=dialog]{background:#1b2430!important;border-color:#344050!important}
+ .signals-two .bg-white,.signals-two .signals-surface,.signals-sheet .bg-white,.signals-sheet>[role=dialog]{background:var(--card)!important;border-color:#344050!important}
  .signals-sheet>[role=dialog]{color-scheme:dark}
- .signals-two .bg-slate-50,.signals-two .bg-slate-100,.signals-two .bg-\[\#EDF1F7\]:not(.signals-bloom),.signals-sheet .bg-slate-100{background:#212835!important}
+ .signals-two .bg-slate-50,.signals-two .bg-slate-100,.signals-two .bg-\[\#EDF1F7\]:not(.signals-bloom),.signals-sheet .bg-slate-100{background:var(--muted)!important}
  .signals-two .text-slate-600,.signals-two .text-slate-500,.signals-sheet .text-slate-600,.signals-sheet .text-slate-500{color:#A3ADBD!important}
  .signals-two .text-slate-700,.signals-two .text-slate-900,.signals-two .text-slate-950,.signals-sheet .text-slate-700{color:#E1E7EF!important}
- .signals-two [aria-label="Quick log choices"] button[aria-pressed=false]{background:#1b2430!important;color:#E1E7EF!important}
+ .signals-two [aria-label="Quick log choices"] button[aria-pressed=false]{background:var(--card)!important;color:#E1E7EF!important}
  .signals-two [aria-label="Quick log choices"] button[aria-pressed=true]{color:white!important}
  .signals-two button.text-\[\#0c2037\]{color:#E1E7EF!important}
  .signals-two .border-\[\#b7c3d4\]{border-color:#536174!important}

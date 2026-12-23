@@ -8,7 +8,7 @@ export function recentLoggerDestinations(logs: readonly TimeLog[], tasks: readon
     const time = Date.parse(log.timing?.end ?? log.timing?.start ?? `${log.endDate ?? log.date}T${log.endTime || log.startTime || "00:00"}`);
     if (Number.isFinite(time) && time > (latest.get(log.taskId) ?? -Infinity)) latest.set(log.taskId, time);
   }
-  return [...latest].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => available.get(id)!);
+  return [...latest].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => available.get(id)!);
 }
 
 export function matchesLoggerDestination(query: string, ...labels: string[]) {
