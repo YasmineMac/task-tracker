@@ -359,3 +359,7 @@
 @media (prefers-reduced-motion: reduce) {
   .logger-picker-tile { transition: none; }
 }
+
+.pineapple-logo { animation: pineapple-logo-enter 260ms ease-out both; }
+@keyframes pineapple-logo-enter { from { opacity: .45; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pineapple-logo { animation: none; } }

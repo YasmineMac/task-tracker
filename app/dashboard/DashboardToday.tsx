@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Activity, CalendarDays, ChevronDown, ChevronRight, Timer } from "lucide-react";
+import { Activity, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Timer } from "lucide-react";
 import { deriveFocusWindow, FOCUS_PHASES } from "../medicationStore/focusWindow";
 import { dashboardSchedule } from "./dashboardSchedule";
 import { DashboardSchedule } from "./DashboardSchedule";
@@ -10,9 +10,9 @@ import { plannerItemTitle, type PlannerDateItem } from "../planner/plannerDomain
 const dayTitle = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
 const mini = "grid min-w-0 content-start gap-1 rounded-[22px] p-3 text-left text-[#102038] sm:p-4";
 
-export function DashboardToday({ date, now, items, plannerReady, appearance, openEvent, go, hours, completions, completionDatesIncomplete, intakes,
+export function DashboardToday({ date, now, today, shift, resetDate, items, plannerReady, appearance, openEvent, go, hours, completions, completionDatesIncomplete, intakes,
   signalsReady, formatHours }: {
-  date: string; now: number; items: PlannerDateItem[]; plannerReady: boolean;
+  date: string; now: number; today: string; shift: (delta: -1 | 1) => void; resetDate: () => void; items: PlannerDateItem[]; plannerReady: boolean;
   appearance: (item: PlannerDateItem) => { colour: string; foreground: string }; openEvent: (item: PlannerDateItem) => void;
   go: (view: "planner" | "logger" | "meds") => void; hours: number | null; completions: number | null;
   completionDatesIncomplete: boolean; intakes: number[]; signalsReady: "loading" | "ready" | "unavailable"; formatHours: (hours: number) => string;
@@ -24,10 +24,26 @@ export function DashboardToday({ date, now, items, plannerReady, appearance, ope
   const next = agenda?.timed.find(event => event.actualStart > now);
   const current = new Date(now);
   const minute = current.getHours() * 60 + current.getMinutes();
-  const focus = signalsReady === "ready" && now ? deriveFocusWindow(intakes, now) : null;
+  const viewingToday = date === today;
+  const start = Date.parse(date + "T00:00:00");
+  const followingDay = new Date(start);
+  followingDay.setDate(followingDay.getDate() + 1);
+  const historicalIntakes = intakes.filter(time => time >= start && time < followingDay.valueOf());
+  const focus = signalsReady === "ready" && now
+    ? viewingToday ? deriveFocusWindow(intakes, now)
+      : date < today ? deriveFocusWindow(historicalIntakes, followingDay.valueOf() - 1) : null
+    : null;
   const phase = focus && focus.phaseIndex >= 0 ? FOCUS_PHASES[focus.phaseIndex] : null;
   return <section className="grid gap-2.5" aria-label="Today">
-    <h2 className="text-sm font-semibold text-slate-700">Today</h2>
+    <header className="flex min-w-0 items-center justify-between gap-1">
+      <h2 className="text-sm font-semibold text-slate-700">{viewingToday ? "Today" : "Daily overview"}</h2>
+      <div className="flex items-center gap-0.5" aria-label="Dashboard date">
+        <button type="button" aria-label="Previous Dashboard day" disabled={!date} onClick={() => shift(-1)} className="grid size-9 place-items-center rounded-full hover:bg-slate-100"><ChevronLeft size={15} /></button>
+        <span className="whitespace-nowrap text-xs text-slate-600">{date ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(date + "T12:00:00")) : "—"}</span>
+        <button type="button" aria-label="Next Dashboard day" disabled={!date} onClick={() => shift(1)} className="grid size-9 place-items-center rounded-full hover:bg-slate-100"><ChevronRight size={15} /></button>
+        {!viewingToday ? <button type="button" onClick={resetDate} className="min-h-8 rounded-full bg-slate-100 px-2 text-xs">Today</button> : null}
+      </div>
+    </header>
     <div className="relative min-w-0 rounded-[24px] bg-[#14263F] p-4 text-white sm:p-5">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-200">
@@ -45,12 +61,12 @@ export function DashboardToday({ date, now, items, plannerReady, appearance, ope
         <div className="text-xs text-slate-300">Working time availability unavailable</div>
         <div className="relative mt-3 h-4 rounded-full bg-white/15" role="img" aria-label={`Today's timeline, ${agenda?.timed.length ?? 0} scheduled events`}>
           {agenda?.timed.map(({ item, start, end }, index) => <span key={index} className="absolute inset-y-0 rounded-sm" style={{ left: `${Math.min(start, 1438) / 14.4}%`, width: `${Math.max(2, end - start) / 14.4}%`, backgroundColor: appearance(item).colour }} />)}
-          {now ? <span data-dashboard-time-marker className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
+          {now && viewingToday ? <span data-dashboard-time-marker className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
         </div>
         <div className="mt-1 flex justify-between text-[10px] text-slate-300"><span>00:00</span><span>12:00</span><span>24:00</span></div>
         {next ? <button type="button" className="mt-2 flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 rounded-lg text-left text-sm font-medium hover:underline" onClick={() => openEvent(next.item)}>
           <span className="min-w-0 [overflow-wrap:anywhere]">{plannerItemTitle(next.item)}</span><span className="shrink-0 text-xs text-slate-200">{next.time}</span>
-        </button> : <p className="mt-2 text-xs text-slate-300">{plannerReady ? "No upcoming timed event today" : "Schedule unavailable"}</p>}
+        </button> : <p className="mt-2 text-xs text-slate-300">{plannerReady ? (viewingToday ? "No upcoming timed event today" : "No upcoming timed event on this date") : "Schedule unavailable"}</p>}
       </div>
       <div id={scheduleId} inert={!expanded} aria-hidden={!expanded}
         className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
@@ -63,8 +79,8 @@ export function DashboardToday({ date, now, items, plannerReady, appearance, ope
       <button type="button" className={`${mini} bg-[#99E1FF]`} onClick={() => go("logger")}>
         <span className="flex items-center gap-1.5 text-xs font-semibold"><Timer size={15} aria-hidden />Logger</span>
         <span className="text-lg font-bold tabular-nums">{hours === null ? "Unavailable" : formatHours(hours)}</span>
-        <span className="text-xs">Logged today</span>
-        <span className="text-xs">{completions === null ? "Completion dates unavailable" : `${completions} ${completionDatesIncomplete ? "known completed" : "completed"} today`}</span>
+        <span className="text-xs">{viewingToday ? "Logged today" : "Logged time"}</span>
+        <span className="text-xs">{completions === null ? "Completion dates unavailable" : `${completions} ${completionDatesIncomplete ? "known completed" : "completed"}${viewingToday ? " today" : ""}`}</span>
       </button>
       <button type="button" className={`${mini} border border-slate-100 bg-white dashboard-signals-card`} onClick={() => go("meds")}>
         <span className="flex items-center gap-1.5 text-xs font-semibold"><Activity size={15} aria-hidden />Signals</span>

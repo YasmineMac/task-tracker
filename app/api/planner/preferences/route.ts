@@ -70,6 +70,8 @@ export async function PUT(request: NextRequest) {
       workspace_code: workspace, preference_key: input.key, preference_value: input.value,
     });
     if (error) return reply({ error: "Planner preferences unavailable" }, 503);
-    return data === true ? reply({ saved: true }) : reply({ error: "Preference rejected" }, 400);
+    if (data === true) return reply({ saved: true });
+    if (input.key.startsWith("brand:") || input.key.startsWith("alias:")) return reply({ saved: false });
+    return reply({ error: "Preference rejected" }, 400);
   });
 }

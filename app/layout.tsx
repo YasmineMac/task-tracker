@@ -19,8 +19,8 @@ export const metadata = {
       ? "Task Tracker Playground"
       : "Yasmine's Tracker",
   icons: {
-    icon: "/apple-touch-icon.png",
-    apple: "/apple-touch-icon.png",
+    icon: "/pineapple-icon.svg",
+    apple: "/pineapple-touch-icon.png",
   },
 };
 

@@ -1,3 +1,4 @@
+import { logoKey } from "../appearance/logo";
 import { isPlannerPreference, normalizePlannerTitle, type PlannerPreference } from "./plannerSemantics";
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -21,13 +22,15 @@ function preferenceKeyKind(key: string) {
   const colon = key.indexOf(":");
   if (colon < 0) return null;
   const kind = key.slice(0, colon);
+  if (key === logoKey) return "brand";
   const suffix = key.slice(colon + 1);
   if (kind === "title") return suffix && normalizePlannerTitle(suffix) === suffix ? kind : null;
-  if (kind !== "event" && kind !== "series" && kind !== "hidden" && kind !== "important") return null;
+  if (kind !== "event" && kind !== "series" && kind !== "hidden" && kind !== "important" && kind !== "alias") return null;
   let parts: unknown;
   try { parts = JSON.parse(suffix); } catch { return null; }
   if (!Array.isArray(parts) || JSON.stringify(parts) !== suffix || !validIdentifier(parts[1])) return null;
   if (parts[0] === "google") return parts.length === 3 && validIdentifier(parts[2]) ? kind : null;
+  if (kind === "alias") return null;
   if (!uuid.test(parts[1])) return null;
   if (parts[0] === "deadline") return kind !== "series" && parts.length === 2 ? kind : null;
   if (parts[0] !== "local") return null;
@@ -47,11 +50,12 @@ export function parsePlannerPreferenceWrite(input: unknown): { key: string; valu
   if (!kind) return null;
   if (value === null) return { key, value: null };
   if (!isPlannerPreference(value) || value.kind !== kind || !lengthBetween(value.label.trim(), 512)) return null;
-  if (value.kind === "important") return onlyKeys(value, ["kind", "label"]) ? { key, value } : null;
+  if (value.kind === "brand") return onlyKeys(value, ["kind", "label", "config"]) ? { key, value } : null;
+  if (value.kind === "important" || value.kind === "alias") return onlyKeys(value, ["kind", "label"]) ? { key, value } : null;
   if (value.kind === "hidden") {
     return onlyKeys(value, ["kind", "label", "date"]) && (!("date" in value) || validDate(value.date)) ? { key, value } : null;
   }
-  if (!onlyKeys(value.classification, ["category", "type"])) return null;
+  if (!("classification" in value) || !onlyKeys(value.classification, ["category", "type"])) return null;
   if (value.kind !== "title") return onlyKeys(value, ["kind", "label", "classification"]) ? { key, value } : null;
   return onlyKeys(value, ["kind", "label", "classification", "effectiveAfter"]) &&
     key === "title:" + normalizePlannerTitle(value.label) && typeof value.effectiveAfter === "number" &&
