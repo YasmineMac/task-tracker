@@ -358,3 +358,21 @@ test("occasion metrics use recorded ends and exclude partial totals from heavy-s
   assert.equal(values.duration, 240);
   assert.equal(values.durationCount, 1);
 });
+
+test("alcohol ranges stay separate from known amounts and aggregate across calendar periods", () => {
+  const days = new Map([
+    ["2035-02-06", day(4)],
+    ["2035-02-07", { ...day(null), unitRange: { min: 2, max: 5 } }],
+  ]);
+  const stats = trackerAnalytics(days, { start: "2035-02-01", end: "2035-02-28" }, "2035-03-01", "alcohol", true);
+  assert.equal(stats.total, 4);
+  assert.equal(stats.activeDays, 2);
+  assert.equal(stats.partial, true);
+  assert.deepEqual({ ...stats.unitRange }, { min: 6, max: 9 });
+  const feb = stats.bars("month", "amount")[0];
+  assert.equal(feb.value, 4);
+  assert.deepEqual({ ...feb.unitRange }, { min: 6, max: 9 });
+  const ranged = stats.bars("day", "amount").find(bar => bar.key === "2035-02-07");
+  assert.equal(ranged.value, null);
+  assert.deepEqual({ ...ranged.unitRange }, { min: 2, max: 5 });
+});

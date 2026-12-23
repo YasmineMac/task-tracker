@@ -6651,7 +6651,7 @@ useEffect(() => {
     const alcoholDays = buildAlcoholTrackerDays(importedAlcoholHistory, trackerTimedDrinksByDate, new Set([...dates].filter((date) => date <= trackerToday)));
     return new Map([...alcoholDays].map(([date, day]) => [date, {
       amount: day.knownUnits, count: trackerTimedDrinksByDate.get(date)?.length ?? 0,
-      unknown: day.unknownCount > 0, detail: day.detail,
+      unknown: day.unknownCount > 0, unitRange: day.unitRange, detail: day.detail,
     }]));
   }, [trackerTimedDrinksByDate, importedAlcoholHistory, trackerRecords, trackerSignal, trackerToday]);
 

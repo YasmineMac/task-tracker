@@ -3,6 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 
 import { hashDeviceToken, PAIRED_DEVICE_COOKIE, PAIRED_DEVICE_TOKEN, validatePairedDevice } from "@/lib/pairedDeviceServer";
+const ARCHIVE_SOURCES = {
+  reconstructed_20260825_20261129_v1: "reconstructed_csv_2026_08_25_to_2026_11_29",
+  chat_alcohol_202612_v1: "chat_alcohol_202612_v1",
+} as const;
+
 const DEVICE_SECONDS = 180 * 24 * 60 * 60;
 
 function reply(body: object, status = 200) {
@@ -25,7 +30,7 @@ export async function GET(request: NextRequest) {
     if (!device) return reply({ error: "Device not paired" }, 401);
 
     const { data, error } = await database.from("alcohol_history_daily")
-      .select("session_start_date,known_uk_units,unknown_count,uncertainty_flags")
+      .select("session_start_date,known_uk_units,unknown_count,uncertainty_flags,source")
       .eq("sync_code", syncCode)
       .order("session_start_date", { ascending: false });
 
@@ -33,14 +38,24 @@ export async function GET(request: NextRequest) {
     const details = await database.from("alcohol_history_drinks")
       .select("source_id,source_row,session_start_date,drink_name,drink_category,quantity,estimated_uk_units,uncertainty_flags")
       .eq("sync_code", syncCode)
-      .eq("source_id", "reconstructed_20260825_20261129_v1")
+      .in("source_id", Object.keys(ARCHIVE_SOURCES))
       .order("session_start_date", { ascending: false })
+      .order("source_id", { ascending: true })
       .order("source_row", { ascending: true });
 
-    const archiveDates = new Set(data.map((row) => row.session_start_date));
+    const sessions = await database.from("alcohol_history_reconciled_sessions")
+      .select("session_start_date,min_units,max_units,flags")
+      .eq("sync_code", syncCode);
+    // The additive migration can be installed independently of this read path.
+    if (sessions.error && !["42P01", "PGRST205"].includes(sessions.error.code)) {
+      return reply({ error: "History unavailable" }, 503);
+    }
+    const sessionByDate = new Map((sessions.data ?? []).map((row) => [row.session_start_date, row]));
+    const archiveDates = new Map(data.map((row) => [row.session_start_date, row.source]));
+
     const detailsAvailable = !details.error;
-    const drinks = detailsAvailable ? (details.data ?? []).filter((row) => archiveDates.has(row.session_start_date)).map((row) => ({
-      id: `${row.session_start_date}:${row.source_row}`,
+    const drinks = detailsAvailable ? (details.data ?? []).filter((row) => archiveDates.get(row.session_start_date) === ARCHIVE_SOURCES[row.source_id as keyof typeof ARCHIVE_SOURCES]).map((row) => ({
+      id: `${row.source_id}:${row.session_start_date}:${row.source_row}`,
       date: row.session_start_date,
       name: row.drink_name,
       category: row.drink_category,
@@ -50,12 +65,17 @@ export async function GET(request: NextRequest) {
     })) : [];
 
     return reply({
-      totals: data.map((row) => ({
-        date: row.session_start_date,
-        knownUnits: row.known_uk_units === null ? null : Number(row.known_uk_units),
-        unknownCount: row.unknown_count,
-        uncertaintyFlags: row.uncertainty_flags,
-      })),
+      totals: data.map((row) => {
+        const session = row.source === ARCHIVE_SOURCES.chat_alcohol_202612_v1 ? sessionByDate.get(row.session_start_date) : undefined;
+        return {
+          date: row.session_start_date,
+          knownUnits: row.known_uk_units === null ? null : Number(row.known_uk_units),
+          unknownCount: row.unknown_count,
+          uncertaintyFlags: [...new Set([...(row.uncertainty_flags ?? []), ...(session?.flags ?? [])])],
+          ...(session?.min_units != null && session.max_units != null
+            ? { unitRange: { min: Number(session.min_units), max: Number(session.max_units) } } : {}),
+        };
+      }),
       drinks,
       coverage: {
         detailsAvailable,
