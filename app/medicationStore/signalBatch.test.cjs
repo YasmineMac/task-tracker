@@ -179,7 +179,7 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   let cursor = 0;
   let effects = [];
   const context = {
-    React: require("react"), Date, Intl, Error, setTimeout: () => 0, clearTimeout() {}, ...batchApi,
+    React: require("react"), exports: {}, Date, Intl, Error, setTimeout: () => 0, clearTimeout() {}, ...batchApi,
     SYNC_CODE: "TEST-SCOPE", PillIcon: "pill", Plus: "plus", ChevronLeft: "back", Check: "check", Dumbbell: "dumbbell", Coffee: "coffee", Zap: "zap", Clock3: "clock", Delete: "backspace-icon", Field: "field", Modal: "modal",
     saveMedicationEntry: save,
     formatMedicationTime: timestamp => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -200,6 +200,11 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   vm.runInContext(ts.transpileModule([presets, selectableDrinks, coffeeIconPaths, palette, icons, ...definitions].map((node) => node.getText(ast)).join("\n"), {
     compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020 },
   }).outputText, context);
+  const tileSource = fs.readFileSync(path.join(__dirname, "../signals/QuickLogTile.tsx"), "utf8");
+  vm.runInContext(ts.transpileModule(tileSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020 },
+  }).outputText, context);
+  context.QuickLogTile = context.exports.QuickLogTile;
   let component = "MobileSignalSelection";
   let date = "2026-11-19", time = "14:20";
   function render() {
@@ -211,6 +216,7 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   function nodes(tree, output = []) {
     if (tree && typeof tree === "object") {
       if (tree.type === "modal" && !tree.props.open) return output;
+      if (tree.type === context.QuickLogTile) return nodes(context.QuickLogTile(tree.props), output);
       output.push(tree);
       [].concat(tree.props?.children || []).flat(Infinity).forEach((child) => nodes(child, output));
       if (tree.props?.footer) nodes(tree.props.footer, output);

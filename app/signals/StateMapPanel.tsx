@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Activity, BatteryLow, Brain, Gauge, HeartPulse, Utensils, Waves, Wind, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Activity, BatteryLow, Brain, HeartPulse, Utensils, Waves, Wind, X, Zap } from "lucide-react";
 import { readStateSnapshot, type ContextObservation, type StateSnapshot } from "./stateMap";
-import { feelingReport, INDICATORS, matrixColour, MOODS, moodIndex, type Indicator } from "./feelingsModel";
+import { feelingReport, PICKER_INDICATORS, matrixColour, MOODS, moodIndex, type Indicator } from "./feelingsModel";
+import { QuickLogTile } from "./QuickLogTile";
 import "./signals2.css";
 
 export function MatrixField({ v, a, onChange, mini = false }: { v: number; a: number; onChange?: (v: number, a: number) => void; mini?: boolean }) {
@@ -31,7 +32,7 @@ export function MatrixField({ v, a, onChange, mini = false }: { v: number; a: nu
     </button>
   </div>;
 }
-const icons = { utensils: Utensils, brain: Brain, activity: Activity, heart: HeartPulse, waves: Waves, battery: BatteryLow, wind: Wind, gauge: Gauge };
+const icons = { utensils: Utensils, brain: Brain, activity: Activity, heart: HeartPulse, waves: Waves, battery: BatteryLow, wind: Wind, zap: Zap };
 export function StateMap({ snapshot, onSave, timeLabel = "Now", onTime, onClose }: {
   snapshot?: StateSnapshot; date: string; observedAt: number; observations: ContextObservation[]; vocabulary: string[];
   onSave: (snapshot: StateSnapshot) => Promise<boolean>; timeLabel?: string; onTime?: () => void; onClose?: () => void;
@@ -39,7 +40,7 @@ export function StateMap({ snapshot, onSave, timeLabel = "Now", onTime, onClose 
   const previous = feelingReport(snapshot);
   const [position, setPosition] = useState({ v: previous?.v ?? 0, a: previous?.a ?? 0 });
   const [phrase, setPhrase] = useState(() => moodIndex(position.v, position.a));
-  const [indicators, setIndicators] = useState<Indicator[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [indicators, setIndicators] = useState<Indicator[]>(() => previous?.indicators ?? []), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const lock = useRef(false);
   useEffect(() => { if (previous) return; try { const raw = JSON.parse(sessionStorage.getItem("pineapple_state_position_v2") ?? "null"); if (typeof raw?.v === "number" && Math.abs(raw.v) <= 1 && typeof raw.a === "number" && Math.abs(raw.a) <= 1) { setPosition(raw); setPhrase(moodIndex(raw.v, raw.a)); } } catch { /* Optional position memory. */ } }, []);
   async function save() {
@@ -51,7 +52,14 @@ export function StateMap({ snapshot, onSave, timeLabel = "Now", onTime, onClose 
     <header className="flex items-center justify-between gap-2"><h2 className="text-xl font-bold sm:text-2xl">How do you feel?</h2><button type="button" aria-label="Close State Map" disabled={busy} onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100"><X size={21} aria-hidden /></button></header>
     <MatrixField {...position} onChange={busy ? undefined : (v, a) => { setPosition({ v, a }); setPhrase(current => moodIndex(v, a, current)); try { sessionStorage.setItem("pineapple_state_position_v2", JSON.stringify({ v, a })); } catch { /* Optional position memory. */ } }} />
     <div className="min-h-7 text-center text-[22px] sm:text-[26px] font-bold leading-tight" aria-live="polite"><span key={phrase} className="signals-phrase inline-block">{MOODS[phrase][2]}</span></div>
-    <fieldset disabled={busy} className="grid grid-cols-2 gap-1.5" aria-label="Body indicators">{INDICATORS.map(item => { const Icon = icons[item.icon], active = indicators.includes(item.id); return <button key={item.id} type="button" aria-pressed={active} onClick={() => setIndicators(current => active ? current.filter(id => id !== item.id) : [...current, item.id])} className="signals-bloom relative isolate flex min-h-11 items-center justify-center gap-1.5 sm:min-h-12 overflow-hidden rounded-2xl bg-[#EDF1F7] px-2 text-sm font-medium text-[#0F1B2D]" style={{ "--bloom": item.colour } as CSSProperties}><span className="bloom-one" aria-hidden /><span className="bloom-two" aria-hidden /><Icon size={18} aria-hidden /><span>{item.label}</span></button>; })}</fieldset>
+    <fieldset disabled={busy} className="grid min-w-0 grid-cols-4 gap-2" aria-label="Body indicators">
+      {PICKER_INDICATORS.map(({ id, label, icon, colour }) => {
+        const Icon = icons[icon];
+        return <QuickLogTile key={id} label={label} colour={colour} bloom pressed={indicators.includes(id)}
+          icon={<Icon className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />}
+          onClick={() => setIndicators(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} />;
+      })}
+    </fieldset>
     <div className="flex items-center justify-between gap-3"><button type="button" disabled={busy} onClick={onTime} className="min-h-11 rounded-full bg-[#EDF1F7] px-4 text-sm font-medium">{timeLabel}</button><button type="button" disabled={busy} onClick={() => void save()} className="min-h-11 rounded-full bg-[#0F1B2D] px-7 text-base font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save"}</button></div>
     {error ? <p role="alert" className="text-sm text-rose-800">{error}</p> : null}
   </section>;

@@ -16,7 +16,14 @@ const snapshots = load('stateMap.ts', { './feelingsModel': model });
 test('new Feelings coordinates and eight indicators are additive, validated and retain exact values', () => {
   const snapshot = snapshots.readStateSnapshot({ schema: 2, v: .35, a: -.48, indicators: ['anxious', 'stressed'] });
   assert.equal(snapshot.v, .35); assert.equal(snapshot.a, -.48); assert.equal(snapshot.indicators.length, 2);
-  assert.equal(model.INDICATORS.length, 8);
+  assert.equal(model.PICKER_INDICATORS.map(item => item.label).join("|"),
+    "Low appetite|Headache|Jittery|High pulse|Nauseous|Low energy|Wired|Anxiety");
+  assert.equal(model.PICKER_INDICATORS.at(-1).id, "anxious");
+  assert.equal(model.PICKER_INDICATORS.find(item => item.id === "wired").colour, "#F7D021");
+  assert.equal(model.INDICATORS.find(item => item.id === "stressed").label, "Stressed");
+  assert.equal(snapshot.body.join("|"), "Anxiety|Stressed");
+  assert.equal(model.reportedIndicators({ metadata: { stateMap: snapshot } }).join("|"), "anxious|stressed");
+  assert.equal(model.reportedIndicators({ feeling: "Wired" }).join("|"), "wired");
   for (const invalid of [{ v: 2 }, { a: NaN }, { indicators: ['unknown'] }]) assert.equal(snapshots.readStateSnapshot({ schema: 2, v: 0, a: 0, indicators: [], ...invalid }), null);
 });
 test('legacy fields remain stored unchanged and mappings are read-only', () => {

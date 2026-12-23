@@ -1,11 +1,16 @@
-export const INDICATORS = [
+export const PICKER_INDICATORS = [
   { id: "low_appetite", label: "Low appetite", colour: "#FCB100", icon: "utensils" },
   { id: "headache", label: "Headache", colour: "#FE7877", icon: "brain" },
   { id: "jittery", label: "Jittery", colour: "#F7D021", icon: "activity" },
   { id: "high_pulse", label: "High pulse", colour: "#FB6A87", icon: "heart" },
   { id: "nauseous", label: "Nauseous", colour: "#9FF23A", icon: "waves" },
   { id: "low_energy", label: "Low energy", colour: "#99E1FF", icon: "battery" },
-  { id: "anxious", label: "Anxious", colour: "#C29EFF", icon: "wind" },
+  { id: "wired", label: "Wired", colour: "#F7D021", icon: "zap" },
+  { id: "anxious", label: "Anxiety", colour: "#C29EFF", icon: "wind" },
+] as const;
+
+export const INDICATORS = [
+  ...PICKER_INDICATORS,
   { id: "stressed", label: "Stressed", colour: "#FD925E", icon: "gauge" },
 ] as const;
 export type Indicator = typeof INDICATORS[number]["id"];
@@ -54,7 +59,7 @@ export function reportedIndicators(entry: { metadata?: Record<string, unknown>; 
   const logs = Array.isArray(entry.metadata?.feelingLogs) ? entry.metadata.feelingLogs : [];
   const names = logs.flatMap(item => item && typeof item === "object" && typeof item.name === "string" ? [item.name.toLowerCase()] : []);
   if (entry.feeling) names.push(entry.feeling.toLowerCase());
-  const aliases: Record<Indicator, string[]> = { low_appetite: ["low appetite"], headache: ["headache"], jittery: ["jittery", "jitteriness"], high_pulse: ["high pulse", "elevated pulse / heart symptoms"], nauseous: ["nauseous", "nausea"], low_energy: ["low energy"], anxious: ["anxious", "anxiety"], stressed: ["stressed", "stress"] };
+  const aliases: Record<Indicator, string[]> = { low_appetite: ["low appetite"], headache: ["headache"], jittery: ["jittery", "jitteriness"], high_pulse: ["high pulse", "elevated pulse / heart symptoms"], nauseous: ["nauseous", "nausea"], low_energy: ["low energy"], wired: ["wired"], anxious: ["anxious", "anxiety"], stressed: ["stressed", "stress"] };
   return INDICATORS.filter(item => aliases[item.id].some(name => names.includes(name))).map(item => item.id);
 }
 
@@ -69,7 +74,7 @@ export function feelingReport(value: unknown): FeelingReport | null {
   const position = raw.position as { x?: number; y?: number } | undefined;
   if (!position || typeof position.x !== "number" || !Number.isFinite(position.x) || position.x < 0 || position.x > 1 || typeof position.y !== "number" || !Number.isFinite(position.y) || position.y < 0 || position.y > 1) return null;
   const body = Array.isArray(raw.body) ? raw.body : [];
-  const legacy: Record<string, Indicator> = { "Low appetite": "low_appetite", Headache: "headache", Jitteriness: "jittery", "Elevated pulse / heart symptoms": "high_pulse", Nauseous: "nauseous", "Low energy": "low_energy", Anxious: "anxious", Stressed: "stressed" };
+  const legacy: Record<string, Indicator> = { "Low appetite": "low_appetite", Headache: "headache", Jitteriness: "jittery", "Elevated pulse / heart symptoms": "high_pulse", Nauseous: "nauseous", "Low energy": "low_energy", Wired: "wired", Anxiety: "anxious", Anxious: "anxious", Stressed: "stressed" };
   const indicators = body.flatMap(name => typeof name === "string" && legacy[name] ? [legacy[name]] : []);
   if (raw.appetite === "low") indicators.push("low_appetite");
   if (typeof raw.pulseBpm === "number" && raw.pulseBpm >= 100) indicators.push("high_pulse");
