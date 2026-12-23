@@ -7,7 +7,7 @@ import { useChartTransition } from "./batch/useChartTransition";
 import { SignalsLab } from "./batch/SignalsLab";
 import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
-import { SignalsThemeControl } from "./signals/SignalsThemeControl";
+import { AppThemeControl } from "./theme/AppTheme";
 import { FeelingsDetail } from "./signals/FeelingsDetail";
 import { feelingReport, reportedIndicators, matrixColour, moodPhrase } from "./signals/feelingsModel";
 import { liveEffectTimeline } from "./signals/liveEffects";
@@ -53,6 +53,7 @@ import {
   Circle,
   CircleAlert,
   CircleCheck,
+  Search,
   Cloud,
   Diamond,
   Delete,
@@ -4332,6 +4333,7 @@ function Modal({
   signalsSheet = false,
   viewportCentered = signalsSheet,
   bottomSheet = false,
+  loggerCapture = false,
 }: {
   open: boolean;
   title: string;
@@ -4346,6 +4348,7 @@ function Modal({
   signalsSheet?: boolean;
   viewportCentered?: boolean;
   bottomSheet?: boolean;
+  loggerCapture?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number; keyboard: boolean } | null>(null);
@@ -4398,13 +4401,13 @@ function Modal({
   const taskEditor = ariaLabel === "Edit task" || ariaLabel === "New task";
 
   const modal = (
-    <div className={`fixed inset-0 flex ${bottomSheet ? "items-end" : "items-center"} justify-center px-4 ${signalsSheet ? "signals-sheet" : ""} ${viewportCentered ? `z-[60] h-dvh min-w-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${visibleViewport?.keyboard ? "pb-2" : "pb-[var(--mobile-navigation-height)] md:pb-4"}` : `z-50 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
+    <div className={`fixed inset-0 flex ${loggerCapture ? "logger-capture-overlay" : ""} ${bottomSheet ? "items-end" : "items-center"} justify-center px-4 ${signalsSheet ? "signals-sheet" : ""} ${viewportCentered ? `z-[60] h-dvh min-w-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${visibleViewport?.keyboard ? "pb-2" : "pb-[var(--mobile-navigation-height)] md:pb-4"}` : `z-50 py-4 ${taskEditor ? "min-w-0" : "overflow-y-auto"}`}`} style={visibleViewport ? { top: visibleViewport.top, height: visibleViewport.height, bottom: "auto" } : undefined}>
       <div
         className={`absolute inset-0 bg-black/30 ${softBackdrop ? "backdrop-blur-sm" : ""}`}
         onClick={onClose}
         aria-hidden="true"
       />
-      <div ref={dialogRef} tabIndex={viewportCentered ? -1 : undefined} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={!viewportCentered && visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${viewportCentered ? "max-h-full" : keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? `max-w-[400px] rounded-[28px] border-white/80 shadow-lg ${bottomSheet ? "bg-white" : "bg-white/95"}` : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
+      <div ref={dialogRef} tabIndex={viewportCentered ? -1 : undefined} role={ariaLabel ? "dialog" : undefined} aria-modal={ariaLabel ? true : undefined} aria-label={ariaLabel} style={!viewportCentered && visibleViewport ? { maxHeight: Math.max(100, visibleViewport.height - 32) } : undefined} className={`relative flex ${loggerCapture ? "logger-capture-dialog" : ""} ${viewportCentered ? "max-h-full" : keyboardSafe ? "max-h-[calc(100dvh-2rem)]" : "max-h-[calc(100vh-2rem)]"} w-full flex-col overflow-hidden border ${compact ? `max-w-[400px] rounded-[28px] border-white/80 shadow-lg ${bottomSheet ? "bg-white" : "bg-white/95"}` : "max-w-[560px] rounded-2xl border-slate-200 bg-white shadow-xl"}`}>
         {!hideHeader ? <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
           <div className="text-sm font-semibold text-slate-900">{title}</div>
           {softBackdrop || viewportCentered ? <button type="button" aria-label={viewportCentered ? `Close ${title}` : "Close coffee choices"} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden /></button> : null}
@@ -4619,7 +4622,104 @@ function TaskEditorFields({ task, categories, onChange, logged, checklistReady, 
   );
 }
 
-function LoggerTaskSelector({ tasks, categories, recent, taskId, onChange, disabled, customReady, onCreate }: { tasks: Task[]; categories: Category[]; recent?: Task[]; taskId: string; onChange: (id: string) => void; disabled: boolean; customReady: boolean; onCreate: (title: string, categoryId: string) => Promise<Task | null> }) {
+function LoggerCapturePicker({ tasks, categories, recent, taskId, onChange, disabled, customReady, onCreate, colourFor }: {
+  tasks: Task[]; categories: Category[]; recent: Task[]; taskId: string;
+  onChange: (id: string) => void; disabled: boolean; customReady: boolean;
+  onCreate: (title: string, categoryId: string) => Promise<Task | null>;
+  colourFor: (colour?: string | null) => string | undefined;
+}) {
+  const selected = tasks.find(task => task.id === taskId);
+  const [categoryId, setCategoryId] = useState(selected?.courseId ?? "");
+  const [query, setQuery] = useState("");
+  const [createTitle, setCreateTitle] = useState<string | null>(null);
+  const [createCategoryId, setCreateCategoryId] = useState("");
+  const category = categories.find(item => item.id === categoryId);
+  const available = categories.filter(item => !item.archived);
+  const byId = new Map(categories.map(item => [item.id, item]));
+  const term = query.trim();
+  const visibleTasks = term
+    ? tasks.filter(task => matchesLoggerDestination(term, task.title, byId.get(task.courseId)?.label ?? ""))
+    : tasks.filter(task => task.courseId === categoryId);
+  const visibleCategories = term ? available.filter(item => matchesLoggerDestination(term, item.label)) : available;
+
+  function openCreate(title: string) {
+    setCreateTitle(title);
+    setCreateCategoryId(category && !category.archived ? category.id : "");
+  }
+
+  function tile(label: string, item: Category | undefined, action: () => void, key: string, pressed?: boolean, count?: number) {
+    const Icon = categoryIcon(item);
+    return <button key={key} type="button" aria-pressed={pressed} onClick={action}
+      className={`logger-picker-tile ${count !== undefined ? "logger-picker-category" : ""}`}
+      style={{ "--tile-colour": colourFor(item?.colour) ?? "#94a3b8" } as React.CSSProperties}>
+      <span className="logger-picker-icon"><Icon size={16} aria-hidden /></span>
+      <span className="logger-picker-label">{label}</span>
+      {count !== undefined ? <small className="text-slate-500">{count} {count === 1 ? "task" : "tasks"}</small> : null}
+    </button>;
+  }
+  const taskTile = (task: Task) => tile(task.title, byId.get(task.courseId), () => {
+    onChange(task.id);
+    setQuery("");
+  }, task.id, task.id === taskId);
+  const categoryTile = (item: Category) => tile(categoryHeaderName(item), item, () => {
+    setCategoryId(item.id);
+    setQuery("");
+  }, item.id, undefined, tasks.filter(task => task.courseId === item.id).length);
+
+  return <fieldset disabled={disabled} className="grid min-w-0 gap-3">
+    <label className="flex min-w-0 items-center gap-2 rounded-[14px] bg-slate-50 px-3">
+      <Search size={17} className="shrink-0 text-slate-500" aria-hidden />
+      <input type="search" aria-label="Search or create a task" placeholder="Search or create a task" autoComplete="off"
+        value={query} maxLength={200} onChange={event => { setQuery(event.target.value); setCreateTitle(null); }}
+        className="min-h-11 w-full min-w-0 bg-transparent text-base" />
+    </label>
+    {createTitle !== null ? <div className="grid gap-2 rounded-xl border border-slate-200 p-3">
+      <Field label="Task name"><input aria-label="Task name" value={createTitle} onChange={event => setCreateTitle(event.target.value)} maxLength={200}
+        className="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base" /></Field>
+      <Field label="Category"><select aria-label="Category" value={createCategoryId} onChange={event => setCreateCategoryId(event.target.value)}
+        className="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base">
+        <option value="">Choose a category</option>
+        {available.map(item => <option key={item.id} value={item.id}>{categoryHeaderName(item)}</option>)}
+      </select></Field>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => setCreateTitle(null)} className="min-h-11 rounded-full px-3 text-sm">Cancel</button>
+        <button type="button" disabled={!createTitle.trim() || !createCategoryId || !customReady} onClick={async () => {
+          const task = await onCreate(createTitle.trim(), createCategoryId);
+          if (task) { onChange(task.id); setCategoryId(task.courseId); setCreateTitle(null); setQuery(""); }
+        }} className="min-h-11 rounded-full bg-slate-900 px-4 text-sm font-medium text-white disabled:opacity-40">Create task</button>
+      </div>
+    </div> : term ? <>
+      <div className="logger-picker-grid" role="group" aria-label="Logging search results">
+        {visibleTasks.map(taskTile)}
+        {visibleCategories.map(categoryTile)}
+        {!visibleTasks.length && !visibleCategories.length ? <button type="button" disabled={!customReady} className="logger-picker-tile logger-picker-category col-span-2 disabled:opacity-40" onClick={() => openCreate(term)}>
+          <span className="logger-picker-icon border border-dashed border-slate-300"><Plus size={16} aria-hidden /></span>
+          <span className="logger-picker-label">Create “{term}”</span>
+        </button> : null}
+      </div>
+    </> : category ? <>
+      <button type="button" aria-label="Back to categories" onClick={() => setCategoryId("")} className="flex min-h-11 w-fit items-center gap-1.5 text-sm font-semibold">
+        <ChevronLeft size={16} aria-hidden /><CategoryIdentity category={category} compact wrap />
+      </button>
+      <div className="logger-picker-grid" role="group" aria-label={categoryHeaderName(category)}>{visibleTasks.map(taskTile)}</div>
+      {!visibleTasks.length ? <p className="text-sm text-slate-500">No tasks in this category.</p> : null}
+      {!category.archived ? <button type="button" disabled={!customReady} onClick={() => openCreate("")}
+        className="flex min-h-11 w-fit items-center gap-1 text-sm text-slate-600 disabled:opacity-40"><Plus size={16} aria-hidden />Add custom task</button> : null}
+    </> : <>
+      {recent.length ? <div role="group" aria-label="Recent tasks" className="grid gap-1.5">
+        <h3 className="text-xs font-semibold text-slate-500">Recent</h3>
+        <div className="logger-picker-grid">{recent.map(taskTile)}</div>
+      </div> : null}
+      <div role="group" aria-label="Categories" className="grid gap-1.5">
+        <h3 className="text-xs font-semibold text-slate-500">Categories</h3>
+        <div className="logger-picker-grid">{available.map(categoryTile)}</div>
+      </div>
+    </>}
+    {!customReady && (category || (term && !visibleTasks.length && !visibleCategories.length)) ? <p className="text-xs text-slate-500">Custom tasks unavailable. Check your connection and reopen this form to retry.</p> : null}
+  </fieldset>;
+}
+
+function LoggerTaskSelector({ tasks, categories, taskId, onChange, disabled, customReady, onCreate }: { tasks: Task[]; categories: Category[]; taskId: string; onChange: (id: string) => void; disabled: boolean; customReady: boolean; onCreate: (title: string, categoryId: string) => Promise<Task | null> }) {
   const selected = tasks.find(task => task.id === taskId);
   const [categoryId, setCategoryId] = useState(selected?.courseId ?? "");
   const [expanded, setExpanded] = useState(!selected);
@@ -4647,10 +4747,6 @@ function LoggerTaskSelector({ tasks, categories, recent, taskId, onChange, disab
   useEffect(() => { if (selected) { setCategoryId(selected.courseId); setExpanded(false); } }, [taskId, selected?.courseId]);
   const visibleTasks = tasks.filter(task => task.courseId === categoryId);
   return <fieldset disabled={disabled} className="grid min-w-0 gap-3">
-    {recent?.length && !searching ? <div role="group" aria-label="Recent logging destinations" className="grid gap-1">
-      <h3 className="text-xs font-medium text-slate-500">Recent</h3>
-      {recent.map(destination)}
-    </div> : null}
     <input type="search" aria-label="Search categories, tasks and projects" placeholder="Search categories, tasks and projects"
       value={query} onChange={event => setQuery(event.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 px-3 text-base sm:text-sm" />
     {searching ? <div role="group" aria-label="Logging search results" className="grid gap-1.5">
@@ -7701,6 +7797,11 @@ useEffect(() => {
   const editingTimeLog = useMemo(() => {
     return editingLogId && editingLogSnapshot?.id === editingLogId ? editingLogSnapshot : null;
   }, [editingLogId, editingLogSnapshot]);
+  const loggerCapture = !editingLogId && !plannerLogSourceEventId;
+  const loggerCaptureFields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (logOpen && loggerCapture && logEntryMethod !== "choose") loggerCaptureFields.current?.scrollIntoView({ block: "nearest" });
+  }, [logOpen, loggerCapture, logEntryMethod]);
   const logModalTitle = editingTimeLog && isOpenTimeLog(editingTimeLog)
     ? "Add end time"
     : editingLogId
@@ -9863,7 +9964,7 @@ useEffect(() => {
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#f7f8f8] text-slate-900">
+    <div data-app-shell className="min-h-screen w-full bg-[#f7f8f8] text-slate-900">
       <aside
         className={`fixed inset-y-0 left-0 z-40 hidden border-r border-slate-200/80 bg-white/85 py-5 backdrop-blur transition-[width] duration-200 md:flex md:flex-col ${
           sidebarCollapsed ? "w-16 px-2" : "w-60 px-4"
@@ -9916,10 +10017,11 @@ useEffect(() => {
           })}
         </nav>
 
+        <div className="mt-auto mb-2"><AppThemeControl compact={sidebarCollapsed} /></div>
         <button
           type="button"
           onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-          className={`mt-auto flex h-9 items-center rounded-xl text-sm text-slate-400 transition-colors hover:bg-slate-100/80 hover:text-slate-800 ${
+          className={`flex h-9 items-center rounded-xl text-sm text-slate-400 transition-colors hover:bg-slate-100/80 hover:text-slate-800 ${
             sidebarCollapsed ? "justify-center px-0" : "gap-2 px-3"
           }`}
           aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -9980,7 +10082,6 @@ useEffect(() => {
                 <h1 className="text-[26px] font-semibold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <SignalsThemeControl />
                 <button
                   type="button"
                   onClick={() => setStateMapDraft({ id: createMedicationEntryId() })}
@@ -11399,7 +11500,7 @@ useEffect(() => {
           </div>
         )}
 
-        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}>{mode === "board" ? (<>
+        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}><div className="mb-4 md:hidden"><h2 className="mb-2 text-sm font-semibold">Appearance</h2><AppThemeControl /></div>{mode === "board" ? (<>
           <details className="mb-3 rounded-xl bg-slate-50 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-slate-800">Focus group management</summary>
             {savedFocus ? <FocusGroupManagement config={focusConfig} categories={categories.map((category) => ({ id: category.id, label: categoryHeaderName(category) }))}
@@ -13543,24 +13644,28 @@ useEffect(() => {
       {mode === "meds" && feelingsToast ? <div role="status" className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-2 text-sm text-white">{feelingsToast}{undoFeelingId ? <button type="button" className="min-h-11 px-2 font-semibold" onClick={async () => { const id = undoFeelingId; if (await deleteMedicationEntry(id, SYNC_CODE, "observation")) { setMedicationEntries(current => current.filter(entry => entry.id !== id)); setUndoFeelingId(null); setFeelingsToast("Logging undone"); } else setFeelingsToast("Could not undo. Try again."); }}>Undo</button> : <button type="button" className="min-h-11 px-2" onClick={() => setFeelingsToast("")}>Close</button>}</div> : null}
 
       {/* Log Time modal */}
-      <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe viewportCentered onClose={() => {
+      <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe viewportCentered loggerCapture={loggerCapture}
+        footer={loggerCapture ? <div className="grid gap-1.5">
+            {logTaskId ? <p className="truncate text-xs font-semibold text-slate-600">{loggerTaskById[logTaskId]?.title}</p> : null}
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Logging method">
+              <button type="button" disabled={!logTaskId || logSaving || loggerTaskSaving} onClick={() => void startOpenTimeLog(true)} className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl bg-slate-900 px-1 text-xs font-medium text-white disabled:opacity-40">Start now<small className="font-normal">Timer runs</small></button>
+              <button type="button" aria-pressed={logEntryMethod === "open"} disabled={!logTaskId || logSaving || loggerTaskSaving} onClick={() => { setLogEntryMethod("open"); setLoggerActionError(null); if (!logStartTime) { const now = new Date(); setLogDate(localDateISO(now)); setLogStartTime(localTimeInput(now)); } }} className={logEntryMethod === "open" ? "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl bg-cyan-100 px-1 text-xs font-medium text-cyan-900" : "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl bg-slate-50 px-1 text-xs font-medium text-slate-600 disabled:opacity-40"}>Add time<small className="font-normal">Set start</small></button>
+              <button type="button" aria-pressed={logEntryMethod === "completed"} disabled={!logTaskId || logSaving || loggerTaskSaving} onClick={() => { setLogEntryMethod("completed"); setLoggerActionError(null); if (!logStartTime) { const now = new Date(); setLogDate(localDateISO(now)); setLogEndDate(localDateISO(now)); setLogStartTime(localTimeInput(now)); } }} className={logEntryMethod === "completed" ? "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl bg-cyan-100 px-1 text-xs font-medium text-cyan-900" : "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl bg-slate-50 px-1 text-xs font-medium text-slate-600 disabled:opacity-40"}>Log completed<small className="font-normal">Set start and end</small></button>
+            </div>
+          </div> : undefined}
+        onClose={() => {
         if (logSubmitLock.current || loggerTaskSaveLock.current) return;
         pendingLogId.current = null; pendingLogNow.current = null; pendingLoggerTask.current = null;
         setEditingLogId(null); setEditingLogSnapshot(null); setPlannerLogSourceEventId(null); setLogOpen(false);
       }}>
         <div className="grid min-w-0 gap-4">
-          <LoggerTaskSelector key={editingLogId ?? "new-log"} tasks={logTaskOptions} categories={categories} recent={logOpen && !editingLogId ? recentLoggerDestinations(timeLogs, logTaskOptions) : undefined} taskId={logTaskId} onChange={setLogTaskId} disabled={logSaving || loggerTaskSaving} customReady={loggerOnlyReady} onCreate={addLoggerTask} />
+          {loggerCapture ? <LoggerCapturePicker key="new-log" tasks={logTaskOptions} categories={categories} recent={logOpen ? recentLoggerDestinations(timeLogs, logTaskOptions) : []}
+            taskId={logTaskId} onChange={setLogTaskId} disabled={logSaving || loggerTaskSaving} customReady={loggerOnlyReady} onCreate={addLoggerTask} colourFor={assignedLoggerColour} />
+          : <LoggerTaskSelector key={editingLogId ?? "planner-log"} tasks={logTaskOptions} categories={categories} taskId={logTaskId}
+            onChange={setLogTaskId} disabled={logSaving || loggerTaskSaving} customReady={loggerOnlyReady} onCreate={addLoggerTask} />}
           {editingTimeLog && !loggerTaskById[editingTimeLog.taskId] ? <p className="text-xs text-slate-400">Unlinked / archived task</p> : null}
 
-          {logTaskId && !editingTimeLog && !plannerLogSourceEventId ? (
-            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Logging method">
-              <button type="button" disabled={logSaving || loggerTaskSaving} onClick={() => void startOpenTimeLog(true)} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-slate-900 px-1 text-xs font-medium text-white disabled:opacity-40"><Zap className="h-4 w-4" aria-hidden />Log now</button>
-              <button type="button" aria-pressed={logEntryMethod === "open"} disabled={logSaving || loggerTaskSaving} onClick={() => { setLogEntryMethod("open"); setLoggerActionError(null); if (!logStartTime) { const now = new Date(); setLogDate(localDateISO(now)); setLogStartTime(localTimeInput(now)); } }} className={logEntryMethod === "open" ? "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-cyan-100 px-1 text-xs font-medium text-cyan-900" : "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-slate-50 px-1 text-xs font-medium text-slate-600"}><Clock3 className="h-4 w-4" aria-hidden />Log time</button>
-              <button type="button" aria-pressed={logEntryMethod === "completed"} disabled={logSaving || loggerTaskSaving} onClick={() => { setLogEntryMethod("completed"); setLoggerActionError(null); if (!logStartTime) { const now = new Date(); setLogDate(localDateISO(now)); setLogEndDate(localDateISO(now)); setLogStartTime(localTimeInput(now)); } }} className={logEntryMethod === "completed" ? "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-cyan-100 px-1 text-xs font-medium text-cyan-900" : "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-slate-50 px-1 text-xs font-medium text-slate-600"}><CircleCheck className="h-4 w-4" aria-hidden />Log completed</button>
-            </div>
-          ) : null}
-
-          {logEntryMethod !== "choose" || editingTimeLog || plannerLogSourceEventId ? <>
+          {logEntryMethod !== "choose" || editingTimeLog || plannerLogSourceEventId ? <div ref={loggerCapture ? loggerCaptureFields : undefined} className="grid min-w-0 gap-3">
             <div className="grid grid-cols-2 gap-3">
               <Field label="Start date"><input aria-label="Start date" type="date" value={logDate} disabled={logSaving} onChange={event => { setLogDate(event.target.value); if (!logEndDate || logEndDate < event.target.value) setLogEndDate(event.target.value); }} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm" /></Field>
               <Field label="Start time"><input aria-label="Start time" type="time" value={logStartTime} disabled={logSaving} onChange={event => setLogStartTime(event.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 text-sm" /></Field>
@@ -13571,10 +13676,10 @@ useEffect(() => {
             </div> : null}
             {calculatedLogHours !== null && (logEntryMethod === "completed" || Boolean(editingTimeLog)) ? <div className="text-xs tabular-nums text-slate-500">Working time · {formatLoggedTime(calculatedLogHours)}</div> : null}
             {editingTimeLog && isClosedTimeLog(editingTimeLog) && exactTimeLogDuration(editingTimeLog) === null ? <div className="text-xs tabular-nums text-slate-500">Recorded working time · {formatLoggedTime(editingTimeLog.hours ?? 0)}</div> : null}
-          </> : null}
+          </div> : null}
 
           {loggerActionError ? <div role="alert" className="text-xs text-rose-600">{loggerActionError}</div> : null}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div hidden={loggerCapture && logEntryMethod === "choose"} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
             {editingLogId ? <button type="button" onClick={() => deleteTimeLog(editingLogId)} disabled={logSaving || deletingTimeLogId === editingLogId} className="rounded-full px-3 py-2 text-xs text-red-600">Delete</button> : <span />}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={logSaving || loggerTaskSaving} onClick={() => {

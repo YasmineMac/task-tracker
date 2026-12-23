@@ -186,7 +186,7 @@ test('ordinary views, Logger lookup boundaries and new form fields remain isolat
   assert(main.includes('loggerAllTasks.map(task => [task.id, task])'));
   const form = main.slice(main.indexOf('{/* Log Time modal */}'), main.indexOf('{/* Edit modal */}'));
   assert(!form.includes('<Field label="Duration">')); assert(!form.includes('<Field label="Note">'));
-  assert(form.includes('Log now')); assert(form.includes('Log completed')); assert(form.includes('pendingLogNow.current = null'));
+  assert(form.includes('Start now')); assert(form.includes('void startOpenTimeLog(true)')); assert(form.includes('Log completed')); assert(form.includes('pendingLogNow.current = null'));
 });
 
 test('Attention deferral writes only the scoped flag and is restored on a new load', async () => {
