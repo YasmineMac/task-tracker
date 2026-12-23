@@ -1,6 +1,6 @@
 # Pineapple polish preferences
 
-The additive migration replaces only the existing key and payload validators. It allows two fully validated preference forms inside the current paired-device storage. Existing category, series, title, important and hidden preferences retain their rules. The new alias is local to Pineapple, scoped to a Google calendar and event occurrence. The logo selector uses the same saved workspace preference on paired devices. Its defaults use Europe/Madrid on every device.
+The additive migration replaces only the existing key and payload validators. It allows two fully validated preference forms inside the current paired-device storage. Existing category, series, title, important and hidden preferences retain their rules. The new alias is local to Pineapple, scoped to a Google calendar and event occurrence. The logo selector uses the same saved workspace preference on paired devices. Daily icon rotation uses the shared Europe/Madrid date. Time-of-day colours use each device’s local hour.
 
 ## Manual application
 

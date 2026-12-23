@@ -51,14 +51,14 @@ export function validLogo(value: unknown): value is LogoConfig {
     && gradients(row.nightGradients, 4) && gradients(row.favouriteGradients, LOGOS.length);
 }
 
-// Use the shared display timezone even if devices are in different local zones.
-const logoClock = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23",
+// Keep icon rotation on a shared date while the palette follows the device clock.
+const sharedLogoDate = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit",
 });
 export function resolveLogo(config: LogoConfig, now: number, dark: boolean) {
-  const parts = Object.fromEntries(logoClock.formatToParts(now).map(({ type, value }) => [type, value]));
+  const parts = Object.fromEntries(sharedLogoDate.formatToParts(now).map(({ type, value }) => [type, value]));
   const day = Date.UTC(+parts.year, +parts.month - 1, +parts.day) / 86400000;
-  const hour = +parts.hour;
+  const hour = new Date(now).getHours();
   const slot = hour >= 5 && hour < 11 ? 0 : hour >= 11 && hour < 16 ? 1 : hour >= 16 && hour < 20 ? 2 : 3;
   const choices = config.favourites.length ? config.favourites : [config.fixed];
   const rank = config.iconMode === "random" ? (Math.imul(day, 2654435761) ^ (day >>> 7)) >>> 0 : (day + 3) % 7;
