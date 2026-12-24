@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { dateLabel, overviewNightProfile, overviewSeries, overviewWeekdays, unitLabel, unitNumber, type OverviewNight } from "./alcoholOverviewModel";
+import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { dateLabel, hourRangeLabel, nightReceipt, timedReceipt, weekday, overviewNightProfile, overviewSeries, overviewWeekdays, unitLabel, unitNumber, type OverviewNight, type OverviewReceipt } from "./alcoholOverviewModel";
 import type { TrackerRecord } from "./trackerAnalytics";
 
 const tau = 2 * Math.PI;
@@ -26,7 +26,9 @@ function activate(event: KeyboardEvent<SVGElement>, action: () => void) {
   }
 }
 
-export function AlcoholNightDial({ timed }: { timed: TrackerRecord[] }) {
+export function AlcoholNightDial({ timed, open }: { timed: TrackerRecord[]; open: (receipt: OverviewReceipt) => void }) {
+  const tap = useRef<{ x: number; y: number; hour: number } | null>(null);
+  const openHour = (hour: number) => open(timedReceipt(hourRangeLabel(hour), timed.filter(record => record.timestamp && new Date(record.timestamp).getHours() === hour), true));
   const [selected, select] = useState<number | null>(null);
   const profile = overviewNightProfile(timed);
   const peak = Math.max(0, ...profile.hours.map(hour => hour.average ?? 0));
@@ -44,9 +46,23 @@ export function AlcoholNightDial({ timed }: { timed: TrackerRecord[] }) {
       <div className="alc-dial">
         <svg viewBox="-157 -157 314 314" role="slider" tabIndex={0} aria-label="Hour of night"
           aria-valuemin={0} aria-valuemax={23} aria-valuenow={hour} aria-valuetext={clock(hour)}
-          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event); }}
-          onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event); }}
+          onPointerDown={event => {
+            const wedge = (event.target as Element).getAttribute("data-hour");
+            tap.current = wedge === null ? null : { x: event.clientX, y: event.clientY, hour: Number(wedge) };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            pick(event);
+          }}
+          onPointerMove={event => {
+            if (tap.current && Math.hypot(event.clientX - tap.current.x, event.clientY - tap.current.y) > 6) tap.current = null;
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event);
+          }}
+          onPointerUp={() => {
+            if (tap.current) openHour(tap.current.hour);
+            tap.current = null;
+          }}
+          onPointerCancel={() => { tap.current = null; }}
           onKeyDown={event => {
+            activate(event, () => openHour(hour));
             if (["ArrowLeft", "ArrowDown", "ArrowRight", "ArrowUp", "Home", "End"].includes(event.key)) {
               event.preventDefault();
               select(event.key === "Home" ? 0 : event.key === "End" ? 23 : (hour + (["ArrowRight", "ArrowUp"].includes(event.key) ? 1 : 23)) % 24);
@@ -58,7 +74,7 @@ export function AlcoholNightDial({ timed }: { timed: TrackerRecord[] }) {
             const [x2, y2] = polar(71, angle);
             return <g key={index}>
               <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="var(--alc-line)" />
-              {average && peak > 0 ? <path d={sector(74, 74 + 51 * average / peak, angle + .026, hourAngle(index + 1) - .026)}
+              {average && peak > 0 ? <path data-alc-mark data-hour={index} d={sector(74, 74 + 51 * average / peak, angle + .026, hourAngle(index + 1) - .026)}
                 fill={alcoholColour(average * 3)} opacity={hour === index ? 1 : .68} /> : null}
             </g>;
           })}
@@ -81,7 +97,7 @@ export function AlcoholNightDial({ timed }: { timed: TrackerRecord[] }) {
   </section>;
 }
 
-export function AlcoholWeekPetals({ nights }: { nights: OverviewNight[] }) {
+export function AlcoholWeekPetals({ nights, open }: { nights: OverviewNight[]; open: (receipt: OverviewReceipt) => void }) {
   const days = overviewWeekdays(nights);
   const max = Math.max(1, ...days.map(day => day.count));
   const [selection, select] = useState<number | null>(null);
@@ -94,11 +110,11 @@ export function AlcoholWeekPetals({ nights }: { nights: OverviewNight[] }) {
         const end = start + tau / 7;
         const outer = 28 + 84 * day.count / max;
         const [x, y] = polar(Math.max(58, outer + 13), (start + end) / 2);
-        const choose = () => select(index);
+        const choose = () => { select(index); open(nightReceipt(weekdays[index], nights.filter(night => weekday(night.date) === index))); };
         return <g key={index} className="alc-chart-target" role="button" tabIndex={0} aria-pressed={selected === index}
           aria-label={`${weekdays[index]}, ${day.count} nights`} onClick={choose} onKeyDown={event => activate(event, choose)}>
           <path d={sector(25, Math.max(55, outer), start + .04, end - .04)} fill="transparent" />
-          <path d={sector(25, outer, start + .05, end - .05)} fill={day.average ? alcoholColour(day.average.max) : "var(--alc-empty)"} opacity={selected === index ? 1 : .62} />
+          <path data-alc-mark d={sector(25, outer, start + .05, end - .05)} fill={day.average ? alcoholColour(day.average.max) : "var(--alc-empty)"} opacity={selected === index ? 1 : .62} />
           <text x={x} y={y} dominantBaseline="central" textAnchor="middle">{weekdays[index].slice(0, 3)}</text>
         </g>;
       })}
@@ -108,10 +124,10 @@ export function AlcoholWeekPetals({ nights }: { nights: OverviewNight[] }) {
   </section>;
 }
 
-export function AlcoholWeeklyTrend({ nights, end }: { nights: OverviewNight[]; end: string }) {
+export function AlcoholWeeklyTrend({ nights, end, open }: { nights: OverviewNight[]; end: string; open: (receipt: OverviewReceipt) => void }) {
   const gradient = useId();
   const [selection, select] = useState<string | null>(null);
-  const bars = overviewSeries(nights, [], "Weeks", end).reverse();
+  const bars = overviewSeries(nights, [], "Weeks", end);
   if (!bars.length) return <section className="alc-panel" aria-label="Weekly units trend"><h3 className="alc-title">Weekly trend</h3><p className="alc-muted">No drinking nights logged.</p></section>;
   const picked = bars.find(bar => bar.key === selection) ?? bars.at(-1)!;
   const max = Math.max(20, ...bars.map(bar => bar.units?.max ?? 0));
@@ -140,13 +156,13 @@ export function AlcoholWeeklyTrend({ nights, end }: { nights: OverviewNight[]; e
         </g>;
       })}
       {bars.map((bar, index) => {
-        const choose = () => select(bar.key);
+        const choose = () => { select(bar.key); open(bar); };
         const position = x(index);
         const width = bars.length === 1 ? 26 : 306 / (bars.length - 1);
         return <g key={bar.key} className="alc-chart-target" role="button" tabIndex={0} aria-pressed={bar === picked}
           aria-label={`${bar.title}, ${unitLabel(bar.units)} UK units`} onClick={choose} onKeyDown={event => activate(event, choose)}>
           <rect x={position - width / 2} y="0" width={width} height="146" fill="transparent" />
-          {bar.units !== null ? <circle cx={position} cy={y(bar.units.max)} r={bar === picked ? 4 : 2.2}
+          {bar.units !== null ? <circle data-alc-mark cx={position} cy={y(bar.units.max)} r={bar === picked ? 4 : 2.2}
             fill={bar === picked ? "var(--alc-card)" : alcoholColour(bar.units.max / 2)} stroke={bar === picked ? alcoholRamp[4] : "none"} strokeWidth="1.8" /> : null}
           {(index === 0 || Number(bar.date.slice(-2)) <= 7) && (bars.length < 27 || Number(bar.date.slice(5, 7)) % 2 === 1) ? <text x={position} y="157" textAnchor="middle">{dateLabel(bar.date, { month: "short" })}</text> : null}
         </g>;

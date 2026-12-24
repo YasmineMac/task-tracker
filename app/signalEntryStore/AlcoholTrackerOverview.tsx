@@ -4,10 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Apple, Award, Beer, CalendarDays, ChartPie, Clock, Flower, History, TrendingUp, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
 import { alcoholRamp as ramp, alcoholColour as colourFor, AlcoholNightDial, AlcoholWeekPetals, AlcoholWeeklyTrend } from "./AlcoholOverviewCharts";
 import {
-  dateLabel, dateValue, drinkCategories, monday, overviewNights, overviewScales, overviewSeries, overviewSummary, overviewTopDrinks,
-  shiftDay, unitLabel, unitNumber, type OverviewNight, type OverviewScale, type Units,
+  dateLabel, dateValue, drinkCategories, monday, nightReceipt, receiptDrinks, overviewNights, overviewScales, overviewSeries, overviewSummary, overviewTopDrinks,
+  shiftDay, unitLabel, unitNumber, type OverviewNight, type OverviewReceipt, type OverviewScale, type Units,
 } from "./alcoholOverviewModel";
 import type { TrackerDay, TrackerDrinkCategory, TrackerRecord } from "./trackerAnalytics";
+import { useAlcoholMorph } from "./useAlcoholMorph";
 import "./alcoholOverview.css";
 
 const drinks = {
@@ -24,40 +25,42 @@ function DrinkIcon({ category, size }: { category: TrackerDrinkCategory; size?: 
   return <span className="alc-drink-icon" style={{ background: colour, width: size, height: size }}><Icon size={size ? size * .46 : 16} aria-hidden /></span>;
 }
 
-function NightSheet({ night, close }: { night: OverviewNight | null; close: () => void }) {
+function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (night && dialog.current && !dialog.current.open) dialog.current.showModal();
-    else if (!night && dialog.current?.open) dialog.current.close();
-  }, [night]);
+    if (receipt && dialog.current && !dialog.current.open) dialog.current.showModal();
+    else if (!receipt && dialog.current?.open) dialog.current.close();
+  }, [receipt]);
 
-  return <dialog ref={dialog} aria-label="Drinking night" className="alc-night-sheet" onCancel={close}
+  return <dialog ref={dialog} aria-label="Alcohol receipt" className="alc-night-sheet" onCancel={close}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
-    {night ? <div className="alc-sheet-content">
-      <span className="alc-handle" aria-hidden />
-      <div className="alc-sheet-title">
-        <div><h3>{dateLabel(night.date, { weekday: "long", day: "numeric", month: "long" })}</h3>
-          <p>{night.drinks.length ? `${night.drinks.length} logged drink ${night.drinks.length === 1 ? "entry" : "entries"}` : "Drink details unavailable"}</p></div>
-        <strong>{unitLabel(night.units)}<small>UK units</small></strong>
-        <button type="button" className="alc-round" onClick={close} aria-label="Close drinking night"><X size={17} /></button>
+    {receipt ? <article className="alc-receipt">
+      <div className="alc-receipt-title">
+        <div><span>Alcohol receipt</span><h3>{receipt.title}</h3></div>
+        <button type="button" className="alc-round" onClick={close} aria-label="Close receipt"><X size={17} /></button>
       </div>
-      {night.drinks.length ? <ul className="alc-drink-list">
-        {night.drinks.map((drink, index) => <li key={index}>
-          <DrinkIcon category={drink.category} /><span>{drink.name}</span>
-          <strong>{drink.units === null ? "—" : `${drink.allocated ? "~" : ""}${unitNumber.format(drink.units)}`}</strong>
+      {!receipt.nights.length ? <p className="alc-muted">Nothing logged</p> : receiptDrinks(receipt).length ? <ul className="alc-receipt-lines">
+        {receiptDrinks(receipt).map(drink => <li key={drink.category + drink.name}>
+          <DrinkIcon category={drink.category} />
+          <span>{drink.quantity !== undefined ? `${unitNumber.format(drink.quantity)} × ` : ""}{drink.name}
+            {receipt.grouped ? <small>{drink.nights} {drink.nights === 1 ? "night" : "nights"}</small> : null}</span>
+          <i aria-hidden />
+          <strong>{drink.units === null ? "—" : `${drink.allocated ? "~" : ""}${unitNumber.format(drink.units)} u`}</strong>
         </li>)}
-      </ul> : null}
-    </div> : null}
+      </ul> : <p className="alc-muted">Drink details unavailable</p>}
+      <footer><div><b>Total</b>{receipt.grouped ? <small>{receipt.nights.length} {receipt.nights.length === 1 ? "night" : "nights"}</small> : null}</div>
+        <strong>{unitLabel(receipt.units)}{receipt.units ? " u" : ""}</strong></footer>
+    </article> : null}
   </dialog>;
 }
 
-function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[]; timed: TrackerRecord[]; today: string; open: (night: OverviewNight) => void }) {
+function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[]; timed: TrackerRecord[]; today: string; open: (receipt: OverviewReceipt) => void }) {
   const [scale, setScale] = useState<OverviewScale>("Days");
   const [index, setIndex] = useState<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const bars = useMemo(() => overviewSeries(nights, timed, scale, today), [nights, timed, scale, today]);
-  const initial = scale === "Hours" ? 0 : Math.max(0, bars.findIndex(bar => bar.night || spanUnits(bar.units) > 0));
-  const current = Math.min(index ?? initial, Math.max(0, bars.length - 1));
+  const bars = useMemo(() => overviewSeries(nights, timed, scale, scale === "Days" ? nights.at(-1)?.date ?? today : today), [nights, timed, scale, today]);
+  const initial = Math.max(0, bars.length - 1);
+  const current = Math.max(0, Math.min(index ?? initial, initial));
   const selected = bars[current];
   const width = scale === "Hours" ? 16 : scale === "Days" ? 19 : scale === "Weeks" ? 32 : 47;
   const step = width + 4;
@@ -65,6 +68,8 @@ function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[];
   useLayoutEffect(() => {
     if (strip.current && index === null) strip.current.scrollLeft = initial * step;
   }, [initial, step, index, bars.length]);
+  const chart = useRef<HTMLDivElement>(null);
+  const captureMorph = useAlcoholMorph(chart, scale);
   function go(next: number) {
     const target = Math.max(0, Math.min(bars.length - 1, next));
     setIndex(target);
@@ -73,13 +78,13 @@ function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[];
   return <section className="alc-panel" aria-label="Alcohol history scrubber">
     <div className="alc-segment" role="group" aria-label="Alcohol history scale">
       {overviewScales.map(mode => <button type="button" key={mode} aria-pressed={scale === mode}
-        onClick={() => { setIndex(null); setScale(mode); }}>{mode}</button>)}
+        onClick={() => { if (mode !== scale) { captureMorph(); setIndex(null); setScale(mode); } }}>{mode}</button>)}
     </div>
     <div className="alc-readout" aria-live="polite">
       <div><small>{scale === "Hours" ? "Hour" : scale.slice(0, -1)}</small><strong>{selected?.title ?? "No records"}</strong></div>
       <div className="alc-readout-total"><b>{selected ? unitLabel(selected.units) : "—"}</b><small>UK units</small></div>
     </div>
-    {bars.length ? <div className="alc-chart">
+    {bars.length ? <div className="alc-chart" ref={chart}>
       <div className="alc-strip" ref={strip} style={{ paddingInline: `calc(50% - ${width / 2}px)` }}
         onScroll={event => {
           const at = Math.round(event.currentTarget.scrollLeft / step);
@@ -88,8 +93,8 @@ function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[];
         {bars.map((bar, i) => <button key={bar.key} type="button" className="alc-chart-bar"
           aria-label={`${bar.title}, ${bar.units ? unitLabel(bar.units) + " UK units" : "units unavailable"}`}
           aria-pressed={i === current} style={{ width }}
-          onClick={() => { go(i); if (scale === "Days" && bar.night) open(bar.night); }}>
-          <span style={{ height: Math.max(3, 130 * spanUnits(bar.units) / tallest),
+          onClick={() => { go(i); open(bar); }}>
+          <span data-alc-mark style={{ height: Math.max(3, 130 * spanUnits(bar.units) / tallest),
             background: spanUnits(bar.units) ? colourFor(spanUnits(bar.units) / (scale === "Weeks" ? 2 : scale === "Months" ? 8 : 1)) : undefined }} />
         </button>)}
       </div>
@@ -97,10 +102,10 @@ function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[];
       {scale === "Weeks" ? <span className="alc-week-line" aria-label="14 UK units" style={{ bottom: 130 * 14 / tallest }} /> : null}
     </div> : null}
     <div className="alc-scrub-nav">
-      <button type="button" className="alc-round" aria-label="Earlier" disabled={current >= bars.length - 1} onClick={() => go(current + 1)}><ChevronLeft size={17} /></button>
-      {scale === "Hours" ? <p>Nights with times logged</p> : selected?.night && scale === "Days"
-        ? <button type="button" className="alc-night-open" onClick={() => selected.night && open(selected.night)}>View night</button> : <p>Swipe to scrub</p>}
-      <button type="button" className="alc-round" aria-label="Later" disabled={current === 0} onClick={() => go(current - 1)}><ChevronRight size={17} /></button>
+      <button type="button" className="alc-round" aria-label="Earlier" disabled={current === 0} onClick={() => go(current - 1)}><ChevronLeft size={17} /></button>
+      {scale === "Hours" ? <p>Nights with times logged</p> : selected && scale === "Days"
+        ? <button type="button" className="alc-night-open" onClick={() => open(selected)}>View night</button> : <p>Swipe to scrub</p>}
+      <button type="button" className="alc-round" aria-label="Later" disabled={current >= bars.length - 1} onClick={() => go(current + 1)}><ChevronRight size={17} /></button>
     </div>
   </section>;
 }
@@ -117,7 +122,8 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
   const [view, setView] = useState<typeof views[number][0]>("Calendar");
   const [category, setCategory] = useState<TrackerDrinkCategory | null>(null);
   const [yearSelection, setYearSelection] = useState<string | null>(null);
-  const [night, setNight] = useState<OverviewNight | null>(null);
+  const [receipt, setReceipt] = useState<OverviewReceipt | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const yearStrip = useRef<HTMLDivElement>(null);
   const nights = useMemo(() => overviewNights(days, records), [days, records]);
   const years = [...new Set(nights.map(item => item.date.slice(0, 4)))];
@@ -137,8 +143,9 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
     .sort((a, b) => b.units - a.units);
   const mixTotal = mix.reduce((sum, item) => sum + item.units, 0);
   const biggest = inYear.filter(item => item.units !== null).sort((a, b) => (b.units?.min ?? 0) - (a.units?.min ?? 0) || b.date.localeCompare(a.date)).slice(0, 5);
-  useEffect(() => { if (yearStrip.current) yearStrip.current.scrollLeft = yearStrip.current.scrollWidth; }, [year, weeks.length, view]);
-  const selectedNight = nights.find(item => item.date === night?.date) ?? null;
+  useLayoutEffect(() => { if (yearStrip.current) yearStrip.current.scrollLeft = yearStrip.current.scrollWidth; }, [year, weeks.length, view]);
+  const captureMorph = useAlcoholMorph(stage, view);
+  const openNight = (night: OverviewNight) => setReceipt(nightReceipt(shortDate(night.date), [night], false));
 
   return <div className="alcohol-overview" aria-label="Alcohol overview">
     <div className="alc-heading"><h2>Alcohol</h2>
@@ -154,10 +161,10 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
         <div><b>{elapsedDays > 0 ? Math.round(inYear.length / elapsedDays * 100) + "%" : "—"}</b><span>of days</span></div>
       </div>
       <div className="alc-view-nav" role="group" aria-label="Alcohol views">
-        {views.map(([name, Icon]) => <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)}>
+        {views.map(([name, Icon]) => <button key={name} type="button" aria-pressed={view === name} onClick={() => { if (name !== view) { captureMorph(); setView(name); } }}>
           <Icon size={14} aria-hidden />{name}</button>)}
       </div>
-      <div className="alc-view" key={view}>
+      <div className="alc-view" ref={stage}>
       {view === "Calendar" ? <section className="alc-panel" aria-label="Drinking nights calendar">
         <h3 className="alc-title">Drinking nights</h3>
         <div className="alc-dock" role="group" aria-label="Filter calendar by drink">
@@ -182,9 +189,10 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
                   const value = spanUnits(item?.units ?? null);
                   const matches = !category || item?.drinks.some(drink => drink.category === category);
                   return item ? <button key={date} type="button" className="alc-bubble" aria-label={`${shortDate(date)}, ${unitLabel(item.units)} UK units`}
-                    onClick={() => setNight(item)} style={{ opacity: matches ? 1 : .18 }}>
-                    <span style={{ width: `${Math.min(100, 38 + 62 * Math.sqrt(value / max))}%`, background: value > 0 ? colourFor(value) : ramp[0] }} />
-                  </button> : <span key={date} className="alc-bubble" aria-hidden style={{ visibility: date < inYear[0].date || date > yearEnd ? "hidden" : undefined }}><span /></span>;
+                    onClick={() => openNight(item)} style={{ opacity: matches ? 1 : .18 }}>
+                    <span data-alc-mark style={{ width: `${Math.min(100, 38 + 62 * Math.sqrt(value / max))}%`, background: value > 0 ? colourFor(value) : ramp[0] }} />
+                  </button> : date < inYear[0].date || date > yearEnd ? <span key={date} /> : <button key={date} type="button" className="alc-bubble"
+                    aria-label={`${shortDate(date)}, nothing logged`} onClick={() => setReceipt(nightReceipt(shortDate(date), [], false))}><span data-alc-mark /></button>;
                 })}
               </div>;
             })}
@@ -192,25 +200,25 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
         </div>
         <div className="alc-legend">Fewer units {ramp.map(colour => <i key={colour} style={{ background: colour }} />)} More</div>
       </section> : null}
-      {view === "History" ? <HistoryStrip nights={nights} timed={timed} today={today} open={setNight} /> : null}
-      {view === "Night" ? <AlcoholNightDial timed={timed.filter(record => record.date.startsWith(year))} /> : null}
-      {view === "Trend" ? <AlcoholWeeklyTrend nights={inYear} end={yearEnd} /> : null}
-      {view === "Week" ? <AlcoholWeekPetals nights={inYear} /> : null}
+      {view === "History" ? <HistoryStrip nights={nights} timed={timed} today={today} open={setReceipt} /> : null}
+      {view === "Night" ? <AlcoholNightDial timed={timed.filter(record => record.date.startsWith(year))} open={setReceipt} /> : null}
+      {view === "Trend" ? <AlcoholWeeklyTrend nights={inYear} end={yearEnd} open={setReceipt} /> : null}
+      {view === "Week" ? <AlcoholWeekPetals nights={inYear} open={setReceipt} /> : null}
       {view === "Months" ? <section className="alc-panel" aria-label="Top drinks by month">
         {top[0] ? <>
-          <div className="alc-year-drink"><DrinkIcon category={top[0].category} size={46} />
+          <button type="button" className="alc-year-drink" onClick={() => setReceipt(nightReceipt(year, inYear))}><DrinkIcon category={top[0].category} size={46} />
             <div><small>Drink of the year</small><h3>{top[0].name}</h3><small>{top[0].nights} {top[0].nights === 1 ? "night" : "nights"}</small></div>
-          </div>
+          </button>
           <div className="alc-month-drinks">{months.map(month => {
             const monthNights = inYear.filter(item => item.date.startsWith(month));
             const drink = overviewTopDrinks(monthNights)[0];
             const size = drink ? 30 + 26 * drink.nights / monthNights.length : 24;
-            return <div key={month}>
-              <span className="alc-month-bubble">{drink ? <DrinkIcon category={drink.category} size={size} /> : <Circle aria-hidden size={size} />}</span>
+            return <button type="button" key={month} onClick={() => setReceipt(nightReceipt(dateLabel(month + "-01", { month: "long", year: "numeric" }), monthNights))}>
+              <span className="alc-month-bubble" data-alc-mark>{drink ? <DrinkIcon category={drink.category} size={size} /> : <Circle aria-hidden size={size} />}</span>
               <small>{dateLabel(month + "-01", { month: "short" })}</small>
               <b>{drink?.name ?? "—"}</b>
               {drink ? <small>{drink.nights} of {monthNights.length} nights</small> : null}
-            </div>;
+            </button>;
           })}</div>
         </> : <p className="alc-muted">No drink details logged.</p>}
       </section> : null}
@@ -218,12 +226,23 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
         <h3 className="alc-title">Drink mix</h3>
         {mixTotal > 0 ? <div className="alc-mix">
           <div className="alc-ring">
-            <svg viewBox="0 0 100 100" aria-hidden>
+            <svg viewBox="0 0 100 100" aria-label="Drink mix by category">
               <circle cx="50" cy="50" r="44" fill="none" stroke="var(--alc-soft)" strokeWidth="8" />
               {mix.map(({ key, units }, i) => {
                 const offset = mix.slice(0, i).reduce((sum, item) => sum + item.units, 0) / mixTotal * 100;
                 const share = units / mixTotal * 100;
-                return <circle key={key} cx="50" cy="50" r="44" fill="none" stroke={drinks[key][1]} strokeWidth="8" pathLength="100"
+                const openCategory = () => {
+                  const matches = inYear.flatMap(night => {
+                    const drinks = night.drinks.filter(drink => drink.category === key);
+                    const amounts = drinks.flatMap(drink => drink.units === null ? [] : [drink.units]);
+                    const total = amounts.reduce((sum, value) => sum + value, 0);
+                    return drinks.length ? [{ ...night, drinks, units: amounts.length ? { min: total, max: total } : null }] : [];
+                  });
+                  setReceipt(nightReceipt(drinks[key][0], matches));
+                };
+                return <circle className="alc-chart-target" data-alc-mark key={key} role="button" tabIndex={0} aria-label={`${drinks[key][0]} receipt`}
+                  onClick={openCategory} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCategory(); } }}
+                  cx="50" cy="50" r="44" fill="none" stroke={drinks[key][1]} strokeWidth="8" pathLength="100"
                   transform="rotate(-90 50 50)" strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={-offset} opacity={!category || category === key ? 1 : .2} />;
               })}
             </svg>
@@ -243,13 +262,13 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
         <h3 className="alc-title">Top nights</h3>
         {biggest.length ? <ul className="alc-drink-list">{biggest.map(item => {
           const drink = overviewTopDrinks([item])[0];
-          return <li key={item.date}><button type="button" onClick={() => setNight(item)}>
+          return <li key={item.date}><button type="button" onClick={() => openNight(item)}>
             {drink ? <DrinkIcon category={drink.category} /> : null}<span>{shortDate(item.date)}</span><strong>{unitLabel(item.units)} units</strong>
           </button></li>;
         })}</ul> : <p className="alc-muted">No nightly totals logged.</p>}
       </section> : null}
       </div>
     </>}
-    <NightSheet night={selectedNight} close={() => setNight(null)} />
+    <ReceiptSheet receipt={receipt} close={() => setReceipt(null)} />
   </div>;
 }
