@@ -25,6 +25,7 @@ import { indexLiveLoggerDays } from "./timeLogStore/loggerDay";
 import { LoggerDayView, LiveSessionCard, useSessionClock } from "./logger/LoggerDayView";
 import { LoggerWeekView } from "./logger/LoggerWeekView";
 import { LoggerMonthView } from "./logger/LoggerMonthView";
+import { LoggerMobileMonth } from "./logger/LoggerMobileMonth";
 import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, loggerCard } from "./logger/LoggerVisuals";
 import { indexLoggerDays, loggerDateList, loggerSessionParts } from "./timeLogStore/loggerTimeline";
 import { DashboardToday } from "./dashboard/DashboardToday";
@@ -10136,7 +10137,7 @@ useEffect(() => {
         </div>
       </nav>
 
-      <main data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+      <main data-logger-month-page={mode === "logger" && loggerRangeMode === "month" ? true : undefined} data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <MobilePageHeader title={pageTitle} config={logoConfig} openSettings={() => setDashboardSettingsOpen(true)}>
           {mode === "meds" ? renderSignalsPageActions() : mode === "planner" ? addEventAction() : mode === "logger" ? logTimeAction() : addTaskAction()}
         </MobilePageHeader>
@@ -11361,7 +11362,7 @@ useEffect(() => {
                     className={`relative min-h-10 rounded-full px-0.5 text-xs capitalize ${loggerRangeMode === range ? "font-semibold text-slate-950" : "text-slate-600"}`}>{range}</button>
                 ))}
               </div>
-              <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1">
+              <div className={`grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${loggerRangeMode === "month" ? "hidden md:grid" : "grid"}`}>
                 <button type="button" aria-label="Previous Logger range" disabled={loggerRangeMode === "custom"} onClick={() => moveLoggerSelectedRange(-1)}
                   className="grid h-11 w-11 place-items-center rounded-full bg-white disabled:opacity-30"><ChevronLeft size={17} /></button>
                 <button type="button" aria-label="Today" onClick={returnLoggerRangeToToday} className="grid min-h-11 place-content-center rounded-full px-1 text-center">
@@ -11403,9 +11404,21 @@ useEffect(() => {
               <LoggerDayView date={loggerDateRange.start} sessions={loggerDayIndex.get(loggerDateRange.start) ?? []}
                 now={loggerNow} identity={loggerIdentity} formatHours={formatLoggedTime} />
             ) : loggerRangeMode === "month" ? (
-              <LoggerMonthView key={loggerDateRange.start} dates={loggerDays} today={loggerToday} index={loggerDayIndex}
-                totals={activityMap} identity={loggerIdentity} assignedColour={assignedLoggerColour}
-                onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
+              <>
+                <LoggerMobileMonth dates={loggerDays} today={loggerToday || todayISO()} index={loggerDayIndex}
+                  identity={loggerIdentity} formatHours={formatLoggedTime} onEdit={editLoggerSession} shift={moveLoggerSelectedRange}
+                  projectIcon={id => {
+                    const category = id ? categoryById[id] : undefined;
+                    if (!category) return null;
+                    const Icon = categoryIcon(category);
+                    return <Icon aria-hidden />;
+                  }} />
+                <div className="hidden gap-3 md:grid">
+                  <LoggerMonthView key={loggerDateRange.start} dates={loggerDays} today={loggerToday} index={loggerDayIndex}
+                    totals={activityMap} identity={loggerIdentity} assignedColour={assignedLoggerColour}
+                    onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
+                </div>
+              </>
             ) : loggerRangeMode === "week" ? (
               <LoggerWeekView dates={loggerDays} today={loggerToday} index={loggerDayIndex}
                 commitments={loggerWeekCommitments} identity={loggerIdentity} onEdit={editLoggerSession} openDay={(date) => drillLoggerRange(date, "day")} formatHours={formatLoggedTime} />
@@ -11452,16 +11465,18 @@ useEffect(() => {
                 className="mt-2 min-h-10 rounded-full bg-slate-100 px-3 text-xs">{loggerBreakdownExpanded ? "Show less" : "Show all"}</button> : null}
             </section>
             </>}
-            <LoggerAllLogs compact={loggerRangeMode !== "custom"} index={loggerHistoryIndex}
-              identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}>
-              {openTimeLogs.length ? <div className="divide-y divide-slate-100">
-                {openTimeLogs.map((log) => <div key={log.id} className="flex items-center gap-2 py-1 text-xs">
-                  <span className="min-w-0 flex-1 break-words">{loggerIdentity(log).task}</span>
-                  <button type="button" disabled={loggerSessionBusy} className="min-h-10 rounded-full px-2" onClick={() => editLoggerSession(log)}>Adjust</button>
-                  <button type="button" disabled={loggerSessionBusy} className="min-h-10 rounded-full px-2 text-rose-700" onClick={() => deleteTimeLog(log.id)}>Delete</button>
-                </div>)}
-              </div> : null}
-            </LoggerAllLogs>
+            <div className={loggerRangeMode === "month" ? "hidden md:contents" : "contents"}>
+              <LoggerAllLogs compact={loggerRangeMode !== "custom"} index={loggerHistoryIndex}
+                identity={loggerIdentity} onEdit={editLoggerSession} formatHours={formatLoggedTime}>
+                {openTimeLogs.length ? <div className="divide-y divide-slate-100">
+                  {openTimeLogs.map((log) => <div key={log.id} className="flex items-center gap-2 py-1 text-xs">
+                    <span className="min-w-0 flex-1 break-words">{loggerIdentity(log).task}</span>
+                    <button type="button" disabled={loggerSessionBusy} className="min-h-10 rounded-full px-2" onClick={() => editLoggerSession(log)}>Adjust</button>
+                    <button type="button" disabled={loggerSessionBusy} className="min-h-10 rounded-full px-2 text-rose-700" onClick={() => deleteTimeLog(log.id)}>Delete</button>
+                  </div>)}
+                </div> : null}
+              </LoggerAllLogs>
+            </div>
           </div>
         ) : (
           <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] xl:items-start">
