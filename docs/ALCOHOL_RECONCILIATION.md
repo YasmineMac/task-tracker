@@ -1,5 +1,7 @@
 # December Alcohol History reconciliation
 
+**Production status:** the operator installed migration `20261223000000` and inserted all eight sessions via the Supabase SQL Editor. The checked-in SQL reflects the live daily constraints. Skip the migration and import steps below for production.
+
 The import is an operator procedure. The private CSV is supplied separately and must stay outside version control. It includes the original session context. The application server can read the new table's date, flags and unit bounds only. Browser roles cannot read it. No browser or service-role key can execute the importer.
 
 1. Connect as the authorised PostgreSQL operator to the verified project and workspace. Check the actual columns, constraints and effective privileges for `alcohol_history_daily`, `alcohol_history_drinks` and `signal_entries` against the Stage 3 schema. Record scoped counts, archive source IDs and daily known units. Confirm that `alcohol_history_drinks` still uses its workspace/date/source/row key.
@@ -9,4 +11,4 @@ The import is an operator procedure. The private CSV is supplied separately and 
 5. For a clean report, rerun with `-v apply=true`. The transaction checks again under locks and aborts the batch if data has changed or a conflict remains. The procedure does not update, delete or silently suppress unmatched timed records. If a misdated or overlapping record exists, resolve it with the operator using its exact ID and original payload before allowing the import. Do not change calendar dates based on estimates alone.
 6. Rerun the dry run and confirm every record is `unchanged`. Compare the prior archive snapshots and scoped timed counts. Check the new-source daily count, drink count, sums and separate range bounds using scoped SQL. Verify the paired History endpoint returns both sources and that the Tracker uses each authoritative date once.
 
-The range remains separate from the numeric daily total. Individual drink units remain unknown where the session total cannot be attributed to particular drinks. The private session payload keeps local times and the reported timezone when known, and it can represent uncertainty in an individual drink without guessing a scalar.
+Daily rows with no unknown drinks use empty daily flags. The range-only session uses one unknown drink and the daily flags `quantity_unknown` and `drink_recall_uncertain`. Serving and ABV estimates are retained on drink rows. The range remains separate from the numeric daily total. Individual drink units remain unknown where the session total cannot be attributed to particular drinks. The private session payload keeps local times and the reported timezone when known, and it can represent uncertainty in an individual drink without guessing a scalar.

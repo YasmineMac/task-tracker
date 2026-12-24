@@ -45,6 +45,7 @@ declare
   high numeric;
   count_unknown integer;
   session_flags text[];
+  daily_flags text[];
   found_timed bigint;
   prior_blackout boolean;
   stored public.alcohol_history_daily%rowtype;
@@ -77,6 +78,9 @@ begin
     low := (session->>'min_units')::numeric(14,6);
     high := (session->>'max_units')::numeric(14,6);
     count_unknown := (session->>'unknown_count')::integer;
+    daily_flags := case when count_unknown > 0
+      then array['quantity_unknown', 'drink_recall_uncertain']::text[]
+      else '{}'::text[] end;
     session_flags := array(select jsonb_array_elements_text(session->'flags'));
     local_start := (session->'private'->>'local_start')::timestamp;
     local_end := (session->'private'->>'local_end')::timestamp;
@@ -85,7 +89,7 @@ begin
        or known is not null and not (known >= 0 and known < 'Infinity'::numeric)
        or (low is null) <> (high is null)
        or low is not null and (known is not null or not (low >= 0 and high >= low and high < 'Infinity'::numeric))
-       or count_unknown is null or count_unknown < 0
+       or count_unknown is null or count_unknown < 0 or (known is null and count_unknown = 0)
        or session_flags is null or not (session_flags <@ array[
          'high_risk', 'first_blackout', 'aspiration_concern', 'quantity_uncertain', 'serving_abv_estimated'
        ]::text[])
@@ -141,7 +145,7 @@ begin
     maximum_units := high;
 
     if stored.source = source_key and stored.known_uk_units is not distinct from known
-       and stored.unknown_count = count_unknown and stored.uncertainty_flags = array['serving_abv_estimated']::text[]
+       and stored.unknown_count = count_unknown and stored.uncertainty_flags = daily_flags
        and expected_drinks = actual_drinks and matches_session and found_timed = 0 and not prior_blackout
        and not exists (select 1 from public.alcohol_history_drinks as d where d.sync_code = workspace
          and d.session_start_date = day and d.source_id <> source_key) then
@@ -151,7 +155,7 @@ begin
       has_conflict := true;
     else
       disposition := 'insert';
-      pending := pending || jsonb_build_array(session);
+      pending := pending || jsonb_build_array(session || jsonb_build_object('daily_flags', daily_flags));
     end if;
     return next;
   end loop;
@@ -166,7 +170,7 @@ begin
     insert into public.alcohol_history_daily
       (sync_code, session_start_date, known_uk_units, unknown_count, uncertainty_flags, source)
       values (workspace, day, (session->>'known_units')::numeric, (session->>'unknown_count')::integer,
-        array['serving_abv_estimated']::text[], source_key);
+        array(select jsonb_array_elements_text(session->'daily_flags')), source_key);
     insert into public.alcohol_history_reconciled_sessions
       (sync_code, session_start_date, min_units, max_units, flags, private_session)
       values (workspace, day, (session->>'min_units')::numeric, (session->>'max_units')::numeric,
