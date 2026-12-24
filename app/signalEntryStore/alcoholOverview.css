@@ -72,19 +72,11 @@ button.alc-bubble:is(:hover, :focus-visible) { outline: 1px solid var(--alc-ink)
 .alc-drink-list li > button { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; cursor: pointer; text-align: left; }
 .alc-night-sheet { position: fixed; inset: auto 0 0; margin: 0 auto; padding: 0; width: min(100%, 540px); max-height: 82dvh; border: none; border-radius: 25px 25px 0 0; background: var(--alc-card); }
 .alc-night-sheet::backdrop { background: rgb(15 23 42 / .55); }
-.alc-sheet-content { padding: 12px 15px max(18px, env(safe-area-inset-bottom)); }
-.alc-handle { display: block; width: 38px; height: 4px; margin: 0 auto 12px; border-radius: 999px; background: var(--alc-line); }
-.alc-sheet-title { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 8px; }
-.alc-sheet-title h3 { font-size: 17px; font-weight: 600; }
-.alc-sheet-title p, .alc-sheet-title small { color: var(--alc-muted); font-size: 11px; }
-.alc-sheet-title strong { font-size: 22px; line-height: 1.1; text-align: right; }
-.alc-sheet-title small { display: block; margin-top: 2px; }
 .alc-view-nav { position: sticky; top: 0; z-index: 5; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 6px 2px; overscroll-behavior-inline: contain; }
 .alc-view-nav button { flex: none; display: flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 10px; border-radius: 999px; white-space: nowrap; background: var(--alc-card); color: var(--alc-muted); box-shadow: 0 1px 3px #202b3c12; font-size: 11px; font-weight: 600; cursor: pointer; }
 .alc-view-nav button[aria-pressed="true"] { background: var(--alc-ink); color: var(--alc-card); }
-.alc-view { min-width: 0; animation: alc-view-in 240ms ease-out; }
-@keyframes alc-view-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .alc-view { animation: none; } }
+.alc-view { min-width: 0; overflow: clip; }
+[data-alc-mark] { transform-box: fill-box; transform-origin: center bottom; }
 .alc-pair-link { justify-self: start; font-size: 11px; color: var(--alc-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .alc-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 10px; color: var(--alc-ink); font-size: 14px; font-weight: 600; }
 .alc-title small { color: var(--alc-muted); font-size: 10px; font-weight: 500; }
@@ -107,14 +99,14 @@ button.alc-bubble:is(:hover, :focus-visible) { outline: 1px solid var(--alc-ink)
 .alc-year-drink h3 { color: var(--alc-ink); font-size: 18px; font-weight: 600; }
 .alc-year-drink small, .alc-month-drinks small { display: block; color: var(--alc-muted); font-size: 10px; }
 .alc-month-drinks { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 10px 3px; text-align: center; }
-.alc-month-drinks > div { display: grid; align-content: start; justify-items: center; gap: 3px; min-width: 0; }
+.alc-month-drinks > button { display: grid; align-content: start; justify-items: center; gap: 3px; min-width: 0; }
 .alc-month-bubble { display: grid; place-items: center; height: 56px; color: var(--alc-empty); }
 .alc-month-bubble svg { flex: none; }
 .alc-month-drinks b { color: var(--alc-ink); font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
 .alc-mix { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); align-items: center; gap: 14px; }
 .alc-ring { position: relative; width: min(100%, 155px); justify-self: center; }
 .alc-ring svg { width: 100%; display: block; }
-.alc-ring > div { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; }
+.alc-ring > div { pointer-events: none; position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; }
 .alc-ring b { font-size: 23px; font-weight: 600; }
 .alc-ring small { color: var(--alc-muted); font-size: 10px; }
 .alc-mix-legend { display: grid; gap: 3px; }
@@ -126,3 +118,43 @@ button.alc-bubble:is(:hover, :focus-visible) { outline: 1px solid var(--alc-ink)
 .alc-list-heading { margin-top: 16px; margin-bottom: 0; }
 .alc-drink-list strong { font-weight: 600; }
 .alc-drink-list li > button > span:not(.alc-drink-icon) { flex: 1; }
+
+.alc-night-sheet {
+  --alc-paper: #fffaf0;
+  --alc-paper-line: #a39480;
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  width: min(calc(100% - 24px), 415px);
+  background: transparent;
+  border-radius: 20px 20px 0 0;
+}
+:root[data-theme="dark"] .alc-night-sheet { --alc-paper: #2d2929; --alc-paper-line: #a8998d; }
+.alc-receipt {
+  padding: 18px 19px 22px;
+  background: var(--alc-paper);
+  color: var(--alc-ink);
+  font-variant-numeric: tabular-nums;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), 0 calc(100% - 6px));
+}
+@supports (mask: radial-gradient(5px, #0000 97%, #000)) {
+  .alc-receipt {
+    clip-path: none;
+    mask: linear-gradient(#000, #000) top / 100% calc(100% - 5px) no-repeat,
+      radial-gradient(5px at 50% 100%, #0000 94%, #000) bottom / 13px 6px repeat-x;
+  }
+}
+.alc-receipt-title, .alc-receipt footer { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.alc-receipt-title { margin-bottom: 13px; }
+.alc-receipt-title span, .alc-receipt footer b { text-transform: uppercase; font-size: 10px; letter-spacing: .12em; font-weight: 650; }
+.alc-receipt-title h3 { margin-top: 3px; font-size: 21px; font-weight: 650; line-height: 1.2; }
+.alc-receipt-lines { display: grid; gap: 9px; font-size: 13px; }
+.alc-receipt-lines li { display: grid; grid-template-columns: auto minmax(0, auto) minmax(12px, 1fr) auto; align-items: baseline; gap: 6px; }
+.alc-receipt-lines li > span { overflow-wrap: anywhere; }
+.alc-receipt-lines .alc-drink-icon { align-self: start; width: 22px; height: 22px; }
+.alc-receipt-lines svg { width: 13px; height: 13px; }
+.alc-receipt-lines li > i { border-bottom: 1px dotted var(--alc-paper-line); }
+.alc-receipt-lines strong { font-weight: 600; }
+.alc-receipt small { display: block; font-size: 10px; color: var(--alc-muted); }
+.alc-receipt footer { border-top: 1px dashed var(--alc-paper-line); margin-top: 14px; padding-top: 10px; align-items: baseline; }
+.alc-receipt footer strong { font-size: 19px; font-weight: 650; }
+.alc-year-drink, .alc-month-drinks > button { text-align: inherit; cursor: pointer; }
+.alc-month-bubble { width: max-content; }

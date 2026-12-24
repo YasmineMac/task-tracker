@@ -20,7 +20,7 @@ function aggregate(values: (Units | null)[]): Units | null {
   return values.reduce<Units>((sum, value) => ({ min: sum.min + (value?.min ?? 0), max: sum.max + (value?.max ?? 0) }), scalar(0));
 }
 export type OverviewDrink = {
-  name: string; category: TrackerDrinkCategory; units: number | null; allocated: boolean;
+  name: string; category: TrackerDrinkCategory; units: number | null; allocated: boolean; quantity?: number;
 };
 export type OverviewNight = { date: string; units: Units | null; drinks: OverviewDrink[] };
 
@@ -48,7 +48,7 @@ export function overviewNights(days: ReadonlyMap<string, TrackerDay>, records: T
       drinks: group.map((drink, index) => {
         const allocated = residual > 0 && weight[index] > 0 && totalWeight > 0;
         return { name: drink.label ?? "Drink", category: drink.category ?? trackerDrinkCategory(drink.label ?? ""),
-          units: allocated ? residual * weight[index] / totalWeight : drink.amount, allocated };
+          units: allocated ? residual * weight[index] / totalWeight : drink.amount, allocated, quantity: drink.quantity };
       }),
     };
   });
@@ -83,24 +83,78 @@ export function overviewSummary(nights: OverviewNight[], today: string) {
 
 export const overviewScales = ["Hours", "Days", "Weeks", "Months"] as const;
 export type OverviewScale = typeof overviewScales[number];
-export type OverviewBar = { key: string; date: string; title: string; units: Units | null; night?: OverviewNight };
+export type OverviewReceipt = { title: string; units: Units | null; nights: OverviewNight[]; grouped: boolean };
+export type OverviewBar = OverviewReceipt & { key: string; date: string; night?: OverviewNight };
+
+export function nightReceipt(title: string, nights: OverviewNight[], grouped = true): OverviewReceipt {
+  return { title, nights, units: aggregate(nights.map(night => night.units)), grouped };
+}
+
+export function timedReceipt(title: string, records: TrackerRecord[], grouped = false): OverviewReceipt {
+  const byNight = new Map<string, OverviewNight>();
+  for (const record of records) {
+    const night = byNight.get(record.date) ?? { date: record.date, units: null, drinks: [] };
+    night.drinks.push({
+      name: record.label ?? "Drink",
+      category: record.category ?? trackerDrinkCategory(record.label ?? ""),
+      quantity: record.quantity, units: record.amount, allocated: false,
+    });
+    night.units = aggregate(night.drinks.map(drink => drink.units === null ? null : scalar(drink.units)));
+    byNight.set(record.date, night);
+  }
+  return nightReceipt(title, [...byNight.values()], grouped);
+}
+
+export function receiptDrinks(receipt: OverviewReceipt) {
+  const lines = new Map<string, { drink: OverviewDrink; dates: Set<string>; incompleteUnits: boolean }>();
+  for (const night of receipt.nights) {
+    for (const drink of night.drinks) {
+      const name = drink.name.trim().replace(/\s+/g, " ");
+      const key = drink.category + ":" + name.toLowerCase();
+      const line = lines.get(key);
+      if (!line) {
+        lines.set(key, { drink: { ...drink, name }, dates: new Set([night.date]), incompleteUnits: drink.units === null });
+        continue;
+      }
+      line.dates.add(night.date);
+      line.incompleteUnits ||= drink.units === null;
+      line.drink.allocated ||= drink.allocated;
+      line.drink.units = line.incompleteUnits ? null : (line.drink.units ?? 0) + (drink.units ?? 0);
+      line.drink.quantity = line.drink.quantity === undefined || drink.quantity === undefined
+        ? undefined : line.drink.quantity + drink.quantity;
+    }
+  }
+  return [...lines.values()].map(({ drink, dates }) => ({ ...drink, nights: dates.size }));
+}
+
+export const hourRangeLabel = (hour: number) =>
+  `${String(hour).padStart(2, "0")}:00–${String((hour + 1) % 24).padStart(2, "0")}:00`;
+
+function weekLabel(start: string) {
+  const end = shiftDay(start, 6);
+  const startOptions: Intl.DateTimeFormatOptions = start.slice(0, 7) === end.slice(0, 7)
+    ? { day: "numeric" } : { day: "numeric", month: "short" };
+  return `${dateLabel(start, startOptions)}–${dateLabel(end, { day: "numeric", month: "short" })}`;
+}
 
 export function overviewSeries(nights: OverviewNight[], timed: TrackerRecord[], scale: OverviewScale, today: string): OverviewBar[] {
   const byDate = new Map(nights.map(night => [night.date, night]));
   if (scale === "Hours") {
-    const hours = new Map<string, OverviewBar>();
+    const hours = new Map<number, TrackerRecord[]>();
     for (const drink of timed) {
       if (!drink.timestamp || drink.date > today) continue;
-      const time = Date.parse(drink.timestamp);
-      if (!Number.isFinite(time)) continue;
-      const hour = new Date(time).getHours();
-      const date = drink.date;
-      const key = date + ":" + Math.floor(time / 3600000);
-      const bar = hours.get(key) ?? { key, date, title: `${dateLabel(date, { day: "numeric", month: "short" })} · ${String(hour).padStart(2, "0")}:00`, units: null };
-      if (drink.amount !== null) bar.units = aggregate([bar.units, scalar(drink.amount)]);
-      hours.set(key, bar);
+      const time = new Date(drink.timestamp);
+      if (!Number.isFinite(+time)) continue;
+      const key = +time - time.getMinutes() * 60000 - time.getSeconds() * 1000 - time.getMilliseconds();
+      const group = hours.get(key) ?? [];
+      group.push(drink);
+      hours.set(key, group);
     }
-    return [...hours.values()].sort((a, b) => b.date.localeCompare(a.date) || Number(b.key.split(":")[1]) - Number(a.key.split(":")[1]));
+    return [...hours].sort(([a], [b]) => a - b).map(([key, records]) => {
+      const time = new Date(key);
+      const title = `${hourRangeLabel(time.getHours())}, ${time.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+      return { ...timedReceipt(title, records), key: String(key), date: records[0].date };
+    });
   }
   if (!nights.length) return [];
   const bars = new Map<string, { date: string; nights: OverviewNight[] }>();
@@ -111,11 +165,11 @@ export function overviewSeries(nights: OverviewNight[], timed: TrackerRecord[], 
     if (night) group.nights.push(night);
     bars.set(key, group);
   }
-  return [...bars].reverse().map(([key, group]) => ({
+  return [...bars].map(([key, group]) => ({
     key, date: key, night: scale === "Days" ? byDate.get(key) : undefined,
-    units: aggregate(group.nights.map(night => night.units)),
+    nights: group.nights, grouped: scale !== "Days", units: aggregate(group.nights.map(night => night.units)),
     title: scale === "Months" ? dateLabel(key, { month: "long", year: "numeric" })
-      : scale === "Weeks" ? `${dateLabel(key, { day: "numeric", month: "short" })} – ${dateLabel(shiftDay(key, 6), { day: "numeric", month: "short" })}`
+      : scale === "Weeks" ? weekLabel(key)
       : dateLabel(key, { weekday: "short", day: "numeric", month: "short" }),
   }));
 }

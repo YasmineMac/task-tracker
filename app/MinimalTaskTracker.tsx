@@ -6693,7 +6693,7 @@ useEffect(() => {
   }, [trackerToday]);
   const overviewTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol"
     ? [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
-      date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null,
+      date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
     }))) : [], [alcoholEntriesBySessionDate, trackerSignal]);
   const trackerPending = trackerSignal === "alcohol" ? alcoholLoading : medicationTrackerLoad === "loading";
   const trackerShowingData = trackerSignal === "alcohol" ? showAlcoholTotals : !trackerPending || trackerDays.size > 0;
