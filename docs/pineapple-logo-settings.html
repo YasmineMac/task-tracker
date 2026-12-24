@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pineapple logo settings</title>
+<meta name="claude:search" content="A mobile settings sheet mockup for choosing and rotating an app logo: a big gradient logo tile inside a 24-hour colour ring, icon pickers, rotation and colour mode toggles, and a week preview strip.">
+<style>
+:root{--ink:#16203A;--mute:#7A8399;--line:#E6EAF0;--bg:#F3F5F9;--card:#fff}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--ink);background:#D9DEE7;min-height:100vh;display:flex;justify-content:center;padding:24px 12px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.sheet{width:100%;max-width:390px;background:var(--card);border-radius:28px;padding:18px 18px 22px;box-shadow:0 20px 60px -30px rgba(22,32,58,.45)}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.top h1{font-size:20px;letter-spacing:-.01em}
+.x{width:34px;height:34px;border-radius:50%;background:var(--bg);display:grid;place-items:center;color:var(--mute)}
+.hero{position:relative;display:grid;place-items:center;height:288px;margin:0}
+.ring{position:absolute;width:236px;height:236px;touch-action:none}
+.seg{cursor:pointer;transition:opacity .2s,stroke-width .2s}
+.seg.dim{opacity:.35}
+.mid{position:relative;display:grid;place-items:center;gap:8px}
+.gt{flex:none;display:grid;place-items:center;border-radius:12px;transition:background .5s}
+.gt svg{width:58%;height:58%;filter:drop-shadow(0 1px 2px rgba(120,60,40,.18))}
+.big{width:118px;height:118px;border-radius:34px}
+.big svg{stroke-width:1.7}
+.fade{position:absolute;inset:0;opacity:0;transition:opacity .5s}
+.now{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.mode{position:absolute;top:0;right:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:grid;place-items:center}
+.mode svg{width:17px;height:17px}
+.lab{position:absolute;font-size:10.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;pointer-events:none}
+.sw{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin:2px 0 6px}.sw:empty{display:none}
+.sw button{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 2px #fff,0 0 0 1px var(--line);transition:transform .15s}
+.sw button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #fff,0 0 0 2px var(--ink);transform:scale(1.08)}
+.sec{margin-top:14px}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:var(--bg);padding:4px;border-radius:16px}
+.opt{display:grid;justify-items:center;gap:4px;padding:9px 4px 7px;border-radius:12px;font-size:11.5px;color:var(--mute);font-weight:600}
+.opt svg{width:20px;height:20px}
+.opt[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(22,32,58,.1)}
+.icons{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.ic{position:relative;aspect-ratio:1;border-radius:14px;background:var(--bg);display:grid;place-items:center;color:#9AA3B5;transition:background .25s,color .25s}
+.ic svg{width:52%;height:52%}
+.ic[aria-pressed=true]{color:#fff}
+.ic[aria-pressed=true]::after{content:"";position:absolute;right:-3px;top:-3px;width:15px;height:15px;border-radius:50%;background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E") center/9px no-repeat;box-shadow:0 0 0 2px #fff}
+.ic.focus{outline:2px solid var(--ink);outline-offset:2px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.wd{display:grid;justify-items:center;gap:3px;font-size:10.5px;color:var(--mute);font-weight:600}
+.wd .gt{width:100%;aspect-ratio:1;border-radius:11px}
+.wd.on{color:var(--ink)}
+.wd.on .gt{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--ink)}
+.h{font-size:12px;font-weight:700;color:var(--mute);letter-spacing:.04em;text-transform:uppercase;margin:0 2px 7px}
+.save{margin-top:18px;width:100%;height:48px;border-radius:999px;background:var(--ink);color:#fff;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div class="sheet">
+ <div class="top"><h1>Logo</h1><button class="x" aria-label="Close">✕</button></div>
+ <div class="hero" id="hero">
+  <svg class="ring" id="ring" viewBox="0 0 236 236" aria-label="Day colour ring. Drag to preview a time, tap a part to change its colour"></svg>
+  <div class="mid"><div style="position:relative" class="big" id="bigWrap"></div></div>
+  <button class="mode" id="dark" aria-label="Preview dark mode"></button>
+ </div>
+ <div class="now" id="now" style="text-align:center;margin:-4px 0 8px"></div>
+ <div class="sw" id="sw"></div>
+ <div class="sec"><div class="h">Icons</div><div class="icons" id="icons"></div></div>
+ <div class="sec"><div class="h">Icon changes</div><div class="row" id="rot"></div></div>
+ <div class="sec"><div class="h">Colour follows</div><div class="row" id="col"></div></div>
+ <div class="sec"><div class="h">This week</div><div class="week" id="week"></div></div>
+ <button class="save">Save</button>
+</div>
+<script>
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
+const ICO={
+ pineapple:'<path d="M12 7V2.5"/><path d="M12 7 8.5 3.5"/><path d="m12 7 3.5-3.5"/><ellipse cx="12" cy="14.5" rx="5" ry="6.5"/><path d="m9.2 11.6 5.6 5.6"/><path d="m14.8 11.6-5.6 5.6"/>',
+ sparkle:'<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+ sparkles:'<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
+ citrus:'<path d="M21.66 17.67a1.08 1.08 0 0 1-.04 1.6A12 12 0 0 1 4.73 2.38a1.1 1.1 0 0 1 1.61-.04z"/><path d="M19.65 15.66A8 8 0 0 1 8.35 4.34"/><path d="m14 10-5.5 5.5"/><path d="M14 17.85V10H6.15"/>',
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+ flower:'<circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><path d="M12 7.5V9"/><path d="M7.5 12H9"/><path d="M16.5 12H15"/><path d="M12 16.5V15"/><path d="m8 8 1.88 1.88"/><path d="M14.12 9.88 16 8"/><path d="m8 16 1.88-1.88"/><path d="M14.12 14.12 16 16"/>',
+ leaf:'<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>'};
+const mk=(top,mid,bot,glow,haze,base2)=>`radial-gradient(55% 40% at 52% 96%,${haze} 0%,transparent 75%),radial-gradient(75% 45% at 40% 78%,${bot} 0%,transparent 72%),radial-gradient(70% 55% at 28% 34%,${mid} 0%,transparent 72%),radial-gradient(60% 45% at 85% 12%,${glow} 0%,transparent 70%),linear-gradient(180deg,${top} 0%,${base2} 100%)`;
+const GR={
+ sunset:['Sunset',mk('#FF8E5C','#FFAF5E','#86A6D2','#FF8770','#E6E6EC','#F2A7BE'),'#F2785A'],
+ mango:['Mango',mk('#FFB347','#FFD46B','#FF7FA0','#FF8A4C','#FFE7B0','#FF9A8A'),'#FF9A4C'],
+ peach:['Peach lilac',mk('#FFB49A','#FFD0B5','#B9A6F0','#FF9FA0','#DCE6FA','#C9B8F2'),'#C9A0E0'],
+ dusk:['Ocean dusk',mk('#5B7FE8','#7E8CF2','#F2A0C4','#8F78F0','#FFD1C2','#B07FD8'),'#6F7FE8'],
+ berry:['Berry',mk('#E85D9F','#FF8A6B','#8A6CF0','#F7699A','#FFC6B5','#B46FD9'),'#E0609A'],
+ lime:['Lemon mint',mk('#F4D86A','#F9EA8E','#6FD3B4','#FFC05C','#DDF6EC','#5BC2C4'),'#7FCF9E'],
+ rose:['Rose gold',mk('#F2A49E','#FBD9C0','#E58FA6','#F4B48C','#FFF0E2','#E79AAE'),'#E89A9A'],
+ aqua:['Aqua pop',mk('#3FC8E6','#7FE3F0','#8E8CF2','#4FA8F0','#E2F4FF','#A39AF2'),'#4FB4EA'],
+ night:['Midnight',mk('#16203A','#2A3A6E','#FF8E5C','#3C4F94','#FFB36B','#3A2F5A'),'#3A3F6E']};
+
+const L=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const UI={cal:L('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),shuffle:L('<path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-7.6a4 4 0 0 1 3.3-1.7H22"/><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/>'),pin:L('<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>'),clock:L('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),theme:L('<circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20z" fill="currentColor"/>'),palette:L('<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>'),moon:L('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),sun:L('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>')};
+const icoSvg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICO[k]}</svg>`;
+const SL=[{k:'morning',n:'Morning',a:5,b:11,g:'peach',d:'dusk'},{k:'midday',n:'Midday',a:11,b:16,g:'aqua',d:'dusk'},{k:'evening',n:'Evening',a:16,b:20,g:'sunset',d:'berry'},{k:'night',n:'Night',a:20,b:29,g:'dusk',d:'night'}];
+const OWN={pineapple:'dusk',sparkle:'sunset',sparkles:'peach',citrus:'mango',sun:'rose',flower:'berry',leaf:'lime'};
+const S={fav:['pineapple','sparkles','sparkle'],rot:'week',col:'time',dark:false,hr:new Date().getHours()+new Date().getMinutes()/60,sel:null,focusIc:null};
+const today=(new Date().getDay()+6)%7,DAYS=['M','T','W','T','F','S','S'];
+const slotAt=h=>{h=((h%24)+24)%24;const x=h<5?h+24:h;return SL.find(s=>x>=s.a&&x<s.b)};
+const iconFor=i=>{const f=S.fav.length?S.fav:['pineapple'];if(S.rot==='one')return f[0];if(S.rot==='random'){let x=Math.sin((i+3)*99.13+7)*1e4;return f[Math.floor((x-Math.floor(x))*f.length)]}return f[i%f.length]};
+const gradFor=(h,i)=>S.col==='theme'?(S.dark?'night':'sunset'):S.col==='own'?OWN[iconFor(i)]:(S.dark?slotAt(h).d:slotAt(h).g);
+const C=118,R=104;const pt=(h,r=R)=>{const t=(h/24)*2*Math.PI-Math.PI/2;return[C+r*Math.cos(t),C+r*Math.sin(t)]};
+function arc(a,b){const[x1,y1]=pt(a+.25),[x2,y2]=pt(b-.25);const big=(b-a)>12?1:0;return`M${x1} ${y1}A${R} ${R} 0 ${big} 1 ${x2} ${y2}`}
+function drawRing(){const r=$('#ring');if(S.col!=='time'){r.style.display='none';$$('.lab').forEach(e=>e.remove());return}r.style.display='';
+ let h=`<defs>${SL.map(s=>{const g=S.dark?s.d:s.g;const c=GR[g][2];return`<linearGradient id="lg-${s.k}"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity=".75"/></linearGradient>`}).join('')}</defs>`;
+ SL.forEach(s=>{h+=`<path class="seg${S.sel&&S.sel!==s.k?' dim':''}" data-k="${s.k}" d="${arc(s.a,s.b)}" stroke="url(#lg-${s.k})" stroke-width="${S.sel===s.k?16:12}" stroke-linecap="round" fill="none"/>`});
+ const[nx,ny]=pt(S.hr);h+=`<circle cx="${nx}" cy="${ny}" r="9" fill="#fff" stroke="${'#16203A'}" stroke-width="2.5" style="cursor:grab"/>`;
+ r.innerHTML=h;
+ $$('.lab').forEach(e=>e.remove());
+ const hero=$('#hero');[['6am',6],['noon',12],['6pm',18],['12am',0]].forEach(([t,hh])=>{const[x,y]=pt(hh,R+(hh%12?27:21));const d=document.createElement('span');d.className='lab';d.textContent=t;d.style.left=`calc(50% + ${x-C}px)`;d.style.top=`calc(50% + ${y-C}px)`;d.style.transform='translate(-50%,-50%)';hero.appendChild(d)});
+ $$('.seg').forEach(p=>p.onclick=e=>{e.stopPropagation();S.sel=S.sel===p.dataset.k?null:p.dataset.k;S.focusIc=null;render()});
+}
+let lastBig='';
+function drawBig(){const ic=iconFor(today),g=gradFor(S.hr,today),key=ic+g,w=$('#bigWrap');
+ if(key!==lastBig){lastBig=key;const n=document.createElement('div');n.className='gt big fade';n.style.background=GR[g][1];n.style.boxShadow=`0 16px 34px -14px ${GR[g][2]}`;n.innerHTML=icoSvg(ic);w.appendChild(n);requestAnimationFrame(()=>requestAnimationFrame(()=>n.style.opacity=1));setTimeout(()=>{while(w.children.length>1)w.firstChild.remove()},550)}
+ const hh=Math.floor(S.hr),mm=Math.round((S.hr-hh)*60)%60;const fm=h=>`${((h+11)%12)+1}${h%24<12?'am':'pm'}`;const ss=S.sel&&SL.find(x=>x.k===S.sel);$('#now').textContent=ss?`${ss.n} · ${fm(ss.a)}–${fm(ss.b%24)} · pick a colour`:S.col==='own'&&S.focusIc?'Pick a colour for this icon':`${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][today]} · ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}${S.col==='time'?' · drag the dot':''}`;
+ $('#dark').innerHTML=S.dark?UI.moon:UI.sun;$('#dark').setAttribute('aria-pressed',S.dark)}
+function drawSw(){let cur=null,set=null;
+ if(S.col==='time'&&S.sel){const s=SL.find(x=>x.k===S.sel),f=S.dark?'d':'g';cur=s[f];set=v=>s[f]=v}
+ else if(S.col==='own'&&S.focusIc){cur=OWN[S.focusIc];set=v=>OWN[S.focusIc]=v}
+ $('#sw').innerHTML=cur?Object.keys(GR).map(k=>`<button data-k="${k}" aria-pressed="${k===cur}" aria-label="${GR[k][0]}" style="background:${GR[k][1]}"></button>`).join(''):'';
+ $$('#sw button').forEach(b=>b.onclick=()=>{set(b.dataset.k);render()})}
+function drawIcons(){$('#icons').innerHTML=Object.keys(ICO).map(k=>{const on=S.fav.includes(k);const g=S.col==='own'?OWN[k]:gradFor(S.hr,today);return`<button class="ic${S.focusIc===k?' focus':''}" data-k="${k}" aria-pressed="${on}" aria-label="${k}" style="${on?`background:${GR[g][1]}`:''}">${L(ICO[k])}</button>`}).join('');
+ $$('#icons .ic').forEach(b=>b.onclick=()=>{const k=b.dataset.k,i=S.fav.indexOf(k);
+  if(S.col==='own'&&i>-1&&S.focusIc!==k){S.focusIc=k;S.sel=null;render();return}
+  if(i>-1){if(S.fav.length>1)S.fav.splice(i,1);if(S.focusIc===k)S.focusIc=null}else{S.fav.push(k);if(S.col==='own'){S.focusIc=k}}render()})}
+function seg(id,opts,key){$(id).innerHTML=opts.map(([v,i,t])=>`<button class="opt" data-v="${v}" aria-pressed="${S[key]===v}">${UI[i]}${t}</button>`).join('');$$(id+' .opt').forEach(b=>b.onclick=()=>{S[key]=b.dataset.v;S.sel=null;S.focusIc=null;render()})}
+function drawWeek(){$('#week').innerHTML=DAYS.map((d,i)=>`<div class="wd${i===today?' on':''}"><div class="gt" style="background:${GR[gradFor(S.hr,i)][1]}">${icoSvg(iconFor(i))}</div>${d}</div>`).join('')}
+function render(){drawRing();drawBig();drawSw();drawIcons();seg('#rot',[['week','cal','Daily'],['random','shuffle','Shuffle'],['one','pin','Keep one']],'rot');seg('#col',[['time','clock','Time'],['theme','theme','Theme'],['own','palette','Own']],'col');drawWeek()}
+$('#dark').onclick=()=>{S.dark=!S.dark;render()};
+// drag on ring to set time
+const ring=$('#ring');let drag=false;
+const setFrom=e=>{const b=ring.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;let a=Math.atan2(y,x)+Math.PI/2;if(a<0)a+=2*Math.PI;S.hr=Math.round(a/(2*Math.PI)*24*4)/4%24;drawRing();drawBig();drawIcons();drawWeek()};
+ring.addEventListener('pointerdown',e=>{if(e.target.tagName==='circle'){drag=true;ring.setPointerCapture(e.pointerId);e.preventDefault()}});
+ring.addEventListener('pointermove',e=>{if(drag)setFrom(e)});
+ring.addEventListener('pointerup',()=>drag=false);ring.addEventListener('pointercancel',()=>drag=false);
+render();
+</script></body></html>
