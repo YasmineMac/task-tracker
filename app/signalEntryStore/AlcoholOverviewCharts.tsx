@@ -56,7 +56,7 @@ export function AlcoholNightDial({ timed, open }: { timed: TrackerRecord[]; open
             if (tap.current && Math.hypot(event.clientX - tap.current.x, event.clientY - tap.current.y) > 6) tap.current = null;
             if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event);
           }}
-          onPointerUp={() => {
+          onClick={() => {
             if (tap.current) openHour(tap.current.hour);
             tap.current = null;
           }}
