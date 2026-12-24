@@ -38,7 +38,7 @@
 .alc-calendar { display: flex; gap: 4px; min-width: 0; }
 .alc-calendar-labels, .alc-calendar-week { display: grid; grid-template-rows: 16px repeat(7, 16px); gap: 2px; flex: 0 0 16px; }
 .alc-calendar-labels { flex-basis: 11px; color: var(--alc-muted); font-size: 9px; align-items: center; }
-.alc-calendar-weeks { gap: 2px; padding: 1px 2px; }
+.alc-calendar-weeks { flex: 1; gap: 2px; padding: 1px 2px; }
 .alc-month-label { color: var(--alc-muted); font-size: 9px; font-weight: 600; white-space: nowrap; width: 0; }
 .alc-bubble { display: grid; place-items: center; min-width: 0; border-radius: 50%; }
 .alc-bubble span { display: block; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--alc-empty); }
