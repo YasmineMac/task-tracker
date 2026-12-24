@@ -194,6 +194,7 @@ import {
   withCalendarTimingMetadata,
 } from "./planner/plannerDomain";
 import { PlannerDayAgenda, PlannerWeekAgenda } from "./planner/PlannerAgenda";
+import { plannerTripBackground, plannerTripInk } from "./planner/plannerAppearance";
 import { PlannerYearTimeline } from "./planner/PlannerYearTimeline";
 import { PlannerMobileMonth } from "./planner/PlannerMobileMonth";
 import { PlannerCategoryIcon, PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
@@ -9847,7 +9848,6 @@ useEffect(() => {
                   const visibleEvents = events.slice(0, visibleLimit);
                   const hiddenCount = Math.max(0, events.length - visibleEvents.length);
                   const isToday = day.date === clientToday;
-                  const dayTemporalState = plannerTemporalStateForDate(day.date, clientToday);
 
                   return (
                     <div
@@ -9859,7 +9859,7 @@ useEffect(() => {
                           ? "bg-slate-50/80 ring-1 ring-inset ring-slate-200/80"
                           : day.isCurrentMonth
                             ? "bg-white"
-                            : "bg-slate-50/40"
+                            : "bg-white opacity-40"
                       }`}
                     >
                       <button
@@ -9873,11 +9873,7 @@ useEffect(() => {
                         } ${
                           isToday
                             ? "bg-slate-900 text-white hover:bg-slate-800"
-                            : day.isCurrentMonth
-                              ? dayTemporalState === "past"
-                                ? "text-slate-400"
-                                : "text-slate-700"
-                              : "text-slate-300"
+                            : "text-slate-950"
                         }`}
                         aria-label={`Open week containing ${day.date}`}
                       >
@@ -9940,7 +9936,7 @@ useEffect(() => {
                   >
                     {weekSpans.map((span, index) => {
                       const timingLabel = plannerItemTimingLabel(span.item);
-                      const temporalState = plannerItemTemporalState(span.item, clientToday);
+                      const isTrip = plannerItemClassification(span.item).type === "trip";
                       return (
                         <button
                           key={plannerAllDaySpanKey(span, `${grid.month.id}-month-${weekIndex}`)}
@@ -9959,7 +9955,9 @@ useEffect(() => {
                               plannerDateItemTone(span.item, plannerWeekDays[span.startIndex] ?? plannerWeekStart)
                           }`}
                           style={{
-                            backgroundColor: plannerItemBackground(span.item),
+                            backgroundColor: isTrip
+                              ? plannerTripBackground(plannerItemColour(span.item), 37) : plannerItemBackground(span.item),
+                            color: isTrip ? plannerTripInk : undefined,
                             gridColumn: `${span.startIndex + 1} / span ${span.span}`,
                             gridRow: index + 1,
                           }}
@@ -10968,7 +10966,6 @@ useEffect(() => {
                       {plannerWeekDays.map((day) => {
                         const date = new Date(day + "T00:00:00");
                         const isToday = day === clientToday;
-                        const dayTemporalState = plannerTemporalStateForDate(day, clientToday);
 
                         return (
                           <div
@@ -10977,7 +10974,7 @@ useEffect(() => {
                               isToday ? "bg-slate-50/80 ring-1 ring-inset ring-slate-200/80" : ""
                             }`}
                           >
-                            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-950">
                               {new Intl.DateTimeFormat("en", { weekday: "short" }).format(date)}
                             </div>
                             <div className="relative">
@@ -10985,9 +10982,7 @@ useEffect(() => {
                               className={`mx-auto mt-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
                                 isToday
                                   ? "bg-slate-900 text-white"
-                                  : dayTemporalState === "past"
-                                    ? "text-slate-400"
-                                    : "text-slate-700"
+                                  : "text-slate-950"
                               }`}
                             >
                               {date.getDate()}
@@ -11031,7 +11026,7 @@ useEffect(() => {
                           >
                             {plannerWeekAllDaySpans.map((span, index) => {
                               const timingLabel = plannerItemTimingLabel(span.item);
-                              const temporalState = plannerItemTemporalState(span.item, clientToday);
+                              const isTrip = plannerItemClassification(span.item).type === "trip";
                               return (
                                 <button
                                   key={plannerAllDaySpanKey(span, "week")}
@@ -11049,7 +11044,9 @@ useEffect(() => {
                                     plannerDateItemTone(span.item, plannerWeekDays[span.startIndex] ?? plannerWeekStart)
                                   }`}
                                   style={{
-                                    backgroundColor: plannerItemBackground(span.item),
+                                    backgroundColor: isTrip
+                                      ? plannerTripBackground(plannerItemColour(span.item), 37) : plannerItemBackground(span.item),
+                                    color: isTrip ? plannerTripInk : undefined,
                                     gridColumn: `${span.startIndex + 1} / span ${span.span}`,
                                     gridRow: index + 1,
                                   }}

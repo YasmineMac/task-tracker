@@ -450,3 +450,33 @@ main.bg-\[\#F5F5F7\] .mobile-page-header { --mobile-header-surface: #f5f5f7; }
     transition: none;
   }
 }
+
+.planner-day-tile {
+  background-color: #fafbfc;
+  color: #172033;
+}
+
+.planner-day-tile[data-travel-day] {
+  background-color: transparent;
+}
+
+.planner-day-tile[data-today] {
+  background-color: #172033;
+  color: white;
+}
+
+:root[data-theme="dark"] {
+  --planner-trip-paper: var(--card);
+  --planner-trip-tint: .48;
+  --planner-trip-ink: #fff;
+}
+
+:root[data-theme="dark"] .planner-day-tile:not([data-today]) {
+  background-color: var(--card);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+:root[data-theme="dark"] .planner-day-tile[data-travel-day]:not([data-today]) {
+  background-color: transparent;
+}

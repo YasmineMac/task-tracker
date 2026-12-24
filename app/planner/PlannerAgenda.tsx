@@ -1,5 +1,7 @@
 "use client";
 
+import { plannerTripBackground, plannerTripInk } from "./plannerAppearance";
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { plannerAgenda, layoutPlannerWeekLabels } from "./plannerAgenda";
@@ -66,10 +68,10 @@ export function PlannerEventCard({ item, time, appearance, openItem }: Pick<Agen
 
 export function PlannerPassiveStrip({ item, time, appearance, openItem }: Pick<AgendaProps, "appearance" | "openItem"> & { item: PlannerDateItem; time: string }) {
   const visual = appearance(item);
-  return <button type="button" onClick={() => openItem(item)} className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs text-slate-900"
-    style={{ backgroundColor: `color-mix(in srgb, ${visual.colour} 22%, #fafbfc)` }}>
+  return <button type="button" onClick={() => openItem(item)} className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs"
+    style={{ backgroundColor: plannerTripBackground(visual.colour, 22), color: plannerTripInk }} data-planner-context-band>
     {visual.icon}<span className="min-w-0 break-words font-semibold">{plannerItemTitle(item)}</span>
-    {time ? <span className="ml-auto tabular-nums text-slate-600">{time}</span> : null}
+    {time ? <span className="ml-auto tabular-nums">{time}</span> : null}
   </button>;
 }
 
@@ -115,7 +117,7 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem, ope
         <div className="grid grid-cols-7 gap-0.5">
           {plannerWeekDaysForAnchor(date).map((iso, index) => <button key={iso} type="button" onClick={() => openDay(iso)}
             aria-label={fullDate.format(dateOf(iso))} aria-current={iso === date ? "date" : undefined}
-            className={`grid min-h-7 place-items-center rounded-full text-[10px] ${iso === date ? "bg-[#172033] text-white" : today && iso < today ? "bg-slate-200 text-slate-600" : "bg-white text-slate-700"}`}>{weekdayInitials[index]}</button>)}
+            className={`grid min-h-7 place-items-center rounded-full text-[10px] ${iso === date ? "bg-[#172033] text-white" : "bg-white text-slate-950"}`}>{weekdayInitials[index]}</button>)}
         </div>
       </div>
     </div>
@@ -186,8 +188,8 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
       const isToday = iso === today;
       const tint = passive[0] ? appearance(passive[0].item).colour : null;
       return <article key={iso} data-planner-week-day={iso} className={`grid h-[114px] min-w-0 grid-cols-[56px_minmax(0,1fr)] overflow-hidden rounded-[19px] ${isToday ? "bg-[#172033] text-white" : "bg-white/90 text-slate-900"}`}>
-        <div className="flex min-w-0 flex-col items-center justify-center gap-1" style={{ background: tint ? `color-mix(in srgb, ${tint} ${isToday ? 16 : 23}%, ${isToday ? "#172033" : "white"})` : undefined }}>
-          <button type="button" onClick={() => openDay(iso)} aria-label={`Open ${fullDate.format(date)}`} className="grid w-full justify-items-center">
+        <div className="flex min-w-0 flex-col items-center justify-center gap-1" style={tint ? { backgroundColor: isToday ? `color-mix(in srgb, ${tint} 16%, #172033)` : plannerTripBackground(tint, 23), color: isToday ? "white" : plannerTripInk } : undefined}>
+          <button type="button" onClick={() => openDay(iso)} aria-label={`Open ${fullDate.format(date)}`} className="grid w-full justify-items-center" data-planner-week-date>
             <span className="text-[10px] font-medium uppercase">{weekdayShort.format(date)}</span>
             <span className="text-[28px] font-semibold leading-none tabular-nums">{date.getDate()}</span>
             <span className="text-[10px] uppercase">{monthShort.format(date)}</span>
