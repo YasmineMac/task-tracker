@@ -7,6 +7,9 @@ import { useChartTransition } from "./batch/useChartTransition";
 import { SignalsLab } from "./batch/SignalsLab";
 import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
+import { ImportedEventPopup } from "./planner/ImportedEventPopup";
+import { Brand, BrandSettings } from "./appearance/Brand";
+import { logoKey } from "./appearance/logo";
 import { AppThemeControl } from "./theme/AppTheme";
 import { FeelingsDetail } from "./signals/FeelingsDetail";
 import { feelingReport, reportedIndicators, matrixColour, moodPhrase } from "./signals/feelingsModel";
@@ -33,7 +36,7 @@ import { loadFocusGroups, saveFocusGroups } from "./focusGroupStore";
 import { googleSyncMessage } from "./googleCalendar/googleSyncResult";
 import { createPortal } from "react-dom";
 import { matchesLoggerDestination, recentLoggerDestinations } from "./logger/loggerDestinations";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { taskChecklistAvailable } from "./taskStore/supabaseTaskStore";
 import { createLoggerOnlyTask, loadLoggerOnlyTasks } from "./taskStore/loggerOnlyTaskStore";
 import {
@@ -192,7 +195,7 @@ import { PlannerDayAgenda, PlannerWeekAgenda } from "./planner/PlannerAgenda";
 import { PlannerYearTimeline } from "./planner/PlannerYearTimeline";
 import { PlannerMobileMonth } from "./planner/PlannerMobileMonth";
 import { PlannerCategoryIcon, PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
-import { classifyPlannerItem, normalizePlannerTitle, plannerForeground, plannerStrategic, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences } from "./planner/plannerSemantics";
+import { classifyPlannerItem, plannerForeground, plannerStrategic, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences, type SemanticCategory } from "./planner/plannerSemantics";
 import { loadPlannerPreferences, savePlannerPreference, type PlannerPreferenceAccess } from "./planner/plannerPreferenceStore";
 import {
   deleteMedicationEntry,
@@ -5239,6 +5242,7 @@ export default function MinimalTaskTracker() {
     try { localStorage.setItem("pineapple:planner-view", plannerView); } catch { /* Browser storage is optional. */ }
   }, [plannerView, plannerViewLoaded]);
   const [plannerSettingsOpen, setPlannerSettingsOpen] = useState(false);
+  const [plannerDockCategory, setPlannerDockCategory] = useState<SemanticCategory | null>(null);
   const [plannerPreferencesOpen, setPlannerPreferencesOpen] = useState(false);
   const [plannerPreferences, setPlannerPreferences] = useState<PlannerPreferences>({});
   const [plannerPreferenceAccess, setPlannerPreferenceAccess] = useState<PlannerPreferenceAccess | null>(null);
@@ -5249,7 +5253,6 @@ export default function MinimalTaskTracker() {
   const plannerPreferencesRevision = useRef(0);
   const [plannerEditingEvent, setPlannerEditingEvent] = useState<CalendarEvent | null>(null);
   useEffect(() => {
-    if (mode !== "planner" && mode !== "board") return;
     let active = true;
     const refresh = async () => {
       const revision = ++plannerPreferencesRevision.current;
@@ -5268,7 +5271,7 @@ export default function MinimalTaskTracker() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [mode, plannerPairingRevision]);
+  }, [plannerPairingRevision]);
 
   async function writePlannerPreference(key: string, value: PlannerPreference | null) {
     plannerPreferencesRevision.current++;
@@ -7331,7 +7334,13 @@ useEffect(() => {
   const plannerWeekStart = plannerWeekDays[0] ?? plannerAnchor;
   const plannerWeekEnd = plannerWeekDays[6] ?? plannerAnchor;
   const dashboardNow = useSessionClock(mode === "board", false) ?? clientNowMs;
-  const dashboardDate = dashboardNow ? localDateISO(new Date(dashboardNow)) : clientToday;
+  const dashboardToday = dashboardNow ? localDateISO(new Date(dashboardNow)) : clientToday;
+  const [chosenDashboardDay, setChosenDashboardDay] = useState("");
+  const dashboardDate = chosenDashboardDay || dashboardToday;
+  const logoPreference = plannerPreferences[logoKey];
+  const logoConfig = logoPreference?.kind === "brand" ? logoPreference.config : undefined;
+  const matchesPlannerDock = useCallback((item: PlannerDateItem) => mode !== "planner" || !plannerDockCategory ||
+    classifyPlannerItem(item, plannerPreferences).category === plannerDockCategory, [mode, plannerDockCategory, plannerPreferences]);
   const dashboardTomorrow = dashboardDate ? addDaysISO(dashboardDate, 1) : "";
   const inventory = dashboardInventory(dashboardCommitments, inventoryFilters,
     task => matchesFocus(focusConfig, selectedFocusId, task.courseId) &&
@@ -7372,26 +7381,31 @@ useEffect(() => {
       plannerCalendarBaseEventsForRender,
       addDaysISO(plannerVisibleRange.start, -1),
       addDaysISO(plannerVisibleRange.end, 1)
-    ).filter((event) => !plannerHidden({ sourceType: "calendar_event", event }, plannerPreferences));
-  }, [plannerCalendarBaseEventsForRender, plannerPreferences, plannerPreferenceAccess, plannerVisibleRange]);
+    ).filter((event) => !plannerHidden({ sourceType: "calendar_event", event }, plannerPreferences) && matchesPlannerDock({ sourceType: "calendar_event", event }));
+  }, [plannerCalendarBaseEventsForRender, plannerPreferences, plannerPreferenceAccess, plannerVisibleRange, matchesPlannerDock]);
   const plannerGoogleEventsForRender = useMemo(() => {
     if (plannerPreferenceAccess === null) return [];
     return googleCalendarEvents.filter((event) => {
       const span = googleEventDateSpan(event);
       return Boolean(span && span.start <= plannerVisibleRange.end && span.end >= plannerVisibleRange.start) &&
-        !plannerHidden({ sourceType: "google_event", event }, plannerPreferences);
+        !plannerHidden({ sourceType: "google_event", event }, plannerPreferences) &&
+        matchesPlannerDock({ sourceType: "google_event", event });
+    }).map((event) => {
+      const alias = plannerPreferences["alias:" + plannerIdentity({ sourceType: "google_event", event }).event];
+      return alias?.kind === "alias" ? { ...event, title: alias.label, plannerOriginalTitle: event.title } : event;
     });
-  }, [googleCalendarEvents, plannerPreferences, plannerPreferenceAccess, plannerVisibleRange]);
+  }, [googleCalendarEvents, plannerPreferences, plannerPreferenceAccess, plannerVisibleRange, matchesPlannerDock]);
   const plannerTaskDeadlinesByDate = useMemo(() => {
     if (plannerPreferenceAccess === null) return {};
     return activeTasks.reduce<Record<string, Task[]>>((groups, task) => {
       const hasFixedDate = task.deadlineMode === "date" || (!task.deadlineMode && Boolean(task.due));
       if (task.status === "completed" || !hasFixedDate || !task.due || !isValidISODate(task.due) ||
-        plannerHidden({ sourceType: "task_deadline", task, date: task.due }, plannerPreferences)) return groups;
+        plannerHidden({ sourceType: "task_deadline", task, date: task.due }, plannerPreferences) ||
+        !matchesPlannerDock({ sourceType: "task_deadline", task, date: task.due })) return groups;
       groups[task.due] = [...(groups[task.due] ?? []), task];
       return groups;
     }, {});
-  }, [activeTasks, plannerPreferences, plannerPreferenceAccess]);
+  }, [activeTasks, plannerPreferences, plannerPreferenceAccess, matchesPlannerDock]);
   const plannerWeekEvents = useMemo(() => {
     return plannerCalendarEventsForRender.filter((event) => calendarEventIntersectsWeek(event, plannerWeekStart, plannerWeekEnd));
   }, [plannerCalendarEventsForRender, plannerWeekEnd, plannerWeekStart]);
@@ -9570,34 +9584,6 @@ useEffect(() => {
   function renderSettingsUtilities() {
     return (
 <div className="grid gap-3 text-sm text-slate-600">
-          <details className="group/utility border-b border-slate-100"><summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-xs font-medium [&::-webkit-details-marker]:hidden"><ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-open/utility:rotate-90" aria-hidden="true" />Keyboard</summary><p className="py-2 text-xs">Search: / · New task: N</p></details>
-          <details className="group/utility border-b border-slate-100"><summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-xs font-medium [&::-webkit-details-marker]:hidden"><ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-open/utility:rotate-90" aria-hidden="true" />Backups</summary><p className="mb-3 text-xs text-slate-400">Last backup: {hasMounted ? backupStatus.label : "—"} · {hasMounted ? backupStatus.count : "—"} retained</p>            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={exportBackup}
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              >
-                Export backup
-              </button>
-              <button
-                type="button"
-                onClick={() => importInputRef.current?.click()}
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              >
-                Import backup
-              </button>
-              <input
-                ref={importInputRef}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) importBackup(file);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </div></details>
           <details className="group/utility border-b border-slate-100"><summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-xs font-medium [&::-webkit-details-marker]:hidden"><ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-open/utility:rotate-90" aria-hidden="true" />Notifications</summary>              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs text-slate-500">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -9664,6 +9650,35 @@ useEffect(() => {
                   </div>
                 </div>
               </div></details>
+          <details className="group/utility border-b border-slate-100"><summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-xs font-medium [&::-webkit-details-marker]:hidden"><ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-open/utility:rotate-90" aria-hidden="true" />Backups</summary><p className="mb-3 text-xs text-slate-400">Last backup: {hasMounted ? backupStatus.label : "—"} · {hasMounted ? backupStatus.count : "—"} retained</p>            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={exportBackup}
+                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+              >
+                Export backup
+              </button>
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+              >
+                Import backup
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) importBackup(file);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </div></details>
+          <details className="group/utility border-b border-slate-100"><summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-xs font-medium [&::-webkit-details-marker]:hidden"><ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-open/utility:rotate-90" aria-hidden="true" />Shortcuts</summary><p className="py-2 text-xs">Search: / · New task: N</p></details>
+
         </div>
     );
   }
@@ -9779,12 +9794,18 @@ useEffect(() => {
     };
   }
 
-  function renderPlannerEventLegend() {
-    return <div className="flex items-center gap-x-3 gap-y-1 overflow-x-auto px-1 pb-1 text-[10px] font-medium text-slate-500 sm:flex-wrap sm:overflow-visible sm:pb-0">
-      {Object.entries(PLANNER_CATEGORIES).map(([id, [label, colour]]) => <div key={id} className="inline-flex shrink-0 items-center gap-1.5">
-        <span className="size-3 rounded-full border border-slate-900/10" style={{ backgroundColor: colour }} aria-hidden />
-        <span>{label}</span>
-      </div>)}
+  function renderPlannerCategoryDock() {
+    return <div role="group" aria-label="Calendar categories" className="flex min-w-0 items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-100 bg-white p-1.5 [scrollbar-width:none]">
+      <button type="button" aria-pressed={!plannerDockCategory} onClick={() => setPlannerDockCategory(null)}
+        className="min-h-10 shrink-0 rounded-xl px-2 text-xs font-medium aria-pressed:bg-slate-900 aria-pressed:text-white">All</button>
+      {(Object.keys(PLANNER_CATEGORIES) as SemanticCategory[]).map(category => {
+        const [label, colour] = PLANNER_CATEGORIES[category];
+        return <button key={category} type="button" title={label} aria-label={label} aria-pressed={plannerDockCategory === category}
+          onClick={() => setPlannerDockCategory(plannerDockCategory === category ? null : category)}
+          className="grid size-10 shrink-0 place-items-center rounded-full border-2 border-transparent aria-pressed:border-slate-500">
+          <span className="grid size-8 place-items-center rounded-full text-white" style={{ backgroundColor: colour, color: plannerForeground(category) }}><PlannerCategoryIcon category={category} /></span>
+        </button>;
+      })}
     </div>;
   }
 
@@ -9970,24 +9991,7 @@ useEffect(() => {
           sidebarCollapsed ? "w-16 px-2" : "w-60 px-4"
         }`}
       >
-        <div className={`flex items-center ${sidebarCollapsed ? "justify-center" : "gap-3 px-2"}`}>
-          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white">
-            <div className="grid grid-cols-2 gap-0.5">
-              <span className="h-2 w-2 rounded-sm bg-slate-900" />
-              <span className="h-2 w-2 rounded-sm bg-slate-300" />
-              <span className="h-2 w-2 rounded-sm bg-slate-300" />
-              <span className="h-2 w-2 rounded-sm bg-slate-900" />
-            </div>
-          </div>
-          {!sidebarCollapsed ? (
-          <div className="min-w-0">
-            <div className="text-sm font-semibold tracking-tight text-slate-900">
-              {isDemoMode ? "Tracker Playground" : "Yasmine's Tracker"}
-            </div>
-            <div className="text-[11px] text-slate-400">Personal operating system</div>
-          </div>
-          ) : null}
-        </div>
+        <div className={sidebarCollapsed ? "flex justify-center" : "px-2"}><Brand config={logoConfig} compact={sidebarCollapsed} /></div>
 
         <nav className="mt-8 grid gap-1">
           {APP_NAV_ITEMS.map((item) => {
@@ -10017,7 +10021,10 @@ useEffect(() => {
           })}
         </nav>
 
-        <div className="mt-auto mb-2"><AppThemeControl compact={sidebarCollapsed} /></div>
+        <div className="mt-auto mb-2 grid gap-2"><AppThemeControl compact={sidebarCollapsed} />
+          <button type="button" aria-label="App settings" onClick={() => setDashboardSettingsOpen(true)}
+            className="flex min-h-10 items-center justify-center gap-2 rounded-xl text-sm text-slate-600 hover:bg-slate-50"><Settings size={16} />{sidebarCollapsed ? null : "Settings"}</button>
+        </div>
         <button
           type="button"
           onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -10060,6 +10067,10 @@ useEffect(() => {
       </nav>
 
       <main data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+        <div className="flex items-center justify-between gap-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden">
+          <Brand config={logoConfig} />
+          <button type="button" aria-label="App settings" onClick={() => setDashboardSettingsOpen(true)} className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-slate-700"><Settings size={17} /></button>
+        </div>
         <div className={`mx-auto max-w-[1440px] px-4 pb-5 ${mode === "meds" && medsView === "today" ? "pt-[calc(env(safe-area-inset-top)+0.5rem)]" : "pt-[calc(env(safe-area-inset-top)+1rem)]"} sm:px-6 sm:py-5 lg:px-8`}>
           {mode === "meds" || mode === "logger" || mode === "planner" ? null : (
           <div className={mode === "board" ? "" : "border-b border-slate-200/70 pb-4"}>
@@ -10909,10 +10920,6 @@ useEffect(() => {
                     </> : <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => window.location.assign("/api/google/auth/start")}>Connect Google Calendar</button>}
                     <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100"
                       onClick={() => { setPlannerSettingsOpen(false); setPlannerPreferencesOpen(true); }}>Hidden events &amp; rules</button>
-                    <details className="px-3 py-2">
-                      <summary className="cursor-pointer">Utilities</summary>
-                      <div className="mt-1 max-h-[50dvh] overflow-y-auto">{renderSettingsUtilities()}</div>
-                    </details>
                   </div> : null}
                 </div>
                 <button type="button" aria-label="Add calendar event" onClick={() => openPlannerEventTypeChooser()}
@@ -10942,6 +10949,7 @@ useEffect(() => {
               </div>
             ) : null}
 
+            {renderPlannerCategoryDock()}
             {plannerView === "day" ? (
               <div className="pt-4">
                 <PlannerDayAgenda date={plannerAnchor} itemsForDate={plannerAgendaItems} appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} openDay={setPlannerAnchorDate} />
@@ -10953,7 +10961,6 @@ useEffect(() => {
                     appearance={plannerAgendaAppearance} openItem={openPlannerDateItem}
                     openDay={(date) => { setPlannerAnchorDate(date); setPlannerView("day"); }} />
                 </div>
-                <div className="mb-3 hidden md:block">{renderPlannerEventLegend()}</div>
                 <div className="hidden md:block md:overflow-x-auto">
                   <div className="min-w-[860px] overflow-hidden rounded-[18px] border border-slate-200/70 bg-white">
                     <div className="grid grid-cols-[64px_repeat(7,minmax(96px,1fr))] border-b border-slate-100/80 bg-white">
@@ -11313,7 +11320,6 @@ useEffect(() => {
                     </button>
 	                  </div>
 	                </div>
-	                <div className="mb-3 hidden md:block">{renderPlannerEventLegend()}</div>
 
 	                <PlannerMobileMonth key={plannerMonthGrid.month.id} weeks={plannerMonthGrid.weeks} today={clientToday}
                     selected={plannerMobileMonthSelectedDate} itemsByDate={plannerMonthGrid.eventsByDate}
@@ -11464,7 +11470,12 @@ useEffect(() => {
           </div>
         ) : (
           <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] xl:items-start">
-            <DashboardToday date={dashboardDate} now={dashboardNow} items={dashboardDate ? plannerAgendaItems(dashboardDate) : []}
+            <DashboardToday date={dashboardDate} now={dashboardNow} today={dashboardToday}
+              shift={direction => {
+                const next = addDaysISO(dashboardDate, direction);
+                setChosenDashboardDay(next === dashboardToday ? "" : next);
+              }}
+              resetDate={() => setChosenDashboardDay("")} items={dashboardDate ? plannerAgendaItems(dashboardDate) : []}
               plannerReady={dashboardPlannerReady && dashboardGoogleReady && plannerPreferenceAccess !== null} appearance={plannerAgendaAppearance} openEvent={openPlannerDateItem}
               go={view => {
                 if (view === "planner") { setPlannerView("day"); setPlannerAnchorDate(dashboardDate); }
@@ -11500,7 +11511,16 @@ useEffect(() => {
           </div>
         )}
 
-        {(mode === "board" || mode === "logger") ? <Modal open={dashboardSettingsOpen} title="Settings" onClose={()=>setDashboardSettingsOpen(false)}><div className="mb-4 md:hidden"><h2 className="mb-2 text-sm font-semibold">Appearance</h2><AppThemeControl /></div>{mode === "board" ? (<>
+        <Modal open={dashboardSettingsOpen} title="Settings" ariaLabel="App settings" viewportCentered onClose={()=>setDashboardSettingsOpen(false)}>
+          <div className="mb-3 grid gap-3">
+            <h2 className="text-sm font-semibold">Appearance</h2><AppThemeControl />
+            <details className="rounded-xl bg-slate-50 p-3"><summary className="cursor-pointer text-sm font-medium">Logo and rotation</summary>
+              <div className="mt-3"><BrandSettings key={JSON.stringify(logoConfig)} saved={logoConfig} ready={plannerPreferenceAccess === "ready"}
+                save={config => writePlannerPreference(logoKey, { kind: "brand", label: "Project Pineapple", config })} />{plannerPairing}</div>
+            </details>
+          </div>
+          {renderSettingsUtilities()}
+          {mode === "board" ? (<>
           <details className="mb-3 rounded-xl bg-slate-50 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-slate-800">Focus group management</summary>
             {savedFocus ? <FocusGroupManagement config={focusConfig} categories={categories.map((category) => ({ id: category.id, label: categoryHeaderName(category) }))}
@@ -11551,7 +11571,7 @@ useEffect(() => {
               </ul>
             </div> : null}
           </details>
-        </>) : <div className="mb-3 grid min-w-0 gap-2 rounded-2xl bg-slate-50 p-3">
+        </>) : mode === "logger" ? <div className="mb-3 grid min-w-0 gap-2 rounded-2xl bg-slate-50 p-3">
           <label className="grid min-w-0 gap-1 text-xs font-medium">Filter logged tasks
             <select value={loggerTaskFilter} onChange={(event) => setLoggerTaskFilter(event.target.value)} className="min-h-11 w-full min-w-0 rounded-full bg-white px-3 text-base">
               <option value="all">All tasks</option>
@@ -11559,118 +11579,7 @@ useEffect(() => {
             </select>
           </label>
           {loggerTaskFilter !== "all" ? <button type="button" onClick={() => setLoggerTaskFilter("all")} className="min-h-9 justify-self-start rounded-full bg-white px-3 text-xs">Reset task filter</button> : null}
-        </div>}{renderSettingsUtilities()}<button type="button" onClick={()=>setDashboardSettingsOpen(false)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs">Close</button></Modal> : mode === "list" ? <details className="group/task-settings mt-4 border-t border-slate-100 bg-white px-3 py-3"><summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open/task-settings:rotate-90" aria-hidden="true" />Settings &amp; Utilities</summary><div className="pt-2">{renderSettingsUtilities()}</div></details> : <>        {/* Keyboard reminder */}
-        {mode !== "meds" && !(mode === "planner" && (plannerView === "day" || plannerView === "week")) ? (
-        <div className={`mt-10 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 ${mode === "planner" ? "hidden md:block" : ""}`}>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div className="font-medium text-slate-900">Keyboard</div>
-              <div className="mt-1">
-                Press <span className="rounded border px-1">/</span> to search,{" "}
-                <span className="rounded border px-1">n</span> to create a task.
-              </div>
-              <div className="mt-2 text-xs text-slate-500">
-                Last local backup: {hasMounted ? backupStatus.label : "—"} · Backups kept:{" "}
-                {hasMounted ? backupStatus.count : "—"}
-              </div>
-              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs text-slate-500">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="font-medium text-slate-700">Notifications</div>
-                    <div className="mt-0.5">
-                      {notificationSupported
-                        ? `Permission: ${notificationPermission}`
-                        : "Not supported in this browser. On iPhone, open Pineapple from the Home Screen."}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-400">
-                      Service worker: {serviceWorkerStatus}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-400">
-                      Push:{" "}
-                      {pushSubscriptionStatus === "not_supported"
-                        ? "not supported"
-                        : pushSubscriptionStatus === "permission_required"
-                          ? "permission required"
-                          : pushSubscriptionStatus === "ready"
-                            ? "ready to subscribe"
-                            : pushSubscriptionStatus === "subscribed"
-                              ? "subscribed"
-                              : pushSubscriptionStatus === "error"
-                                ? "error"
-                                : "checking"}
-                    </div>
-                    {pushSubscriptionError ? (
-                      <div className="mt-1 text-[11px] text-rose-600">{pushSubscriptionError}</div>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap gap-2 sm:justify-end">
-                    <button
-                      type="button"
-                      onClick={requestNotificationPermission}
-                      disabled={!notificationSupported || notificationPermission === "granted"}
-                      className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {notificationPermission === "granted" ? "Allowed" : "Allow notifications"}
-                    </button>
-                    {pushSubscriptionStatus === "subscribed" ? (
-                      <button
-                        type="button"
-                        onClick={unsubscribeFromPushNotifications}
-                        disabled={pushSubscriptionBusy}
-                        className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {pushSubscriptionBusy ? "Saving..." : "Disable push"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={subscribeToPushNotifications}
-                        disabled={
-                          !notificationSupported ||
-                          notificationPermission !== "granted" ||
-                          serviceWorkerStatus !== "registered" ||
-                          pushSubscriptionBusy
-                        }
-                        className="rounded-full bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-                      >
-                        {pushSubscriptionBusy ? "Saving..." : "Subscribe device"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={exportBackup}
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              >
-                Export backup
-              </button>
-              <button
-                type="button"
-                onClick={() => importInputRef.current?.click()}
-                className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              >
-                Import backup
-              </button>
-              <input
-                ref={importInputRef}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) importBackup(file);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </div>
-          </div>
-        </div>
-        ) : null}</>}
+        </div> : null}</Modal>
         </div>
       </main>
 
@@ -12740,61 +12649,20 @@ useEffect(() => {
         </div>
       </Modal>
 
-      <Modal
-        open={Boolean(googleEventDetail)}
-        title="Google Calendar event"
-        onClose={() => setGoogleEventDetail(null)}
-      >
-        {googleEventDetail ? (
-          <div className="grid gap-3">
-            <div className="rounded-2xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs text-slate-500">
-              Read-only from {googleEventDetail.calendarSummary}
-            </div>
-            <PlannerClassificationEditor key={plannerIdentity({ sourceType: "google_event", event: googleEventDetail }).event}
-              item={{ sourceType: "google_event", event: googleEventDetail }} preferences={plannerPreferences}
-              ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} save={writePlannerPreference} onHide={() => setGoogleEventDetail(null)} />
-            <ReminderPreferenceControl
-              sourceType="google_event"
-              sourceId={googleEventDetail.id}
-              kind={googleEventDetail.allDay ? "all_day_event" : "timed_event"}
-              preference={reminderPreferences[reminderPreferenceKey("google_event", googleEventDetail.id)]}
-              loading={reminderLoadingKeys.includes(reminderPreferenceKey("google_event", googleEventDetail.id))}
-              saving={reminderSavingKey === reminderPreferenceKey("google_event", googleEventDetail.id)}
-              error={reminderErrorByKey[reminderPreferenceKey("google_event", googleEventDetail.id)] ?? null}
-              onSave={saveReminderPreferenceLocal}
-              onReset={resetReminderPreferenceLocal}
-            />
-            <div>
-              <div className="text-base font-semibold text-slate-900">{googleEventDetail.title}</div>
-              <div className="mt-1 text-sm text-slate-500">
-                {googleEventDetail.allDay
-                  ? `${googleEventDetail.startDate}${googleEventDetail.endDate && googleEventDetail.endDate !== googleEventDetail.startDate ? ` - ${googleEventDetail.endDate}` : ""}`
-                  : `${formatPlannerEventTime(googleEventDetail.startAt)}${googleEventDetail.endAt ? ` - ${formatPlannerEventTime(googleEventDetail.endAt)}` : ""}`}
-              </div>
-            </div>
-            {googleEventDetail.location?.trim() && normalizePlannerTitle(googleEventDetail.location) !==
-              normalizePlannerTitle(PLANNER_CATEGORIES[plannerItemClassification({ sourceType: "google_event", event: googleEventDetail }).category][0]) ? (
-              <div className="text-sm text-slate-600">
-                <span className="font-medium text-slate-700">Location:</span> {googleEventDetail.location}
-              </div>
-            ) : null}
-            {googleEventDetail.description ? (
-              <div className="max-h-40 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-3 text-sm text-slate-600">
-                {googleEventDetail.description}
-              </div>
-            ) : null}
-            {googleEventDetail.htmlLink ? (
-              <a
-                href={googleEventDetail.htmlLink}
-                target="_blank"
-                rel="noreferrer"
-                className="w-fit rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              >
-                Open in Google Calendar
-              </a>
-            ) : null}
-          </div>
-        ) : null}
+      <Modal open={Boolean(googleEventDetail)} title="Calendar event" ariaLabel="Calendar event" viewportCentered onClose={() => setGoogleEventDetail(null)}>
+        {googleEventDetail ? (() => {
+          const reminderKey = reminderPreferenceKey("google_event", googleEventDetail.id);
+          const reminder = reminderPreferences[reminderKey];
+          const reminded = reminder?.reminderMode === "offset" &&
+            (reminder.offsetUnit === "hours" && reminder.offsetAmount === 1 || reminder.offsetUnit === "minutes" && reminder.offsetAmount === 60);
+          return <ImportedEventPopup key={plannerIdentity({ sourceType: "google_event", event: googleEventDetail }).event}
+            event={googleEventDetail} preferences={plannerPreferences} ready={plannerPreferenceAccess === "ready"}
+            pairing={plannerPairing} save={writePlannerPreference} onHide={() => setGoogleEventDetail(null)}
+            reminded={reminded} reminderBusy={reminderSavingKey === reminderKey || reminderLoadingKeys.includes(reminderKey)}
+            reminderError={reminderErrorByKey[reminderKey] ?? null}
+            onReminder={() => void saveReminderPreferenceLocal({ sourceType: "google_event", sourceId: googleEventDetail.id,
+              reminderMode: reminded ? "off" : "offset", offsetAmount: reminded ? null : 1, offsetUnit: reminded ? null : "hours" })} />;
+        })() : null}
       </Modal>
 
       <Modal open={plannerPreferencesOpen} title="Planner preferences" ariaLabel="Planner preferences" onClose={() => setPlannerPreferencesOpen(false)}>

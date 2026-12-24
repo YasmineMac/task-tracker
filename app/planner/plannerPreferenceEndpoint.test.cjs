@@ -19,8 +19,8 @@ function load(path, imports = {}, env = {}) {
   return exports;
 }
 
-const semantics = load("./plannerSemantics.ts");
-const validation = load("./plannerPreferenceValidation.ts", { "./plannerSemantics": semantics });
+const semantics = load("./plannerSemantics.ts", { "./importedCategoryRules": load("importedCategoryRules.ts"), "../appearance/logo": load("../appearance/logo.ts") });
+const validation = load("./plannerPreferenceValidation.ts", { "./plannerSemantics": semantics, "../appearance/logo": load("../appearance/logo.ts") });
 const devices = load("../../lib/pairedDeviceServer.ts", { "server-only": {} });
 const origin = "https://pineapple.test";
 const first = "a".repeat(64), second = "b".repeat(64), foreign = "c".repeat(64);
@@ -28,7 +28,7 @@ const uuid = "e0000000-0000-4000-8000-000000000001";
 const hidden = 'hidden:["google","school@example.org","series:2024-01-26"]';
 const example = { kind: "hidden", label: "Café", date: "2024-02-29" };
 
-function fixture() {
+function fixture({ legacy = false } = {}) {
   const devicesByWorkspace = [first, second, foreign].map((token) => ({
     id: token[0], sync_code: token === foreign ? "other" : "fixture-one",
     session_hash: devices.hashDeviceToken(token), revoked_at: null,
@@ -55,6 +55,7 @@ function fixture() {
       if (rpcError) return { error: { message: "unexpected private error" } };
       if (name === "read_planner_preferences") return { data: records };
       assert.equal(name, "write_planner_preference");
+      if (legacy && /^(brand|alias):/.test(args.preference_key)) return { data: false };
       if (args.preference_value === null) delete records[args.preference_key];
       else records[args.preference_key] = args.preference_value;
       return { data: true };
@@ -118,4 +119,22 @@ test("normalised titles and occurrence keys retain accents, punctuation and date
     assert.equal(Boolean(validation.parsePlannerPreferenceWrite({ key: "event:" + JSON.stringify(["local", uuid, date]), value: event })), accepted);
   }
   assert.ok(validation.parsePlannerPreferenceWrite({ key: hidden, value: example }));
+});
+
+test("new preference forms accept bounded logo settings and scoped Google aliases", () => {
+  const logos = load("../appearance/logo.ts");
+  const { parsePlannerPreferenceWrite } = validation;
+  assert.ok(parsePlannerPreferenceWrite({ key: logos.logoKey, value: { kind: "brand", label: "Fixture", config: logos.defaultLogo } }));
+  assert.equal(parsePlannerPreferenceWrite({ key: logos.logoKey, value: { kind: "brand", label: "Fixture", config: { ...logos.defaultLogo, fixed: 99 } } }), null);
+  assert.ok(parsePlannerPreferenceWrite({ key: 'alias:["google","fixture-calendar","fixture-event"]', value: { kind: "alias", label: "Fixture title" } }));
+  assert.equal(parsePlannerPreferenceWrite({ key: 'alias:["google","fixture-calendar","fixture-event"]', value: { kind: "alias", label: "Fixture title", workspace: "foreign" } }), null);
+});
+
+test("the pre-migration schema gracefully declines extended preferences", async () => {
+  const app = fixture({ legacy: true });
+  const { defaultLogo, logoKey } = load("../appearance/logo.ts");
+  const reply = await app.request("PUT", first, { key: logoKey, value: { kind: "brand", label: "Fixture", config: defaultLogo } });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), { saved: false });
+  assert.deepEqual(await (await app.request("GET", first)).json(), { preferences: {} });
 });

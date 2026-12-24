@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Yasmine's Tracker",
+    name: "Project Pineapple",
     short_name: "Pineapple",
     description: "Personal planning, logging, signals, and reminders.",
     start_url: "/",
@@ -12,7 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#0f172a",
     icons: [
       {
-        src: "/apple-touch-icon.png",
+        src: "/pineapple-touch-icon.png",
         sizes: "180x180",
         type: "image/png",
         purpose: "any",

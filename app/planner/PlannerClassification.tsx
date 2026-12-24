@@ -84,12 +84,12 @@ export function PlannerClassificationEditor({ item, preferences, save, ready, on
       </label> : null}
       <div className="flex flex-wrap gap-2">
         {draft ? <button type="button" className={buttonClass} onClick={() => void perform(async () => {
-          const value = { kind: scope, label: title, classification: draft, ...(scope === "title" ? { effectiveAfter: Date.now() } : {}) };
+          const value = { kind: scope, label: title, classification: { category: draft.category, type: draft.type }, ...(scope === "title" ? { effectiveAfter: Date.now() } : {}) };
           if (scope === "event") return save(eventKey, value);
           // Keep this occurrence explicit so it also reflects the correction immediately.
           const ruleKey = scope === "series" ? "series:" + identity.series : "title:" + normalizedTitle;
           if (!await save(ruleKey, value)) return false;
-          return save(eventKey, { kind: "event", label: title, classification: draft });
+          return save(eventKey, { kind: "event", label: title, classification: { category: draft.category, type: draft.type } });
         }, () => { setDraft(null); setMessage("Classification saved."); })}>Save classification</button> : null}
         {!draft && preferences[eventKey] ? <button type="button" className={buttonClass} onClick={() => void perform(
           () => save(eventKey, null), () => setMessage("Event override cleared."),

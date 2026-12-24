@@ -24,6 +24,7 @@ export type GoogleCalendarSummary = {
 };
 
 export type GoogleCalendarEvent = {
+  plannerOriginalTitle?: string;
   id: string;
   connectionId: string;
   googleCalendarRowId: string;

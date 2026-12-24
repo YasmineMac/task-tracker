@@ -58,7 +58,7 @@ test("agenda totals use elapsed time when the local clock changes", () => {
   assert.equal(plannerAgenda("2026-03-29", []).lanes, 0);
 });
 
-const semantics = load("plannerSemantics.ts");
+const semantics = load("plannerSemantics.ts", { "./importedCategoryRules": load("importedCategoryRules.ts"), "../appearance/logo": load("../appearance/logo.ts") });
 const classify = (title, overrides = {}) => semantics.classifyPlannerItem(item({ title, ...overrides }, "google_event"), {});
 
 test("approved title rules are punctuation tolerant and scoped to the entire title", () => {
@@ -70,9 +70,13 @@ test("approved title rules are punctuation tolerant and scoped to the entire tit
   for (const [category, titles] of Object.entries(cases)) {
     for (const title of titles) assert.equal(classify(`  ${title.toUpperCase()}!  `).category, category, title);
   }
-  for (const title of ["William Smith", "Brooklyn appointment planning", "Business", "Call", "Meeting", "Andrea", "A William novel", "Flight school"]) {
+  for (const title of ["William Smith", "Call", "Andrea", "A William novel"]) {
     assert.equal(classify(title, { calendarSummary: "University" }).category, "uncategorised", title);
   }
+  assert.equal(classify("Brooklyn appointment planning").category, "admin");
+  assert.equal(classify("Business").category, "career");
+  assert.equal(classify("Meeting").category, "career");
+  assert.equal(classify("Flight school").type, "general");
   assert.equal(classify("Spanish hw").category, "languages");
   assert.equal(classify("Blood test").category, "admin");
   assert.equal(classify("Run").category, "activity");
@@ -133,7 +137,7 @@ test("specific academic assessments retain deadline semantics across Planner sou
   }
   assert.equal(classify("TERM I FINALS", { calendarSummary: "General calendar" }).type, "exam");
   assert.equal(classify("TERM I FINALS").category, "university");
-  assert.equal(classify("Cup finals", { calendarSummary: "General calendar" }).category, "uncategorised");
+  assert.equal(classify("Cup finals", { calendarSummary: "General calendar" }).category, "university");
   assert.equal(classify("Spanish class", { calendarSummary: "University" }).category, "languages");
   assert.equal(classify("Spanish class", { calendarSummary: "University" }).type, "class");
 });
@@ -150,8 +154,8 @@ test("extended non-recurring destination stays become trips, without inferring f
   assert.equal(semantic.type, "trip");
   assert.equal(semantics.plannerIsMultiDayTrip(trip, semantic), true);
   assert.equal(classify("Lisbon", { ...travel, title: "Lisbon" }).type, "trip");
-  assert.equal(semantics.classifyPlannerItem(item({ ...travel, endDate: travel.startDate }, "google_event"), {}).category, "uncategorised");
-  assert.equal(semantics.classifyPlannerItem(item({ ...travel, recurringEventId: "recurring" }, "google_event"), {}).category, "uncategorised");
+  assert.equal(semantics.classifyPlannerItem(item({ ...travel, endDate: travel.startDate }, "google_event"), {}).type, "general");
+  assert.equal(semantics.classifyPlannerItem(item({ ...travel, recurringEventId: "recurring" }, "google_event"), {}).type, "general");
   assert.equal(semantics.classifyPlannerItem(item({ ...travel, title: "Alex" }, "google_event"), {}).category, "uncategorised");
   const key = "event:" + semantics.plannerIdentity(trip).event;
   const override = semantics.classifyPlannerItem(trip, { [key]: { kind: "event", classification: { category: "career", type: "meeting" } } });
@@ -318,4 +322,16 @@ test("Dashboard task dates use relative days, short dates and years without a ti
   assert.equal(formatDashboardTaskDate("2027-01-01", "2026-12-31", "2027-01-01"), "Tomorrow");
   assert.equal(formatDashboardTaskDate("2026-12-23", "2026-12-21", "2026-12-22"), "23 Dec");
   assert.equal(formatDashboardTaskDate("2026-12-21", "2027-01-01", "2027-01-02"), "21 Dec 2026");
+});
+
+test("imported title keywords outrank the IAAC default and manual overrides remove Auto", () => {
+  const candidate = item({ googleCalendarId: "fixture", googleEventId: "appointment", title: "PICK-OFF delivery", calendarSummary: "IAAC", startDate: "2035-02-03" }, "google_event");
+  assert.equal(semantics.classifyPlannerItem(candidate, {}).category, "admin");
+  assert.equal(semantics.classifyPlannerItem(candidate, {}).automatic, true);
+  const fallback = semantics.classifyPlannerItem({ ...candidate, event: { ...candidate.event, title: "Unspecified" } }, {});
+  assert.equal(fallback.category, "university");
+  const key = "event:" + semantics.plannerIdentity(candidate).event;
+  const corrected = semantics.classifyPlannerItem(candidate, { [key]: { kind: "event", classification: { category: "career", type: "general" } } });
+  assert.equal(corrected.category, "career");
+  assert.equal(corrected.automatic, undefined);
 });
