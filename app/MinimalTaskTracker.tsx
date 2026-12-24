@@ -8,7 +8,8 @@ import { SignalsLab } from "./batch/SignalsLab";
 import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
 import { ImportedEventPopup } from "./planner/ImportedEventPopup";
-import { Brand, BrandSettings } from "./appearance/Brand";
+import { Brand } from "./appearance/Brand";
+import { BrandSettings } from "./appearance/BrandSettings";
 import { logoKey } from "./appearance/logo";
 import { AppThemeControl } from "./theme/AppTheme";
 import { FeelingsDetail } from "./signals/FeelingsDetail";
@@ -5241,7 +5242,6 @@ export default function MinimalTaskTracker() {
     if (!plannerViewLoaded) return;
     try { localStorage.setItem("pineapple:planner-view", plannerView); } catch { /* Browser storage is optional. */ }
   }, [plannerView, plannerViewLoaded]);
-  const [plannerSettingsOpen, setPlannerSettingsOpen] = useState(false);
   const [plannerDockCategory, setPlannerDockCategory] = useState<SemanticCategory | null>(null);
   const [plannerPreferencesOpen, setPlannerPreferencesOpen] = useState(false);
   const [plannerPreferences, setPlannerPreferences] = useState<PlannerPreferences>({});
@@ -10080,7 +10080,7 @@ useEffect(() => {
               </div>
               <h1 className={`font-semibold tracking-tight text-slate-950 ${mode === "board" ? "text-2xl" : "text-xl"}`}>{pageTitle}</h1>
               <p className={`max-w-xl text-sm text-slate-500 ${mode === "board" ? "hidden" : ""}`}>{pageSubtitle}</p>
-{mode === "board" ? <div className="flex items-center gap-2"><button type="button" onClick={()=>setDashboardSettingsOpen(true)} title="Settings" aria-label="Settings" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><Settings className="h-4 w-4" /></button><button type="button" onClick={()=>setNewOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white"><Plus className="h-3.5 w-3.5" />New task</button></div> : null}
+{mode === "board" ? <div className="flex items-center gap-2"><button type="button" onClick={()=>setNewOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white"><Plus className="h-3.5 w-3.5" />New task</button></div> : null}
             </div>
         </div>
           )}
@@ -10906,22 +10906,6 @@ useEffect(() => {
             <header className="grid gap-2">
               <div className="flex items-center gap-2">
                 <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Planner</h1>
-                <div className="relative">
-                  <button type="button" aria-label="Planner settings" aria-expanded={plannerSettingsOpen}
-                    onClick={() => setPlannerSettingsOpen((open) => !open)}
-                    className="grid size-11 shrink-0 place-items-center rounded-full bg-white/85 text-slate-700"><Settings size={17} aria-hidden /></button>
-                  {plannerSettingsOpen ? <div className="absolute right-0 top-full z-30 mt-2 grid w-56 gap-0.5 rounded-2xl bg-white/95 p-1.5 text-sm text-slate-700 shadow-md backdrop-blur-md">
-                    <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setPlannerSettingsOpen(false); openSmartImport(); }}>Quick Add</button>
-                    {googleCalendarConnections.length ? <>
-                      <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setPlannerSettingsOpen(false); setGoogleCalendarManagerOpen(true); }}>Manage calendars</button>
-                      <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-50"
-                        disabled={googleCalendarSyncing || !googleCalendars.some((calendar) => calendar.selected)}
-                        onClick={() => { setPlannerSettingsOpen(false); void syncGoogleCalendarsNow(); }}>Sync now</button>
-                    </> : <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => window.location.assign("/api/google/auth/start")}>Connect Google Calendar</button>}
-                    <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100"
-                      onClick={() => { setPlannerSettingsOpen(false); setPlannerPreferencesOpen(true); }}>Hidden events &amp; rules</button>
-                  </div> : null}
-                </div>
                 <button type="button" aria-label="Add calendar event" onClick={() => openPlannerEventTypeChooser()}
                   className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-900 text-white"><Plus size={19} aria-hidden /></button>
               </div>
@@ -11520,6 +11504,17 @@ useEffect(() => {
             </details>
           </div>
           {renderSettingsUtilities()}
+          {mode === "planner" ? <details className="mb-3 rounded-xl bg-slate-50 p-3"><summary className="cursor-pointer text-sm font-medium">Planner</summary><div className="mt-2 grid gap-1 text-sm">
+                    <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setDashboardSettingsOpen(false); openSmartImport(); }}>Quick Add</button>
+                    {googleCalendarConnections.length ? <>
+                      <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setDashboardSettingsOpen(false); setGoogleCalendarManagerOpen(true); }}>Manage calendars</button>
+                      <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-50"
+                        disabled={googleCalendarSyncing || !googleCalendars.some((calendar) => calendar.selected)}
+                        onClick={() => { setDashboardSettingsOpen(false); void syncGoogleCalendarsNow(); }}>Sync now</button>
+                    </> : <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => window.location.assign("/api/google/auth/start")}>Connect Google Calendar</button>}
+                    <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100"
+                      onClick={() => { setDashboardSettingsOpen(false); setPlannerPreferencesOpen(true); }}>Hidden events &amp; rules</button>
+          </div></details> : null}
           {mode === "board" ? (<>
           <details className="mb-3 rounded-xl bg-slate-50 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-slate-800">Focus group management</summary>
