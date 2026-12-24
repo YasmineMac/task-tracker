@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meds and caffeine redesign mockup</title>
+<meta name="claude:search" content="Interactive mockup of the Project Pineapple Meds and Caffeine redesign with synthetic data: quiet stats, calendar, day dial, trend and types views, history scrubber with a 400 mg guide, variable daily dose and tap-for-receipt details.">
+<style>:root{--bg:#F2F6FA;--card:#fff;--ink:#394151;--mute:#707889;--line:#DBE0EB;--soft:#EEF2F7;--empty:#E6EBF2;--glass:rgba(242,246,250,.82)}
+:root[data-theme=dark]{--bg:#141925;--card:#1E2433;--ink:#EEF1F7;--mute:#8B93A6;--line:#2C3446;--soft:#262D3E;--empty:#262D3E;--glass:rgba(20,25,37,.82)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141925;--card:#1E2433;--ink:#EEF1F7;--mute:#8B93A6;--line:#2C3446;--soft:#262D3E;--empty:#262D3E;--glass:rgba(20,25,37,.82)}}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:0 14px 60px;transition:background .3s,color .3s}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+svg.i{width:18px;height:18px;flex:none}
+.wrap{max-width:560px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.wrap>*{min-width:0}
+
+/* header: logo tile + big title, collapses on scroll */
+.ph{position:sticky;top:0;z-index:20;margin:0 -14px;padding:calc(14px + env(safe-area-inset-top)) 14px 10px;transition:padding .3s,background .3s}
+.ph.min{background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:8px}
+.phi{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:#fff;flex:none;background:linear-gradient(140deg,#FCB100,#FD925E 55%,#FB6A87);box-shadow:0 6px 16px -8px rgba(253,146,94,.9);transition:width .3s,height .3s,border-radius .3s}
+.logo svg{width:22px;height:22px;transition:width .3s,height .3s}
+.ph.min .logo{width:28px;height:28px;border-radius:9px}.ph.min .logo svg{width:15px;height:15px}
+.ph h1{font-size:30px;font-weight:700;letter-spacing:-.025em;flex:1;transition:font-size .3s}
+.ph.min h1{font-size:17px;font-weight:650}
+.theme{display:flex;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.06);border-radius:999px;padding:3px}
+.theme button{width:32px;height:28px;border-radius:999px;display:grid;place-items:center;color:var(--mute)}
+.theme button svg{width:15px;height:15px}
+.theme button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+
+/* month nav + quiet stats */
+.mnav{display:flex;align-items:center;justify-content:space-between;padding:0 2px}
+.mnav b{font-size:15px;font-weight:600}
+.mnav button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.mnav button:disabled{opacity:.25}
+.qs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:2px 4px}
+.qs div{min-width:0}
+.qs b{display:block;font-size:19px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qs span{display:block;font-size:11.5px;color:var(--mute);line-height:1.25}
+
+/* pills */
+.pills{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.pills::-webkit-scrollbar{display:none}
+.pills button{display:flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;background:var(--card);color:var(--mute);font-size:13.5px;font-weight:600;white-space:nowrap;box-shadow:0 1px 2px rgba(57,65,81,.05);transition:background .25s,color .25s}
+.pills button svg{width:15px;height:15px}
+.pills button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.seg{display:flex;background:var(--soft);border-radius:12px;padding:3px}
+.seg button{flex:1;padding:6px 10px;border-radius:9px;font-size:13px;font-weight:600;color:var(--mute);transition:background .25s,color .25s}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
+.card{background:var(--card);border-radius:24px;padding:18px;box-shadow:0 1px 2px rgba(57,65,81,.04),0 10px 28px -22px rgba(57,65,81,.28)}
+.card h2{font-size:14px;font-weight:600;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card h2 small{font-size:12px;font-weight:500;color:var(--mute)}
+.stage{overflow:hidden;transition:height .38s cubic-bezier(.3,1,.4,1)}
+.enter{animation:enter .42s cubic-bezier(.3,1.1,.4,1)}
+@keyframes enter{from{opacity:0;transform:translateY(8px) scale(.985)}}
+.hint{font-size:12px;color:var(--mute);text-align:center;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--soft)}
+.chip i{width:8px;height:8px;border-radius:50%}
+
+/* calendar */
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cal .wd{font-size:10.5px;font-weight:700;color:var(--mute);text-align:center;letter-spacing:.04em}
+.cell{aspect-ratio:1;border-radius:11px;display:grid;place-items:center;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;position:relative;animation:pop .45s cubic-bezier(.3,1.4,.5,1) backwards;transition:background .3s,transform .2s}
+.cell:active{transform:scale(.92)}
+.cell.fut{color:var(--mute);opacity:.45}
+.cell.none{background:var(--empty);color:var(--mute)}
+.cell.miss{box-shadow:inset 0 0 0 1.5px var(--mute);color:var(--mute);background:transparent}
+.cell .dot{position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;background:currentColor}
+@keyframes pop{from{opacity:0;transform:scale(.6)}}
+.legend{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:12px;font-size:11px;color:var(--mute)}
+.legend i{width:14px;height:14px;border-radius:4px}
+.legend span{margin:0 4px}
+
+/* history scrubber */
+.scap{display:flex;justify-content:space-between;align-items:baseline;min-height:40px;margin-bottom:4px}
+.scap b{font-size:24px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.scap small{display:block;font-size:12px;color:var(--mute)}
+.scap .r{text-align:right;font-size:12px;color:var(--mute)}
+.sbox{position:relative}
+.sbox::after{content:'';position:absolute;left:50%;top:0;bottom:22px;width:0;border-left:1.5px solid var(--ink);opacity:.18;pointer-events:none}
+.strack{overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
+.strack::-webkit-scrollbar{display:none}
+.sbars{position:relative;display:inline-flex;min-width:100%;align-items:flex-end;height:176px;padding:0 50%}
+.col{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;scroll-snap-align:center;padding:0 2px}
+.stack{display:flex;flex-direction:column-reverse;width:100%;border-radius:6px;overflow:hidden;transition:opacity .25s}
+.stack i{display:block;width:100%;height:0;transition:height .45s cubic-bezier(.3,1.25,.4,1)}
+.col .sl{height:22px;font-size:10px;font-weight:600;color:var(--mute);padding-top:5px;white-space:nowrap}
+.col.on .stack{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--ink)}
+.col.on .sl{color:var(--ink)}
+.col.empty .stack{height:4px!important;background:var(--empty)}
+.col.mis .stack{height:14px;box-shadow:inset 0 0 0 1.5px var(--mute);opacity:.6}
+.guide{position:absolute;left:0;right:0;border-top:1.5px dashed var(--mute);opacity:.35;pointer-events:none;transition:bottom .45s}
+.guide span{position:absolute;right:50%;top:-16px;font-size:10px;font-weight:700;color:var(--mute);margin-right:10px}
+
+/* dial */
+.dialw{position:relative;display:grid;place-items:center}
+.dial{width:100%;max-width:320px;display:block}
+.dial .lbl{font-size:10px;font-weight:700;fill:var(--mute)}
+.dial .trk{fill:none;stroke:var(--soft)}
+.dc{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;text-align:center}
+.dc b{display:block;font-size:26px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.05}
+.dc small{display:block;font-size:11px;color:var(--mute);margin-top:4px;max-width:120px;line-height:1.3}
+.grow{transition:stroke-dashoffset .8s cubic-bezier(.3,1,.4,1),opacity .3s}
+.dotp{transform-box:fill-box;transform-origin:center;transition:transform .5s cubic-bezier(.3,1.4,.5,1),opacity .3s;cursor:pointer}
+
+/* list rows */
+.row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:11px;align-items:center;padding:9px 0;cursor:pointer;transition:opacity .25s}
+.row.dim{opacity:.35}
+.ico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff;flex:none}
+.ico svg{width:16px;height:16px}
+.row b{font-size:14px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row em{font-style:normal;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;text-align:right}
+.row em strong{display:block;color:var(--ink);font-size:14px;font-weight:650}
+.bar{height:6px;border-radius:3px;background:var(--soft);margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px;transform-origin:left;animation:growx .7s cubic-bezier(.3,1.2,.4,1) backwards}
+@keyframes growx{from{transform:scaleX(0)}}
+
+/* receipt sheet */
+.scrim{position:fixed;inset:0;z-index:40;background:rgba(20,25,37,.32);opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;z-index:41;left:0;right:0;bottom:0;margin:0 auto;max-width:440px;max-height:78vh;overflow:auto;background:var(--card);border-radius:26px 26px 0 0;padding:10px 20px calc(24px + env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .38s cubic-bezier(.3,1.15,.4,1),visibility 0s linear .38s}
+.sheet.on{transform:none;visibility:visible;transition:transform .38s cubic-bezier(.3,1.15,.4,1)}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 14px}
+.rc-h{text-align:center;padding-bottom:12px;border-bottom:1.5px dashed var(--line)}
+.rc-h small{display:block;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.rc-h b{display:block;font-size:19px;font-weight:650;margin-top:4px}
+.rc-l{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;font-variant-numeric:tabular-nums}
+.rc-l .ico{width:28px;height:28px;border-radius:8px}.rc-l .ico svg{width:14px;height:14px}
+.rc-l b{display:block;font-size:14px;font-weight:600}
+.rc-l small{display:block;font-size:12px;color:var(--mute)}
+.rc-l em{font-style:normal;font-weight:650;font-size:14px;text-align:right}
+.rc-l em small{font-weight:500}
+.rc-l.miss b{color:var(--mute);text-decoration:line-through}
+.rc-t{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px dashed var(--line);padding-top:12px;margin-top:4px;font-weight:650;font-variant-numeric:tabular-nums}
+.rc-t span{font-size:13px;color:var(--mute);font-weight:600}
+.rc-t b{font-size:20px}
+.rc-g{margin-top:10px}
+.rc-g .bar{height:7px}
+.rc-n{font-size:12px;color:var(--mute);text-align:center;margin-top:12px}
+.foot{font-size:11px;color:var(--mute);line-height:1.5;padding:0 6px;text-align:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.tl-ax{display:grid;grid-template-columns:repeat(3,1fr) auto;margin:0 52px 6px 44px;font-size:10px;font-weight:700;color:var(--mute)}
+.tl{display:grid;grid-template-columns:36px minmax(0,1fr) 44px;gap:8px;align-items:center;width:100%;padding:5px 0;text-align:left}
+.tl-d{font-size:10.5px;color:var(--mute);font-weight:600;line-height:1.1}.tl-d b{display:block;font-size:15px;color:var(--ink)}
+.tl-t{position:relative;height:22px;border-radius:7px;background:var(--soft);overflow:hidden}
+.tl-t i{position:absolute;top:3px;bottom:3px;border-radius:5px;transform-origin:left;animation:growx .6s cubic-bezier(.3,1.2,.4,1) backwards}
+.tl em{font-style:normal;font-size:12px;font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+#medsel .chip{color:var(--mute);background:var(--card);box-shadow:0 1px 2px rgba(57,65,81,.05);padding:7px 12px;font-size:13px}#medsel .chip[aria-pressed=true]{color:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+</style></head><body>
+<header class="ph"><div class="phi"><button class="logo" aria-label="App settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.66 17.67a1.08 1.08 0 0 1-.04 1.6A12 12 0 0 1 4.73 2.38a1.1 1.1 0 0 1 1.61-.04z"/><path d="M19.65 15.66A8 8 0 0 1 8.35 4.34"/><path d="m14 10-5.5 5.5"/><path d="M14 17.85V10H6.15"/></svg></button><h1>Caffeine</h1><div class="theme" id="theme"></div></div></header>
+<main class="wrap">
+<div class="seg" id="tab"></div>
+<div class="mnav" id="mn"></div>
+<div id="medsel" style="gap:6px"></div>
+<div class="qs" id="qs"></div>
+<div class="pills" id="pills"></div>
+<div class="stage" id="stage"></div>
+<section class="card"><h2>History <div class="seg" id="hmode" style="width:190px"></div></h2><div id="hist"></div><p class="hint">Scroll to scrub · oldest on the left · tap a bar for its receipt</p></section>
+<p class="foot">Mockup with made-up data. In the app, Caffeine and Meds stay separate tabs; the switch here is just for the mockup. Not connected to your app.</p>
+</main>
+<div class="scrim" id="scrim"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sbody"></div></div>
+<script>const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const TODAY='2026-12-25',START='2026-09-01';
+const D=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(Date.UTC(y,m-1,d))};
+const K=d=>d.toISOString().slice(0,10);
+const addD=(s,n)=>{const d=D(s);d.setUTCDate(d.getUTCDate()+n);return K(d)};
+const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],WDL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],MNL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const wdi=s=>D(s).getUTCDay(),mon=s=>(wdi(s)+6)%7;
+const fday=s=>{const d=D(s);return WD[d.getUTCDay()]+' '+d.getUTCDate()+' '+MN[d.getUTCMonth()]};
+const hm=m=>{m=Math.round(m);const H=Math.floor(m/60),M=m%60;return H?H+'h'+(M?' '+M+'m':''):M+'m'};
+const clk=m=>{m=((Math.round(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const allDays=(a=START,b=addD(TODAY,-1))=>{const o=[];for(let s=a;s<=b;s=addD(s,1))o.push(s);return o};
+const MONTHS=['2026-09','2026-10','2026-11','2026-12'];
+const monthDays=ym=>{const o=[];for(let s=ym+'-01';s.slice(0,7)===ym;s=addD(s,1))o.push(s);return o};
+const past=s=>s<TODAY;
+const IC={
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+ moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+ left:'<path d="m15 18-6-6 6-6"/>',right:'<path d="m9 18 6-6-6-6"/>',
+ cal:'<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+ grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+ hist:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+ clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+ trend:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
+ pie:'<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+ rows:'<path d="M3 5h18M3 12h12M3 19h7"/>',
+ book:'<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+ brief:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+ msg:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+ plane:'<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+ coffee:'<path d="M10 2v2M14 2v2M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>',
+ leaf:'<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+ zap:'<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+ soda:'<path d="m6 8 1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8"/><path d="M5 8h14"/><path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0"/><path d="m12 8 1-6h2"/>',
+ pill:'<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
+ x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ citrus:'<path d="M21.66 17.67a1.08 1.08 0 0 1-.04 1.6A12 12 0 0 1 4.73 2.38a1.1 1.1 0 0 1 1.61-.04z"/><path d="M19.65 15.66A8 8 0 0 1 8.35 4.34"/><path d="m14 10-5.5 5.5"/><path d="M14 17.85V10H6.15"/>'};
+const ic=(k,c='i')=>`<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+
+/* theme + header */
+const root=document.documentElement;let theme='light';
+try{theme=localStorage.getItem('pp-mock-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}
+function setTheme(t){theme=t;root.dataset.theme=t;try{localStorage.setItem('pp-mock-theme',t)}catch(e){}
+ $('#theme').innerHTML=[['light','sun','Light'],['dark','moon','Dark']].map(([k,i,l])=>`<button data-t="${k}" aria-pressed="${theme===k}" aria-label="${l} mode">${ic(i)}</button>`).join('');
+ $$('#theme button').forEach(b=>b.onclick=()=>{setTheme(b.dataset.t);if(window.rerender)rerender()})}
+const dark=()=>root.dataset.theme==='dark';
+addEventListener('scroll',()=>$('.ph').classList.toggle('min',scrollY>24),{passive:true});
+
+/* sheet */
+function openSheet(html){$('#sbody').innerHTML=html;$('#sheet').scrollTop=0;$('#sheet').classList.add('on');$('#scrim').classList.add('on')}
+function closeSheet(){$('#sheet').classList.remove('on');$('#scrim').classList.remove('on')}
+function initSheet(){$('#scrim').onclick=closeSheet;let sy=null;const s=$('#sheet');
+ s.addEventListener('touchstart',e=>sy=s.scrollTop<=0?e.touches[0].clientY:null,{passive:true});
+ s.addEventListener('touchend',e=>{if(sy!=null&&e.changedTouches[0].clientY-sy>60)closeSheet();sy=null});
+ addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()})}
+const rcLine=(c,icon,title,sub,right,rsub='',cls='')=>`<div class="rc-l ${cls}"><span class="ico" style="background:${c}">${ic(icon)}</span><div><b>${title}</b><small>${sub}</small></div><em>${right}${rsub?`<small>${rsub}</small>`:''}</em></div>`;
+
+/* view stage with height morph */
+function swap(stage,render){const h0=stage.offsetHeight;stage.style.height=h0+'px';render(stage);
+ const c=stage.firstElementChild;if(c){c.classList.remove('enter');void c.offsetWidth;c.classList.add('enter')}
+ stage.style.height='auto';const h1=stage.offsetHeight;stage.style.height=h0+'px';void stage.offsetHeight;stage.style.height=h1+'px';
+ clearTimeout(stage._t);stage._t=setTimeout(()=>stage.style.height='auto',420)}
+function pills(el,list,cur,on){el.innerHTML=list.map(([k,l,i])=>`<button data-k="${k}" aria-pressed="${k===cur}">${ic(i)}${l}</button>`).join('');
+ $$('button',el).forEach(b=>b.onclick=()=>{$$('button',el).forEach(x=>x.setAttribute('aria-pressed',x===b));on(b.dataset.k)})}
+function segs(el,list,cur,on){el.innerHTML=list.map(([k,l])=>`<button data-k="${k}" aria-pressed="${k===cur}">${l}</button>`).join('');
+ $$('button',el).forEach(b=>b.onclick=()=>{$$('button',el).forEach(x=>x.setAttribute('aria-pressed',x===b));on(b.dataset.k)})}
+
+/* calendar: cell(key) -> {bg,fg,cls,dot,tap} */
+function calendar(ym,cell){const ds=monthDays(ym);let h='<div class="cal">'+['M','T','W','T','F','S','S'].map(w=>`<div class="wd">${w}</div>`).join('');
+ for(let i=0;i<mon(ds[0]);i++)h+='<div></div>';
+ ds.forEach((s,i)=>{const c=cell(s)||{};h+=`<button class="cell ${c.cls||''}" data-d="${s}" style="${c.bg?`background:${c.bg};`:''}${c.fg?`color:${c.fg};`:''}animation-delay:${i*12}ms" aria-label="${fday(s)}${c.label?', '+c.label:''}">${D(s).getUTCDate()}${c.dot?'<span class="dot"></span>':''}</button>`});
+ return h+'</div>'}
+const ramp=(r,v,max)=>v<=0?null:r[Math.min(r.length-1,Math.floor(v/max*(r.length-.001)))];
+const onRamp=(r,c)=>r.indexOf(c)>=Math.ceil(r.length/2)?'#fff':'#394151';
+
+/* history scrubber. buckets: [{label,sub,segs:[[color,v]],total,cap,rcap,empty,mis}] */
+function scrubber(box,buckets,{w=14,max,guide,guideLabel,onTap}){
+ const H=150;const old=box._cols;
+ const build=()=>{box.innerHTML=`<div class="scap"><div><b id="sb"></b><small id="ss"></small></div><div class="r" id="sr"></div></div><div class="sbox"><div class="strack"><div class="sbars">${guide?`<div class="guide" style="bottom:${22+guide/max*H}px"><span>${guideLabel}</span></div>`:''}${buckets.map((b,i)=>`<button class="col${b.empty?' empty':''}${b.mis?' mis':''}" data-i="${i}" style="width:${w+4}px"><span class="stack">${b.segs.map(([c])=>`<i style="background:${c}"></i>`).join('')}</span><span class="sl">${b.label||''}</span></button>`).join('')}</div></div></div>`;
+  const tr=$('.strack',box),cols=$$('.col',box);box._cols=cols;
+  cols.forEach((c,i)=>c.onclick=()=>onTap&&onTap(buckets[i]));
+  let raf;const upd=()=>{const mid=tr.scrollLeft+tr.clientWidth/2;let bi=0,bd=1e9;cols.forEach((c,i)=>{const d=Math.abs(c.offsetLeft+c.offsetWidth/2-mid);if(d<bd){bd=d;bi=i}});
+   cols.forEach((c,i)=>c.classList.toggle('on',i===bi));const b=buckets[bi];$('#sb',box).textContent=b.cap;$('#ss',box).textContent=b.sub;$('#sr',box).innerHTML=b.rcap||''};
+  tr.addEventListener('scroll',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(upd)},{passive:true});
+  tr.scrollLeft=tr.scrollWidth;upd();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>cols.forEach((c,i)=>{const is=$$('i',c);buckets[i].segs.forEach(([,v],j)=>is[j].style.height=Math.max(0,v/max*H)+'px')})))};
+ if(old&&old.length&&box.isConnected&&box.contains(old[0])){old.forEach(c=>$$('i',c).forEach(i=>i.style.height='0px'));setTimeout(build,220)}else build()}
+
+/* dial geometry: 0h at top */
+const P=(cx,cy,r,h)=>{const a=(h/24)*2*Math.PI-Math.PI/2;return[cx+r*Math.cos(a),cy+r*Math.sin(a)]};
+function arc(cx,cy,r,h0,h1){const[x0,y0]=P(cx,cy,r,h0),[x1,y1]=P(cx,cy,r,h1);const large=((h1-h0+24)%24)>12?1:0;return`M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`}
+function dialFrame(cx,cy,r){let s=`<circle class="trk" cx="${cx}" cy="${cy}" r="${r}" stroke-width="22"/>`;
+ [0,6,12,18].forEach(h=>{const[x,y]=P(cx,cy,r+24,h);s+=`<text class="lbl" x="${x}" y="${y+3.5}" text-anchor="middle">${String(h).padStart(2,'0')}</text>`});
+ for(let h=0;h<24;h++){const[a,b]=P(cx,cy,r-16,h),[c,d]=P(cx,cy,r-12,h);s+=`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--line)" stroke-width="1.2"/>`}return s}
+function growIn(svg){const ps=$$('.grow',svg);ps.forEach(p=>{const L=p.getTotalLength?p.getTotalLength():100;p.style.strokeDasharray=L;p.style.strokeDashoffset=L});
+ requestAnimationFrame(()=>requestAnimationFrame(()=>ps.forEach(p=>p.style.strokeDashoffset=0)));
+ const ds=$$('.dotp',svg);ds.forEach(d=>d.style.transform='scale(0)');requestAnimationFrame(()=>requestAnimationFrame(()=>ds.forEach((d,i)=>{d.style.transitionDelay=(i%40)*10+'ms';d.style.transform='scale(1)'})))}
+
+/* synthetic caffeine + meds data */
+const TYPES={coffee:{n:'Coffee',c:'#B79470',i:'coffee'},tea:{n:'Tea',c:'#6AD922',i:'leaf'},energy:{n:'Energy drink',c:'#FCB100',i:'zap'},cola:{n:'Cola',c:'#FD925E',i:'soda'}};
+const DRINKS=[['coffee','Flat white',130,9],['coffee','Espresso',75,4],['coffee','Cold brew',200,2],['tea','Black tea',47,3],['tea','Matcha latte',70,3],['energy','Red Bull',80,1.2],['energy','Monster',160,.5],['cola','Coke Zero',34,1.5]];
+const DW=DRINKS.reduce((a,d)=>a+d[3],0);
+const pick=r=>{let x=r()*DW;for(const d of DRINKS){x-=d[3];if(x<=0)return d}return DRINKS[0]};
+const R=rng(11);const C=[];
+allDays().forEach(d=>{const r=R();const n=r<.12?0:r<.55?1:r<.88?2:3;let t=(8.3+R()*2.2)*60;
+ for(let k=0;k<n;k++){const[ty,name,mg]=pick(R);C.push({d,t:Math.round(t),ty,name,mg});t+=120+R()*200}});
+[['2026-11-13',[['coffee','Cold brew',200,610],['coffee','Flat white',130,780],['energy','Monster',160,930]]],['2026-12-04',[['coffee','Flat white',130,560],['coffee','Cold brew',200,720],['energy','Red Bull',80,880]]]].forEach(([d,L])=>{for(let i=C.length-1;i>=0;i--)if(C[i].d===d)C.splice(i,1);L.forEach(([ty,name,mg,t])=>C.push({d,t,ty,name,mg}))});
+
+const MEDS={flx:{n:'Daily med',c:'#5FA9FF',dk:'#2563B8',usual:608,doses:[20,40]},vyv:{n:'Weekday med',c:'#FCB100',dk:'#C98A00',usual:510,doses:[30]}};
+const M=[];const R2=rng(5);
+allDays().forEach(d=>{const w=wdi(d);
+ const dose=(d>='2026-12-01'&&[5,12,19].includes(D(d).getUTCDate()))?40:20;
+ M.push(R2()<.04?{d,m:'flx',miss:true,dose:20}:{d,m:'flx',t:608+Math.round((R2()-.5)*70),dose});
+ if(w>0&&w<6)M.push(R2()<.07?{d,m:'vyv',miss:true,dose:30}:{d,m:'vyv',t:510+Math.round((R2()-.5)*60),dose:30})});
+
+let st={tab:'caf',ym:'2026-12',view:'cal',mode:'d',med:'flx'};
+const CR=['#F3EBE2','#E5D3BF','#D1B796','#B79470','#8E6C4C','#634A33'];
+const dayC=d=>C.filter(x=>x.d===d).sort((a,b)=>a.t-b.t),sumC=L=>L.reduce((a,x)=>a+x.mg,0);
+const medDay=(d,m=st.med)=>M.find(x=>x.d===d&&x.m===m);
+const monthPast=()=>monthDays(st.ym).filter(past);
+
+function receiptCaf(d){const L=dayC(d),t=sumC(L);
+ openSheet(`<div class="rc-h"><small>Caffeine receipt</small><b>${WDL[wdi(d)]} ${D(d).getUTCDate()} ${MNL[D(d).getUTCMonth()]}</b></div>
+ ${L.length?L.map(x=>rcLine(TYPES[x.ty].c,TYPES[x.ty].i,x.name,clk(x.t),x.mg+' mg')).join(''):'<p class="rc-n">No caffeine this day.</p>'}
+ <div class="rc-t"><span>${L.length} drink${L.length===1?'':'s'}</span><b>${t} mg</b></div>
+ <div class="rc-g"><div class="bar"><i style="width:${Math.min(100,t/4)}%;background:${t>400?'#D9476A':'#B79470'}"></i></div><p class="rc-n" style="margin-top:6px">${t>400?`${t-400} mg over`:`${400-t} mg under`} the 400 mg daily guide</p></div>`)}
+function receiptMed(d){const L=Object.keys(MEDS).map(m=>medDay(d,m)).filter(Boolean);
+ openSheet(`<div class="rc-h"><small>Meds receipt</small><b>${WDL[wdi(d)]} ${D(d).getUTCDate()} ${MNL[D(d).getUTCMonth()]}</b></div>
+ ${L.map(x=>{const md=MEDS[x.m];return x.miss?rcLine('var(--mute)','pill',md.n,'Not taken','–','','miss'):rcLine(x.dose>md.doses[0]?md.dk:md.c,'pill',md.n,`Taken ${clk(x.t)}${x.dose>md.doses[0]?' · higher dose':''}`,x.dose+' mg')}).join('')}
+ <div class="rc-t"><span>Taken</span><b>${L.filter(x=>!x.miss).length} of ${L.length}</b></div>`)}
+function receiptCafList(title,L){openSheet(`<div class="rc-h"><small>${MNL[+st.ym.slice(5)-1]}</small><b>${title}</b></div>${L.slice(0,14).map(x=>rcLine(TYPES[x.ty].c,TYPES[x.ty].i,x.name,`${fday(x.d)} · ${clk(x.t)}`,x.mg+' mg')).join('')}${L.length>14?`<p class="rc-n">+ ${L.length-14} more</p>`:''}<div class="rc-t"><span>${L.length} drinks</span><b>${sumC(L)} mg</b></div>`)}
+function receiptMedList(title,L){openSheet(`<div class="rc-h"><small>${MEDS[st.med].n} · ${MNL[+st.ym.slice(5)-1]}</small><b>${title}</b></div>${L.map(x=>x.miss?rcLine('var(--mute)','pill',fday(x.d),'Not taken','–','','miss'):rcLine(x.dose>MEDS[x.m].doses[0]?MEDS[x.m].dk:MEDS[x.m].c,'pill',fday(x.d),'Taken '+clk(x.t),x.dose+' mg')).join('')||'<p class="rc-n">None this month.</p>'}<div class="rc-t"><span>Days</span><b>${L.length}</b></div>`)}
+
+function stats(){const ds=monthPast();
+ if(st.tab==='caf'){const tot=ds.map(d=>sumC(dayC(d))),L=C.filter(x=>x.d.startsWith(st.ym));const firsts=ds.map(d=>dayC(d)[0]).filter(Boolean);
+  const avg=tot.reduce((a,b)=>a+b,0)/(ds.length||1);$('#qs').innerHTML=`<div><b>${Math.round(avg)} mg</b><span>avg a day</span></div><div><b>${Math.max(0,...tot)} mg</b><span>highest day</span></div><div><b>${tot.filter(t=>t>400).length}</b><span>days over 400</span></div><div><b>${firsts.length?clk(firsts.reduce((a,x)=>a+x.t,0)/firsts.length):'–'}</b><span>usual first</span></div>`}
+ else{const L=M.filter(x=>x.m===st.med&&x.d.startsWith(st.ym)),tk=L.filter(x=>!x.miss);const avgDose=tk.reduce((a,x)=>a+x.dose,0)/(tk.length||1);
+  $('#qs').innerHTML=`<div><b>${L.length?Math.round(tk.length/L.length*100):0}%</b><span>taken</span></div><div><b>${tk.length}/${L.length}</b><span>days</span></div><div><b>${tk.length?clk(tk.reduce((a,x)=>a+x.t,0)/tk.length):'–'}</b><span>usual time</span></div><div><b>${Math.round(avgDose)} mg</b><span>avg dose</span></div>`}}
+
+const V={
+ cal(){if(st.tab==='caf')return `<div class="card"><h2>Caffeine per day <small>tap a day</small></h2>${calendar(st.ym,s=>{if(!past(s))return{cls:'fut'};const v=sumC(dayC(s));if(!v)return{cls:'none'};const c=ramp(CR,v,420);return{bg:c,fg:onRamp(CR,c),dot:v>400,label:v+' mg'}})}<div class="legend"><span>0</span>${CR.map(c=>`<i style="background:${c}"></i>`).join('')}<span>400+ mg</span></div></div>`;
+  const md=MEDS[st.med];return `<div class="card"><h2>${md.n} <small>tap a day</small></h2>${calendar(st.ym,s=>{if(!past(s))return{cls:'fut'};const x=medDay(s);if(!x)return{cls:'none'};if(x.miss)return{cls:'miss',label:'missed'};const hi=x.dose>md.doses[0];return{bg:hi?md.dk:md.c,fg:'#fff',label:x.dose+' mg'}})}
+  <div class="legend"><i style="background:${md.c}"></i><span>${md.doses[0]} mg</span>${md.doses[1]?`<i style="background:${md.dk}"></i><span>${md.doses[1]} mg</span>`:''}<i style="box-shadow:inset 0 0 0 1.5px var(--mute)"></i><span>missed</span></div></div>`},
+ dial(){const cx=160,cy=160,r=112;let s=dialFrame(cx,cy,r),cen='';
+  if(st.tab==='caf'){const ds=monthPast(),L=C.filter(x=>x.d.startsWith(st.ym));const fs=ds.map(d=>dayC(d)[0]).filter(Boolean),ls=ds.map(d=>dayC(d).slice(-1)[0]).filter(Boolean);
+   const f=fs.reduce((a,x)=>a+x.t,0)/(fs.length||1)/60,l=ls.reduce((a,x)=>a+x.t,0)/(ls.length||1)/60;
+   s+=`<path class="grow" d="${arc(cx,cy,r,f,l)}" stroke="${CR[3]}" stroke-width="22" stroke-linecap="round" fill="none" opacity=".35"/>`;
+   L.forEach((x,i)=>{const[px,py]=P(cx,cy,r+((i*37)%13-6),x.t/60);s+=`<circle class="dotp" data-d="${x.d}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${3+x.mg/60}" fill="${TYPES[x.ty].c}" fill-opacity=".85" stroke="var(--card)" stroke-width="1.5"/>`});
+   cen=`<b>${clk(f*60)}</b><small>first, usually<br>last around ${clk(l*60)}</small>`}
+  else{const md=MEDS[st.med],L=M.filter(x=>x.m===st.med&&x.d.startsWith(st.ym)&&!x.miss).sort((a,b)=>a.t-b.t);
+   if(L.length){const q=k=>L[Math.floor(k*(L.length-1))].t/60;s+=`<path class="grow" d="${arc(cx,cy,r,q(.1),q(.9))}" stroke="${md.c}" stroke-width="22" stroke-linecap="round" fill="none" opacity=".3"/>`}
+   L.forEach((x,i)=>{const[px,py]=P(cx,cy,r+((i*29)%15-7),x.t/60);s+=`<circle class="dotp" data-d="${x.d}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${x.dose>md.doses[0]?7:5}" fill="${x.dose>md.doses[0]?md.dk:md.c}" stroke="var(--card)" stroke-width="1.5"/>`});
+   const av=L.reduce((a,x)=>a+x.t,0)/(L.length||1);cen=`<b>${clk(av)}</b><small>usual time<br>most days within the band</small>`}
+  return `<div class="card"><h2>Day dial <small>tap a dot</small></h2><div class="dialw"><svg class="dial" viewBox="0 0 320 320">${s}</svg><div class="dc"><div>${cen}</div></div></div></div>`},
+ trend(){const days=allDays(),W=320,H=150,x=i=>8+i/(days.length-1)*(W-16);let s='',cap='';
+  const mi=days.findIndex(d=>d.startsWith(st.ym)),me=days.length-1-[...days].reverse().findIndex(d=>d.startsWith(st.ym));
+  s+=`<rect x="${x(mi)}" y="0" width="${x(me)-x(mi)}" height="${H}" rx="8" fill="var(--soft)"/>`;
+  if(st.tab==='caf'){const v=days.map(d=>sumC(dayC(d))),ra=v.map((_,i)=>{const w=v.slice(Math.max(0,i-6),i+1);return w.reduce((a,b)=>a+b,0)/w.length});const y=n=>H-8-n/450*(H-16);
+   s+=`<line x1="0" x2="${W}" y1="${y(400)}" y2="${y(400)}" stroke="var(--mute)" stroke-dasharray="4 4" opacity=".4"/><text x="${W-4}" y="${y(400)-5}" text-anchor="end" class="lbl" font-size="10" font-weight="700" fill="var(--mute)">400 mg</text>`;
+   v.forEach((n,i)=>s+=`<circle cx="${x(i)}" cy="${y(n)}" r="1.8" fill="${CR[2]}" opacity=".6"/>`);
+   s+=`<path class="grow" d="${ra.map((n,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(n).toFixed(1)).join('')}" fill="none" stroke="${CR[4]}" stroke-width="2.5" stroke-linejoin="round"/>`;
+   cap=`7-day average now <b>${Math.round(ra[ra.length-1])} mg</b> a day`}
+  else{const md=MEDS[st.med];const v=days.map(d=>medDay(d)),ad=v.map((_,i)=>{const w=v.slice(Math.max(0,i-13),i+1).filter(Boolean);return w.length?w.filter(z=>!z.miss).length/w.length:null});const y=n=>H-24-n*(H-40);
+   s+=`<line x1="0" x2="${W}" y1="${y(1)}" y2="${y(1)}" stroke="var(--mute)" stroke-dasharray="4 4" opacity=".35"/>`;
+   s+=`<path class="grow" d="${ad.map((n,i)=>n==null?'':(i?'L':'M')+x(i).toFixed(1)+' '+y(n).toFixed(1)).join('').replace(/^L/,'M')}" fill="none" stroke="${md.c}" stroke-width="2.5" stroke-linejoin="round"/>`;
+   v.forEach((z,i)=>{if(z)s+=`<rect x="${x(i)-1}" y="${H-12}" width="2.2" height="${z.miss?3:z.dose>md.doses[0]?10:6}" rx="1" fill="${z.miss?'var(--mute)':z.dose>md.doses[0]?md.dk:md.c}" opacity="${z.miss?.5:1}"/>`});
+   const last=ad.filter(n=>n!=null).slice(-1)[0];cap=`Taken <b>${Math.round(last*100)}%</b> over the last 2 weeks · ticks show each day's dose`}
+  return `<div class="card"><h2>Trend <small>Sep → Dec · ${MN[+st.ym.slice(5)-1]} shaded</small></h2><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">${s}</svg><p class="hint">${cap}</p></div>`},
+ types(){if(st.tab==='caf'){const L=C.filter(x=>x.d.startsWith(st.ym)),tot=sumC(L)||1;const E=Object.keys(TYPES).map(k=>[k,L.filter(x=>x.ty===k)]).filter(e=>e[1].length).sort((a,b)=>sumC(b[1])-sumC(a[1]));
+   const by={};L.forEach(x=>by[x.name]=(by[x.name]||0)+1);const top=Object.entries(by).sort((a,b)=>b[1]-a[1])[0];
+   return `<div class="card"><h2>What you drink <small>tap for list</small></h2>${E.map(([k,l],i)=>`<div class="row" data-ty="${k}"><span class="ico" style="background:${TYPES[k].c}">${ic(TYPES[k].i)}</span><div><b>${TYPES[k].n}</b><div class="bar"><i style="width:${sumC(l)/sumC(E[0][1])*100}%;background:${TYPES[k].c};animation-delay:${i*80}ms"></i></div></div><em><strong>${Math.round(sumC(l)/tot*100)}%</strong>${l.length} × · ${Math.round(sumC(l)/l.length)} mg</em></div>`).join('')}
+   ${top?`<p class="hint">Most often: <b>${top[0]}</b>, ${top[1]} times</p>`:''}</div>`}
+  const md=MEDS[st.med],L=M.filter(x=>x.m===st.med&&x.d.startsWith(st.ym));const G=[...md.doses.map(dz=>[dz+' mg',md.doses.length>1&&dz>md.doses[0]?md.dk:md.c,L.filter(x=>!x.miss&&x.dose===dz)]),['Missed','var(--mute)',L.filter(x=>x.miss)]];const mx=Math.max(...G.map(g=>g[2].length),1);
+  return `<div class="card"><h2>Doses <small>tap for days</small></h2>${G.map(([n,c,l],i)=>`<div class="row" data-g="${i}"><span class="ico" style="background:${c}">${ic('pill')}</span><div><b>${n}</b><div class="bar"><i style="width:${l.length/mx*100}%;background:${c};animation-delay:${i*80}ms"></i></div></div><em><strong>${l.length}</strong>days</em></div>`).join('')}</div>`}
+};
+let G_;
+function renderView(){stats();swap($('#stage'),el=>{el.innerHTML=V[st.view]();wire(el)})}
+function render(){renderView();history()}
+function wire(el){$$('.cell',el).forEach(c=>c.onclick=()=>past(c.dataset.d)&&(st.tab==='caf'?receiptCaf:receiptMed)(c.dataset.d));
+ $$('.dotp',el).forEach(c=>c.onclick=()=>(st.tab==='caf'?receiptCaf:receiptMed)(c.dataset.d));
+ $$('.row[data-ty]',el).forEach(c=>c.onclick=()=>receiptCafList(TYPES[c.dataset.ty].n,C.filter(x=>x.d.startsWith(st.ym)&&x.ty===c.dataset.ty).sort((a,b)=>b.d.localeCompare(a.d))));
+ $$('.row[data-g]',el).forEach(c=>c.onclick=()=>{const md=MEDS[st.med],L=M.filter(x=>x.m===st.med&&x.d.startsWith(st.ym));const i=+c.dataset.g;const l=i<md.doses.length?L.filter(x=>!x.miss&&x.dose===md.doses[i]):L.filter(x=>x.miss);receiptMedList(c.querySelector('b').textContent,l)});
+ const svg=$('svg',el);if(svg)growIn(svg)}
+
+function history(){const box=$('#hist');let B=[];
+ if(st.tab==='caf'){const seg=L=>Object.keys(TYPES).map(k=>[TYPES[k].c,sumC(L.filter(x=>x.ty===k))]);
+  if(st.mode==='d')B=allDays().map(d=>{const L=dayC(d),t=sumC(L),dn=D(d).getUTCDate();return{label:dn===1?MN[D(d).getUTCMonth()]:dn%7===0?dn:'',segs:seg(L),empty:!t,cap:t+' mg',sub:fday(d),rcap:L.length?L.length+' drinks':'',tap:()=>receiptCaf(d)}});
+  else{const groups=st.mode==='w'?(()=>{const g=[];for(let s=addD(START,-mon(START));s<TODAY;s=addD(s,7))g.push([s,addD(s,6),D(s).getUTCDate()+' '+MN[D(s).getUTCMonth()],'Week of '+fday(s)]);return g})():MONTHS.map(m=>[m+'-01',monthDays(m).slice(-1)[0],MN[+m.slice(5)-1],MNL[+m.slice(5)-1]+' 2026']);
+   B=groups.map(([a,b,l,sub])=>{const n=allDays().filter(d=>d>=a&&d<=b).length||1,L=C.filter(x=>x.d>=a&&x.d<=b);const t=sumC(L)/n;return{label:l,segs:seg(L).map(([c,v])=>[c,v/n]),empty:!t,cap:Math.round(t)+' mg/day',sub,rcap:L.length+' drinks',tap:()=>receiptCafList(sub,L.sort((x,y)=>y.d.localeCompare(x.d)))}})}
+  scrubber(box,B,{w:st.mode==='d'?12:st.mode==='w'?26:54,max:450,guide:400,guideLabel:'400 mg',onTap:b=>b.tap()})}
+ else{const md=MEDS[st.med];
+  if(st.mode==='d')B=allDays().map(d=>{const x=medDay(d),dn=D(d).getUTCDate(),lab=dn===1?MN[D(d).getUTCMonth()]:dn%7===0?dn:'';if(!x)return{label:lab,segs:[],empty:true,cap:'–',sub:fday(d)+' · not scheduled',tap:()=>{}};
+   return{label:lab,segs:x.miss?[]:[[x.dose>md.doses[0]?md.dk:md.c,x.dose]],mis:x.miss,cap:x.miss?'Missed':x.dose+' mg',sub:fday(d),rcap:x.miss?'':'at '+clk(x.t),tap:()=>receiptMed(d)}});
+  else{const groups=st.mode==='w'?(()=>{const g=[];for(let s=addD(START,-mon(START));s<TODAY;s=addD(s,7))g.push([s,addD(s,6),D(s).getUTCDate()+' '+MN[D(s).getUTCMonth()],'Week of '+fday(s)]);return g})():MONTHS.map(m=>[m+'-01',monthDays(m).slice(-1)[0],MN[+m.slice(5)-1],MNL[+m.slice(5)-1]+' 2026']);
+   B=groups.map(([a,b,l,sub])=>{const L=M.filter(x=>x.m===st.med&&x.d>=a&&x.d<=b),tk=L.filter(x=>!x.miss);const av=tk.reduce((s,x)=>s+x.dose,0)/(L.length||1);
+    return{label:l,segs:[[md.c,av]],empty:!L.length,cap:Math.round(av*10)/10+' mg/day',sub,rcap:L.length?Math.round(tk.length/L.length*100)+'% taken':'',tap:()=>receiptMedList(sub,L)}})}
+  const mx=Math.max(...md.doses)*1.15;scrubber(box,B,{w:st.mode==='d'?12:st.mode==='w'?26:54,max:mx,onTap:b=>b.tap()})}}
+
+function chrome(){$('h1').textContent=st.tab==='caf'?'Caffeine':'Meds';
+ $('#medsel').style.display=st.tab==='med'?'flex':'none';
+ pills($('#pills'),[['cal','Calendar','cal'],['dial','Day dial','clock'],['trend','Trend','trend'],['types',st.tab==='caf'?'Types':'Doses','pie']],st.view,k=>{st.view=k;renderView()})}
+function monthNav(){const i=MONTHS.indexOf(st.ym);$('#mn').innerHTML=`<button id="mp" aria-label="Previous month" ${i?'':'disabled'}>${ic('left')}</button><b>${MNL[+st.ym.slice(5)-1]} 2026</b><button id="mx" aria-label="Next month" ${i<MONTHS.length-1?'':'disabled'}>${ic('right')}</button>`;
+ $('#mp').onclick=()=>{st.ym=MONTHS[i-1];monthNav();renderView()};$('#mx').onclick=()=>{st.ym=MONTHS[i+1];monthNav();renderView()}}
+window.rerender=render;
+setTheme(theme);initSheet();monthNav();
+segs($('#tab'),[['caf','Caffeine'],['med','Meds']],st.tab,k=>{st.tab=k;chrome();render()});
+$('#medsel').innerHTML=Object.entries(MEDS).map(([k,m])=>`<button class="chip" data-m="${k}" aria-pressed="${k===st.med}"><i style="background:${m.c}"></i>${m.n}</button>`).join('');
+$$('#medsel button').forEach(b=>b.onclick=()=>{st.med=b.dataset.m;$$('#medsel button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+segs($('#hmode'),[['d','Days'],['w','Weeks'],['m','Months']],st.mode,k=>{st.mode=k;history()});
+chrome();render();
+</script></body></html>
