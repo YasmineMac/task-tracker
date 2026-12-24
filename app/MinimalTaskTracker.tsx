@@ -11503,6 +11503,14 @@ useEffect(() => {
                 save={config => writePlannerPreference(logoKey, { kind: "brand", label: "Project Pineapple", config })} />{plannerPairing}</div>
             </details>
           </div>
+          {!isDemoMode ? <section aria-label="Signals" className="mb-3 grid gap-2 rounded-xl bg-slate-50 p-3">
+            <h2 className="text-sm font-semibold">Signals</h2>
+            <p className="text-xs text-slate-600">Use a private pairing link to unlock archived Alcohol History.</p>
+            <AlcoholHistoryPairing settings onPaired={() => {
+              setAlcoholHistoryRefresh(value => value + 1);
+              setPlannerPairingRevision(value => value + 1);
+            }} />
+          </section> : null}
           {renderSettingsUtilities()}
           {mode === "planner" ? <details className="mb-3 rounded-xl bg-slate-50 p-3"><summary className="cursor-pointer text-sm font-medium">Planner</summary><div className="mt-2 grid gap-1 text-sm">
                     <button type="button" className="rounded-xl px-3 py-2 text-left hover:bg-slate-100" onClick={() => { setDashboardSettingsOpen(false); openSmartImport(); }}>Quick Add</button>
