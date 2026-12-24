@@ -1,5 +1,7 @@
 "use client";
 
+import { plannerTripBackground, plannerTripInk } from "./plannerAppearance";
+
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { monthTravelLanes } from "./plannerMonth";
@@ -45,9 +47,9 @@ export function PlannerYearTimeline({ months, itemsByDate, today, appearance, op
             <span className="relative isolate block" style={{ height: 17+lanes*14+dotHeight }}>
               {Array.from({ length: Math.ceil(size/7) }, (_, week) => <span key={week} aria-hidden className={`absolute inset-y-0 rounded-sm ${week%2 ? "bg-slate-100" : ""}`}
                 style={{ left: `${week*700/size}%`, width: `${Math.min(7,size-week*7)*100/size}%` }} />)}
-              {[1,5,10,15,20,25,30].filter((day) => day<=size).map((day) => <span key={day} className="absolute top-0 -translate-x-1/2 text-[9px] tabular-nums text-slate-600" style={{ left: `${(day-.5)*100/size}%` }}>{day}</span>)}
-              {ranges.map((range) => <span key={plannerIdentity(range.item).event} className="absolute truncate rounded-sm px-0.5 text-[9px] font-medium text-slate-900"
-                style={{ top: 14+range.lane*14, left: `${range.column*100/size}%`, width: `${range.span*100/size}%`, background: `color-mix(in srgb, ${appearance(range.item).colour} 30%, #fafbfc)` }}>{plannerItemTitle(range.item)}</span>)}
+              {[1,5,10,15,20,25,30].filter((day) => day<=size).map((day) => <span key={day} className="absolute top-0 -translate-x-1/2 text-[9px] tabular-nums text-slate-950" style={{ left: `${(day-.5)*100/size}%` }}>{day}</span>)}
+              {ranges.map((range) => <span key={plannerIdentity(range.item).event} className="absolute truncate rounded-sm px-0.5 text-[9px] font-medium" data-planner-trip
+                style={{ top: 14+range.lane*14, left: `${range.column*100/size}%`, width: `${range.span*100/size}%`, backgroundColor: plannerTripBackground(appearance(range.item).colour, 30), color: plannerTripInk }}>{plannerItemTitle(range.item)}</span>)}
               {dots.map(({ item,index,lane }) => <span key={plannerIdentity(item).event} aria-hidden className="absolute z-10 h-1.5 -translate-x-1/2 rounded-full" title={plannerItemTitle(item)}
                 style={{ top: 16+lanes*14+lane*8, left: `${(index+.5)*100/size}%`, width: `min(6px, ${80/size}%)`, background: appearance(item).colour }} />)}
               {dates.includes(today) ? <span aria-hidden className="absolute inset-y-0 w-px bg-[#172033]" style={{ left: `${(dates.indexOf(today)+.5)*100/size}%` }} /> : null}
