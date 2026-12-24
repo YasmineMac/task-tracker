@@ -9,6 +9,7 @@ import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
 import { ImportedEventPopup } from "./planner/ImportedEventPopup";
 import { Brand } from "./appearance/Brand";
+import { MobilePageHeader } from "./appearance/MobilePageHeader";
 import { BrandSettings } from "./appearance/BrandSettings";
 import { logoKey } from "./appearance/logo";
 import { AppThemeControl } from "./theme/AppTheme";
@@ -9988,6 +9989,73 @@ useEffect(() => {
     );
   }
 
+  const renderSignalsPageActions = () => (
+    <div className="flex shrink-0 items-center gap-2">
+      <button
+        type="button"
+        onClick={() => setStateMapDraft({ id: createMedicationEntryId() })}
+        className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/70 bg-white text-slate-600"
+        aria-label="Log state or body"
+        title="Log state or body"
+      >
+        <HeartPulse className="h-5 w-5" aria-hidden />
+      </button>
+      <div className="relative hidden sm:block">
+        <button
+          type="button"
+          onClick={() => setMedsEntryLauncherOpen((open) => !open)}
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-950 text-white shadow-sm"
+          aria-label="Add entry"
+          title="Add entry"
+          aria-expanded={medsEntryLauncherOpen}
+        >
+          <Plus className="h-6 w-6" aria-hidden />
+        </button>
+        {medsEntryLauncherOpen ? (
+          <div className="absolute right-0 top-full z-30 mt-2 grid min-w-[170px] gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5">
+            <button
+              type="button"
+              onClick={() => {
+                setMedsEntryLauncherOpen(false);
+                openDoseModal();
+              }}
+              className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+            >
+              <PillIcon className="h-4 w-4 text-orange-500" aria-hidden />
+              Medication
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMedsEntryLauncherOpen(false);
+                openCaffeineModal();
+              }}
+              className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+            >
+              <Coffee className="h-4 w-4 text-amber-500" aria-hidden />
+              Caffeine
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+  const addTaskAction = () => (
+    <button type="button" aria-label="New task" onClick={() => setNewOpen(true)}
+      className="grid size-11 place-items-center rounded-full bg-slate-900 text-white">
+      <Plus size={19} aria-hidden />
+    </button>
+  );
+  const addEventAction = () => (
+    <button type="button" aria-label="Add calendar event" onClick={() => openPlannerEventTypeChooser()}
+      className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-900 text-white"><Plus size={19} aria-hidden /></button>
+  );
+  const logTimeAction = () => (
+    <button type="button" onClick={() => openLogTime()} className="flex h-11 shrink-0 items-center gap-1 rounded-full bg-slate-900 px-4 text-sm font-medium text-white">
+      <Plus size={16} aria-hidden />Log time
+    </button>
+  );
+
   return (
     <div data-app-shell className="min-h-screen w-full bg-[#f7f8f8] text-slate-900">
       <aside
@@ -10071,20 +10139,19 @@ useEffect(() => {
       </nav>
 
       <main data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
-        <div className="flex items-center justify-between gap-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden">
-          <Brand config={logoConfig} />
-          <button type="button" aria-label="App settings" onClick={() => setDashboardSettingsOpen(true)} className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-slate-700"><Settings size={17} /></button>
-        </div>
-        <div className={`mx-auto max-w-[1440px] px-4 pb-5 ${mode === "meds" && medsView === "today" ? "pt-[calc(env(safe-area-inset-top)+0.5rem)]" : "pt-[calc(env(safe-area-inset-top)+1rem)]"} sm:px-6 sm:py-5 lg:px-8`}>
+        <MobilePageHeader title={pageTitle} config={logoConfig} openSettings={() => setDashboardSettingsOpen(true)}>
+          {mode === "meds" ? renderSignalsPageActions() : mode === "planner" ? addEventAction() : mode === "logger" ? logTimeAction() : addTaskAction()}
+        </MobilePageHeader>
+        <div className="mx-auto max-w-[1440px] px-4 pb-5 pt-2 sm:px-6 md:py-5 lg:px-8">
           {mode === "meds" || mode === "logger" || mode === "planner" ? null : (
-          <div className={mode === "board" ? "" : "border-b border-slate-200/70 pb-4"}>
+          <div className={mode === "board" ? "hidden md:block" : "hidden border-b border-slate-200/70 pb-4 md:block"}>
             <div className={mode === "board" ? "flex flex-wrap items-center justify-between gap-3" : "space-y-1"}>
               <div className={`text-[11px] font-medium uppercase tracking-[0.18em] text-slate-400 ${mode === "board" ? "hidden" : ""}`}>
                 {isDemoMode ? "Task Tracker Playground" : "Yasmine's Tracker"}
               </div>
               <h1 className={`font-semibold tracking-tight text-slate-950 ${mode === "board" ? "text-2xl" : "text-xl"}`}>{pageTitle}</h1>
               <p className={`max-w-xl text-sm text-slate-500 ${mode === "board" ? "hidden" : ""}`}>{pageSubtitle}</p>
-{mode === "board" ? <div className="flex items-center gap-2"><button type="button" onClick={()=>setNewOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white"><Plus className="h-3.5 w-3.5" />New task</button></div> : null}
+              {mode === "board" ? <div className="flex items-center gap-2"><button type="button" onClick={()=>setNewOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white"><Plus className="h-3.5 w-3.5" />New task</button></div> : null}
             </div>
         </div>
           )}
@@ -10092,59 +10159,11 @@ useEffect(() => {
         {/* Main */}
         {mode === "meds" ? (
           <div data-signals-dashboard={medsView === "today" ? "" : undefined} className={`signals-two mx-auto w-full min-w-0 md:mt-2 ${medsView === "tracker" ? "max-w-[920px]" : "max-w-[640px]"}`}>
-            <div className={`flex items-start justify-between gap-4 ${medsView === "today" ? "pt-0 sm:pt-2" : "pt-2"}`}>
+            <div className={`hidden items-start justify-between gap-4 md:flex ${medsView === "today" ? "pt-0 sm:pt-2" : "pt-2"}`}>
               <div>
                 <h1 className="text-[26px] font-semibold leading-tight tracking-normal text-[#0c2037]">Signals</h1>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStateMapDraft({ id: createMedicationEntryId() })}
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/70 bg-white text-slate-600"
-                  aria-label="Log state or body"
-                  title="Log state or body"
-                >
-                  <HeartPulse className="h-5 w-5" aria-hidden />
-                </button>
-                <div className="relative hidden sm:block">
-                  <button
-                    type="button"
-                    onClick={() => setMedsEntryLauncherOpen((open) => !open)}
-                    className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-950 text-white shadow-sm"
-                    aria-label="Add entry"
-                    title="Add entry"
-                    aria-expanded={medsEntryLauncherOpen}
-                  >
-                    <Plus className="h-6 w-6" aria-hidden />
-                  </button>
-                  {medsEntryLauncherOpen ? (
-                    <div className="absolute right-0 top-full z-30 mt-2 grid min-w-[170px] gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMedsEntryLauncherOpen(false);
-                          openDoseModal();
-                        }}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                      >
-                        <PillIcon className="h-4 w-4 text-orange-500" aria-hidden />
-                        Medication
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMedsEntryLauncherOpen(false);
-                          openCaffeineModal();
-                        }}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                      >
-                        <Coffee className="h-4 w-4 text-amber-500" aria-hidden />
-                        Caffeine
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
+              {renderSignalsPageActions()}
             </div>
 
             <div className="mt-4">
@@ -10600,13 +10619,6 @@ useEffect(() => {
                   Filters
                   {activeTaskFilterCount ? <span className="text-slate-400"> · {activeTaskFilterCount}</span> : null}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setNewOpen(true)}
-                  className="h-10 rounded-2xl bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800"
-                >
-                  New
-                </button>
               </div>
 
               {mobileTaskFiltersOpen ? (
@@ -10909,10 +10921,9 @@ useEffect(() => {
         ) : mode === "planner" ? (
           <div className={`mx-auto min-w-0 ${plannerView === "day" ? "max-w-xl" : ""}`}>
             <header className="grid gap-2">
-              <div className="flex items-center gap-2">
+              <div className="hidden items-center gap-2 md:flex">
                 <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Planner</h1>
-                <button type="button" aria-label="Add calendar event" onClick={() => openPlannerEventTypeChooser()}
-                  className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-900 text-white"><Plus size={19} aria-hidden /></button>
+                {addEventAction()}
               </div>
               <div role="group" aria-label="Planner range" className="relative grid grid-cols-5 rounded-full bg-[#e8e8ed] p-1">
                 <span aria-hidden className="absolute inset-y-1 left-1 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none"
@@ -11339,13 +11350,11 @@ useEffect(() => {
         ) : mode === "logger" ? (
           <div className={`mx-auto grid min-w-0 max-w-5xl ${loggerRangeMode === "day" ? "gap-2 sm:gap-3" : "gap-3 sm:gap-4"}`}>
             <header className={`grid ${loggerRangeMode === "day" ? "gap-1" : "gap-2"}`}>
-              <div className="flex items-center gap-2">
+              <div className="hidden items-center gap-2 md:flex">
                 <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Logger</h1>
                 <button type="button" aria-label="Logger settings" onClick={() => setDashboardSettingsOpen(true)}
                   className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-slate-600"><Settings size={17} aria-hidden /></button>
-                <button type="button" onClick={() => openLogTime()} className="flex h-11 shrink-0 items-center gap-1 rounded-full bg-slate-900 px-4 text-sm font-medium text-white">
-                  <Plus size={16} aria-hidden />Log time
-                </button>
+                {logTimeAction()}
               </div>
               <div role="group" aria-label="Logger range" className="relative grid grid-cols-5 rounded-full bg-[#e8e8ed] p-1">
                 <span aria-hidden className="absolute inset-y-1 left-1 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none"
