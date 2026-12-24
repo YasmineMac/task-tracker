@@ -226,6 +226,7 @@ import {
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
 import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
+import { AlcoholTrackerOverview } from "./signalEntryStore/AlcoholTrackerOverview";
 import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
@@ -5207,7 +5208,6 @@ export default function MinimalTaskTracker() {
   const [alcoholEntriesLoading, setAlcoholEntriesLoading] = useState(!isDemoMode);
   const [alcoholEntriesCovered, setAlcoholEntriesCovered] = useState(isDemoMode);
   const [medicationTrackerLoad, setMedicationTrackerLoad] = useState<"loading" | "ready" | "unavailable">(isDemoMode ? "ready" : "loading");
-  const [alcoholBreakdownDate, setAlcoholBreakdownDate] = useState<string | null>(null);
   const [trackerSignal, setTrackerSignal] = useState<TrackerSignal>("caffeine");
   const [hasMounted, setHasMounted] = useState(false);
   const [timeLogsLoaded, setTimeLogsLoaded] = useState(false);
@@ -6690,7 +6690,10 @@ useEffect(() => {
     const dayCount = Math.round((Date.parse(trackerToday) - Date.parse(start)) / 86400000) + 1;
     return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
   }, [trackerToday]);
-  const trackerMissingDetailDates = useMemo(() => new Set([...archiveDates].filter((date) => !archiveDrinksByDate.has(date))), [archiveDates, archiveDrinksByDate]);
+  const overviewTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol"
+    ? [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
+      date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null,
+    }))) : [], [alcoholEntriesBySessionDate, trackerSignal]);
   const trackerPending = trackerSignal === "alcohol" ? alcoholLoading : medicationTrackerLoad === "loading";
   const trackerShowingData = trackerSignal === "alcohol" ? showAlcoholTotals : !trackerPending || trackerDays.size > 0;
   const bacWindowModel = useMemo(() => {
@@ -10497,27 +10500,28 @@ useEffect(() => {
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
                 <TrackerSignalSelector selected={trackerSignal} onSelect={(signal) => {
-                  setAlcoholBreakdownDate(null);
                   setTrackerSignal(signal);
                   localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
                 }} />
-                {trackerPending ? <p role="status" className="text-xs text-slate-500">
-                  {trackerSignal === "alcohol" ? "Loading alcohol activity…" : "Loading signal activity…"}
-                </p> : null}
-                {trackerShowingData ? (
-                  <div key={trackerSignal} className="min-w-0 space-y-4" aria-busy={trackerPending}>
-                    <div className="block min-w-0 max-w-full sm:hidden">
-                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerMobileDates} mobile breakdownDate={alcoholBreakdownDate} onSelectDate={trackerSignal === "alcohol" ? setAlcoholBreakdownDate : undefined} />
+                {trackerSignal === "alcohol" ? <AlcoholTrackerOverview
+                  days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} today={trackerToday}
+                  paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
+                  onPaired={() => setAlcoholHistoryRefresh(value => value + 1)} />
+                : <>
+                  {trackerPending ? <p role="status" className="text-xs text-slate-500">Loading signal activity…</p> : null}
+                  {trackerShowingData ? (
+                    <div key={trackerSignal} className="min-w-0 space-y-4" aria-busy={trackerPending}>
+                      <div className="block min-w-0 max-w-full sm:hidden">
+                        <MedsTrackerGrid substance={trackerSubstance} dates={trackerMobileDates} mobile />
+                      </div>
+                      <div className="hidden sm:block">
+                        <MedsTrackerGrid substance={trackerSubstance} dates={trackerDates} />
+                      </div>
+                      <SignalsTrackerAnalytics signal={trackerSignal} colour={trackerSubstance.color} today={trackerToday}
+                        days={trackerDays} records={trackerRecords} covered={trackerCovered} />
                     </div>
-                    <div className="hidden sm:block">
-                      <MedsTrackerGrid substance={trackerSubstance} dates={trackerDates} breakdownDate={alcoholBreakdownDate} onSelectDate={trackerSignal === "alcohol" ? setAlcoholBreakdownDate : undefined} />
-                    </div>
-                    <SignalsTrackerAnalytics signal={trackerSignal} colour={trackerSubstance.color} today={trackerToday}
-                      days={trackerDays} records={trackerRecords} covered={trackerCovered}
-                      alcoholSessions={trackerAlcoholSessions} missingDetailDates={trackerMissingDetailDates}
-                      alcoholBreakdownDate={alcoholBreakdownDate} clearAlcoholBreakdownDate={() => setAlcoholBreakdownDate(null)} />
-                  </div>
-                ) : null}
+                  ) : null}
+                </>}
               </div>
             )}
             </div>
