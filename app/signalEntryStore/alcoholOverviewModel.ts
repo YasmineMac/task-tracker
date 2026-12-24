@@ -119,3 +119,51 @@ export function overviewSeries(nights: OverviewNight[], timed: TrackerRecord[], 
       : dateLabel(key, { weekday: "short", day: "numeric", month: "short" }),
   }));
 }
+
+export function overviewWeekdays(nights: OverviewNight[]) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const matching = nights.filter(night => weekday(night.date) === index);
+    const numeric = matching.flatMap(night => night.units ? [night.units] : []);
+    const total = aggregate(numeric);
+    return {
+      count: matching.length,
+      average: total && numeric.length ? { min: total.min / numeric.length, max: total.max / numeric.length } : null,
+    };
+  });
+}
+
+export function overviewNightProfile(timed: TrackerRecord[]) {
+  const hours = Array.from({ length: 24 }, () => ({ total: 0, logged: 0, measured: 0 }));
+  const byNight = new Map<string, { first: number; last: number; measured: boolean }>();
+  for (const record of timed) {
+    if (!record.timestamp) continue;
+    const time = new Date(record.timestamp);
+    if (!Number.isFinite(+time)) continue;
+    const hour = time.getHours();
+    const relative = (hour < 12 ? hour + 24 : hour) + time.getMinutes() / 60 + time.getSeconds() / 3600;
+    const night = byNight.get(record.date) ?? { first: relative, last: relative, measured: false };
+    night.first = Math.min(night.first, relative);
+    night.last = Math.max(night.last, relative);
+    hours[hour].logged++;
+    if (record.amount !== null) {
+      night.measured = true;
+      hours[hour].measured++;
+      hours[hour].total += record.amount;
+    }
+    byNight.set(record.date, night);
+  }
+  const nights = [...byNight.values()];
+  const numericNights = nights.filter(night => night.measured).length;
+  const median = (values: number[]) => {
+    values.sort((a, b) => a - b);
+    return (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2;
+  };
+  return {
+    timedNights: nights.length,
+    hours: hours.map(hour => ({
+      logged: hour.logged,
+      average: numericNights && (hour.measured || !hour.logged) ? hour.total / numericNights : null,
+    })),
+    typical: nights.length ? { first: median(nights.map(night => night.first)), last: median(nights.map(night => night.last)) } : null,
+  };
+}

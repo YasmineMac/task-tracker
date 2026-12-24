@@ -5609,6 +5609,7 @@ async function unsubscribeFromPushNotifications() {
   const [query, setQuery] = useState("");
   const [courseFilter, setCourseFilter] = useState<string>("all");
   const [dashboardTaskFilter, setDashboardTaskFilter] = useState<DashboardTaskFilter | null>(null);
+  const signalsSettingsRequested = useRef(false);
   const [dashboardSettingsOpen, setDashboardSettingsOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>(fallbackCategories);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
@@ -10506,7 +10507,7 @@ useEffect(() => {
                 {trackerSignal === "alcohol" ? <AlcoholTrackerOverview
                   days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} today={trackerToday}
                   paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
-                  onPaired={() => setAlcoholHistoryRefresh(value => value + 1)} />
+                  onOpenPairing={() => { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); }} />
                 : <>
                   {trackerPending ? <p role="status" className="text-xs text-slate-500">Loading signal activity…</p> : null}
                   {trackerShowingData ? (
@@ -11507,7 +11508,14 @@ useEffect(() => {
                 save={config => writePlannerPreference(logoKey, { kind: "brand", label: "Project Pineapple", config })} />{plannerPairing}</div>
             </details>
           </div>
-          {!isDemoMode ? <section aria-label="Signals" className="mb-3 grid gap-2 rounded-xl bg-slate-50 p-3">
+          {!isDemoMode ? <section aria-label="Signals" tabIndex={-1} ref={section => {
+            if (!section || !signalsSettingsRequested.current) return;
+            signalsSettingsRequested.current = false;
+            requestAnimationFrame(() => {
+              section.scrollIntoView({ block: "center" });
+              section.focus({ preventScroll: true });
+            });
+          }} className="mb-3 grid gap-2 rounded-xl bg-slate-50 p-3">
             <h2 className="text-sm font-semibold">Signals</h2>
             <p className="text-xs text-slate-600">Use a private pairing link to unlock archived Alcohol History.</p>
             <AlcoholHistoryPairing settings onPaired={() => {

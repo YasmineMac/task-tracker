@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Apple, Beer, ChevronDown, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
-import AlcoholHistoryPairing from "./AlcoholHistoryPairing";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Apple, Award, Beer, CalendarDays, ChartPie, Clock, Flower, History, TrendingUp, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
+import { alcoholRamp as ramp, alcoholColour as colourFor, AlcoholNightDial, AlcoholWeekPetals, AlcoholWeeklyTrend } from "./AlcoholOverviewCharts";
 import {
-  dateLabel, drinkCategories, monday, overviewNights, overviewScales, overviewSeries, overviewSummary, overviewTopDrinks,
+  dateLabel, dateValue, drinkCategories, monday, overviewNights, overviewScales, overviewSeries, overviewSummary, overviewTopDrinks,
   shiftDay, unitLabel, unitNumber, type OverviewNight, type OverviewScale, type Units,
 } from "./alcoholOverviewModel";
 import type { TrackerDay, TrackerDrinkCategory, TrackerRecord } from "./trackerAnalytics";
@@ -16,18 +16,12 @@ const drinks = {
   cider: ["Cider", "#6AD922", Apple], beer: ["Beer", "#FCB100", Beer], other: ["Other", "#8293B9", Circle],
 } as const;
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const ramp = ["#FCC9D4", "#FC9CB0", "#FB6A87", "#D9476A", "#A82E4F"];
-const colourFor = (units: number) => ramp[units < 2 ? 0 : units < 4 ? 1 : units < 7 ? 2 : units < 10 ? 3 : 4];
 const shortDate = (date: string) => dateLabel(date, { weekday: "short", day: "numeric", month: "short" });
 const spanUnits = (units: Units | null) => units ? units.max : 0;
 
-function DrinkIcon({ category }: { category: TrackerDrinkCategory }) {
+function DrinkIcon({ category, size }: { category: TrackerDrinkCategory; size?: number }) {
   const [, colour, Icon] = drinks[category];
-  return <span className="alc-drink-icon" style={{ background: colour }}><Icon size={16} aria-hidden /></span>;
-}
-
-function Fold({ title, children }: { title: string; children: ReactNode }) {
-  return <details className="alc-panel alc-fold"><summary>{title}<ChevronDown size={17} aria-hidden /></summary>{children}</details>;
+  return <span className="alc-drink-icon" style={{ background: colour, width: size, height: size }}><Icon size={size ? size * .46 : 16} aria-hidden /></span>;
 }
 
 function NightSheet({ night, close }: { night: OverviewNight | null; close: () => void }) {
@@ -111,10 +105,16 @@ function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[];
   </section>;
 }
 
-export function AlcoholTrackerOverview({ days, records, timed, today, paired, covered, loading, onPaired }: {
+const views = [
+  ["Calendar", CalendarDays], ["History", History], ["Night", Clock], ["Trend", TrendingUp],
+  ["Week", Flower], ["Months", Wine], ["Mix", ChartPie], ["Top nights", Award],
+] as const;
+
+export function AlcoholTrackerOverview({ days, records, timed, today, paired, covered, loading, onOpenPairing }: {
   days: ReadonlyMap<string, TrackerDay>; records: TrackerRecord[]; timed: TrackerRecord[]; today: string;
-  paired: boolean; covered: boolean; loading: boolean; onPaired: () => void;
+  paired: boolean; covered: boolean; loading: boolean; onOpenPairing: () => void;
 }) {
+  const [view, setView] = useState<typeof views[number][0]>("Calendar");
   const [category, setCategory] = useState<TrackerDrinkCategory | null>(null);
   const [yearSelection, setYearSelection] = useState<string | null>(null);
   const [night, setNight] = useState<OverviewNight | null>(null);
@@ -130,13 +130,14 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
   const byDay = new Map(inYear.map(item => [item.date, item]));
   const weeks: string[] = [];
   if (inYear.length) for (let date = monday(inYear[0].date); date <= yearEnd; date = shiftDay(date, 7)) weeks.push(date);
+  const elapsedDays = inYear.length ? (+dateValue(yearEnd) - +dateValue(inYear[0].date)) / 86400000 + 1 : 0;
   const max = Math.max(1, ...inYear.map(item => spanUnits(item.units)));
   const mix = drinkCategories.map(key => ({ key, units: inYear.flatMap(item => item.drinks)
     .reduce((sum, drink) => sum + (drink.category === key ? drink.units ?? 0 : 0), 0) })).filter(item => item.units > 0)
     .sort((a, b) => b.units - a.units);
   const mixTotal = mix.reduce((sum, item) => sum + item.units, 0);
   const biggest = inYear.filter(item => item.units !== null).sort((a, b) => (b.units?.min ?? 0) - (a.units?.min ?? 0) || b.date.localeCompare(a.date)).slice(0, 5);
-  useEffect(() => { if (yearStrip.current) yearStrip.current.scrollLeft = yearStrip.current.scrollWidth; }, [year, weeks.length]);
+  useEffect(() => { if (yearStrip.current) yearStrip.current.scrollLeft = yearStrip.current.scrollWidth; }, [year, weeks.length, view]);
   const selectedNight = nights.find(item => item.date === night?.date) ?? null;
 
   return <div className="alcohol-overview" aria-label="Alcohol overview">
@@ -144,25 +145,21 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
       {years.length > 1 ? <select aria-label="Alcohol overview year" value={year} onChange={event => setYearSelection(event.target.value)}>
         {years.map(value => <option key={value}>{value}</option>)}</select> : null}
     </div>
-    {!paired ? <AlcoholHistoryPairing onPaired={onPaired} /> : !covered && !loading ? <p className="alc-muted">Some history is unavailable.</p> : null}
+    {!paired ? <button className="alc-pair-link" type="button" onClick={onOpenPairing}>Pair this device in Settings to see full history</button> : !covered && !loading ? <p className="alc-muted">Some history is unavailable.</p> : null}
     {!nights.length ? <p className="alc-muted">{loading ? "Loading alcohol activity…" : paired && covered ? "No drinking nights logged." : null}</p> : <>
       <div className="alc-summary">
-        <div className="alc-stat"><span>Avg per drinking night</span><b>{unitLabel(summary.perNight)}<small>units</small></b></div>
-        <div className="alc-stat"><span>Avg per week</span><b>{unitLabel(summary.perWeek)}<small>units</small></b></div>
-        <div className="alc-stat alc-wide"><span>Most popular drinking day</span>
-          <b>{weekdays[summary.popular]}<small>{summary.weekdays[summary.popular]} {summary.weekdays[summary.popular] === 1 ? "night" : "nights"}</small></b></div>
-        {top.length ? <div className="alc-stat alc-wide"><span>Top drink by month · and this year</span>
-          <div className="alc-top-drinks">
-            {[{ key: year, label: year, drink: top[0] }, ...months.flatMap(month => {
-              const drink = overviewTopDrinks(inYear.filter(item => item.date.startsWith(month)))[0];
-              return drink ? [{ key: month, label: dateLabel(month + "-01", { month: "short" }), drink }] : [];
-            })].map(({ key, label, drink }) => <div key={key} className={`alc-top ${key === year ? "alc-top-year" : ""}`}>
-              <DrinkIcon category={drink.category} /><span>{label}</span><small>{drink.name}</small>
-            </div>)}
-          </div>
-        </div> : null}
+        <div><b>{unitLabel(summary.perWeek)}</b><span>units a week</span></div>
+        <div><b>{unitLabel(summary.perNight)}</b><span>units a night</span></div>
+        <div><b>{weekdays[summary.popular].slice(0, 3)}</b><span>busiest day</span></div>
+        <div><b>{elapsedDays > 0 ? Math.round(inYear.length / elapsedDays * 100) + "%" : "—"}</b><span>of days</span></div>
       </div>
-      <section className="alc-panel" aria-label="Drinking nights calendar">
+      <div className="alc-view-nav" role="group" aria-label="Alcohol views">
+        {views.map(([name, Icon]) => <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)}>
+          <Icon size={14} aria-hidden />{name}</button>)}
+      </div>
+      <div className="alc-view" key={view}>
+      {view === "Calendar" ? <section className="alc-panel" aria-label="Drinking nights calendar">
+        <h3 className="alc-title">Drinking nights</h3>
         <div className="alc-dock" role="group" aria-label="Filter calendar by drink">
           <button type="button" aria-pressed={!category} onClick={() => setCategory(null)}><span>All</span><small>All</small></button>
           {drinkCategories.map(key => {
@@ -194,18 +191,64 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
           </div>
         </div>
         <div className="alc-legend">Fewer units {ramp.map(colour => <i key={colour} style={{ background: colour }} />)} More</div>
-      </section>
-      <HistoryStrip nights={nights} timed={timed} today={today} open={setNight} />
-      <Fold title="Drink mix">
-        {mixTotal ? <><div className="alc-mix-bar" aria-hidden>{mix.map(({ key, units }) => <span key={key} style={{ flex: units, background: drinks[key][1], opacity: !category || category === key ? 1 : .25 }} />)}</div>
-          <ul className="alc-mix-legend">{mix.map(({ key, units }) => <li key={key}><DrinkIcon category={key} />{drinks[key][0]} {Math.round(units / mixTotal * 100)}%</li>)}</ul></>
-          : <p className="alc-muted">No drink units logged.</p>}
-        <ul className="alc-drink-list">{top.slice(0, 5).map(drink => <li key={drink.name}><DrinkIcon category={drink.category} /><span>{drink.name}</span><small>{drink.nights} {drink.nights === 1 ? "night" : "nights"}</small></li>)}</ul>
-      </Fold>
-      <Fold title="Biggest nights">
-        {biggest.length ? <ul className="alc-drink-list">{biggest.map(item => <li key={item.date}><button type="button" onClick={() => setNight(item)}>
-          <span>{shortDate(item.date)}</span><strong>{unitLabel(item.units)} units</strong></button></li>)}</ul> : <p className="alc-muted">No nightly totals logged.</p>}
-      </Fold>
+      </section> : null}
+      {view === "History" ? <HistoryStrip nights={nights} timed={timed} today={today} open={setNight} /> : null}
+      {view === "Night" ? <AlcoholNightDial timed={timed.filter(record => record.date.startsWith(year))} /> : null}
+      {view === "Trend" ? <AlcoholWeeklyTrend nights={inYear} end={yearEnd} /> : null}
+      {view === "Week" ? <AlcoholWeekPetals nights={inYear} /> : null}
+      {view === "Months" ? <section className="alc-panel" aria-label="Top drinks by month">
+        {top[0] ? <>
+          <div className="alc-year-drink"><DrinkIcon category={top[0].category} size={46} />
+            <div><small>Drink of the year</small><h3>{top[0].name}</h3><small>{top[0].nights} {top[0].nights === 1 ? "night" : "nights"}</small></div>
+          </div>
+          <div className="alc-month-drinks">{months.map(month => {
+            const monthNights = inYear.filter(item => item.date.startsWith(month));
+            const drink = overviewTopDrinks(monthNights)[0];
+            const size = drink ? 30 + 26 * drink.nights / monthNights.length : 24;
+            return <div key={month}>
+              <span className="alc-month-bubble">{drink ? <DrinkIcon category={drink.category} size={size} /> : <Circle aria-hidden size={size} />}</span>
+              <small>{dateLabel(month + "-01", { month: "short" })}</small>
+              <b>{drink?.name ?? "—"}</b>
+              {drink ? <small>{drink.nights} of {monthNights.length} nights</small> : null}
+            </div>;
+          })}</div>
+        </> : <p className="alc-muted">No drink details logged.</p>}
+      </section> : null}
+      {view === "Mix" ? <section className="alc-panel" aria-label="Drink mix">
+        <h3 className="alc-title">Drink mix</h3>
+        {mixTotal > 0 ? <div className="alc-mix">
+          <div className="alc-ring">
+            <svg viewBox="0 0 100 100" aria-hidden>
+              <circle cx="50" cy="50" r="44" fill="none" stroke="var(--alc-soft)" strokeWidth="8" />
+              {mix.map(({ key, units }, i) => {
+                const offset = mix.slice(0, i).reduce((sum, item) => sum + item.units, 0) / mixTotal * 100;
+                const share = units / mixTotal * 100;
+                return <circle key={key} cx="50" cy="50" r="44" fill="none" stroke={drinks[key][1]} strokeWidth="8" pathLength="100"
+                  transform="rotate(-90 50 50)" strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={-offset} opacity={!category || category === key ? 1 : .2} />;
+              })}
+            </svg>
+            <div><b>{category ? `${Math.round((mix.find(item => item.key === category)?.units ?? 0) / mixTotal * 100)}%` : unitNumber.format(mixTotal)}</b>
+              <small>{category ? drinks[category][0] : "drink units"}</small></div>
+          </div>
+          <ul className="alc-mix-legend">{mix.map(({ key, units }) => <li key={key}>
+            <button type="button" aria-pressed={category === key} onClick={() => setCategory(category === key ? null : key)}>
+              <DrinkIcon category={key} />{drinks[key][0]} <b>{Math.round(units / mixTotal * 100)}%</b>
+            </button>
+          </li>)}</ul>
+        </div> : <p className="alc-muted">No drink units logged.</p>}
+        <h3 className="alc-title alc-list-heading">Top drinks</h3>
+        <ul className="alc-drink-list">{top.filter(drink => !category || drink.category === category).slice(0, 5).map(drink => <li key={drink.name}><DrinkIcon category={drink.category} /><span>{drink.name}</span><small>{drink.nights} {drink.nights === 1 ? "night" : "nights"}</small></li>)}</ul>
+      </section> : null}
+      {view === "Top nights" ? <section className="alc-panel" aria-label="Top nights">
+        <h3 className="alc-title">Top nights</h3>
+        {biggest.length ? <ul className="alc-drink-list">{biggest.map(item => {
+          const drink = overviewTopDrinks([item])[0];
+          return <li key={item.date}><button type="button" onClick={() => setNight(item)}>
+            {drink ? <DrinkIcon category={drink.category} /> : null}<span>{shortDate(item.date)}</span><strong>{unitLabel(item.units)} units</strong>
+          </button></li>;
+        })}</ul> : <p className="alc-muted">No nightly totals logged.</p>}
+      </section> : null}
+      </div>
     </>}
     <NightSheet night={selectedNight} close={() => setNight(null)} />
   </div>;

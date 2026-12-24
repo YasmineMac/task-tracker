@@ -50,3 +50,29 @@ test("Hours uses timed drink evidence only, keeps overnight attribution and neve
   assert.equal(hours[0].units, null);
   assert.equal(model.unitLabel(hours[1].units), "3");
 });
+
+test("night dial ignores untimed drinks and keeps post-midnight starts on the same night", () => {
+  const rows = [
+    { date: "2031-02-02", timestamp: "2031-02-02T21:00:00", amount: 2 },
+    { date: "2031-02-02", timestamp: "2031-02-03T00:30:00", amount: 1 },
+    { date: "2031-02-03", timestamp: "2031-02-03T21:30:00", amount: 4 },
+    { date: "2031-02-03", timestamp: "2031-02-03T22:00:00", amount: null },
+    { date: "2031-02-08", timestamp: null, amount: 10 },
+  ];
+  const profile = model.overviewNightProfile(rows);
+  assert.equal(profile.timedNights, 2);
+  assert.deepEqual(literal(profile.typical), { first: 21.25, last: 23.25 });
+  assert.equal(profile.hours[21].average, 3);
+  assert.equal(profile.hours[0].average, 0.5);
+  assert.equal(profile.hours[22].average, null);
+});
+
+test("weekday petals count all logged nights and retain the known unit bounds", () => {
+  const days = model.overviewWeekdays([
+    { date: "2031-02-02", units: { min: 2, max: 4 } },
+    { date: "2031-02-09", units: null },
+    { date: "2031-02-16", units: { min: 4, max: 8 } },
+  ]);
+  assert.deepEqual(literal(days[6]), { count: 3, average: { min: 3, max: 6 } });
+  assert.deepEqual(literal(days[0]), { count: 0, average: null });
+});
