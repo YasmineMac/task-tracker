@@ -14,12 +14,53 @@ svg.i{width:18px;height:18px;flex:none}
 .wrap{max-width:560px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .wrap>*{min-width:0}.stage{overflow:hidden}
 .top{display:flex;justify-content:space-between;align-items:center}
-h1{font-size:30px;letter-spacing:-.03em;font-weight:800}
-.theme{display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+h1{font-size:26px;letter-spacing:-.02em;font-weight:650}
+.theme{display:flex;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.06);border-radius:999px;padding:3px}
 .theme button{width:34px;height:30px;border-radius:999px;display:grid;place-items:center;color:var(--mute)}
 .theme button svg{width:16px;height:16px}
 .theme button[aria-pressed=true]{background:var(--ink);color:var(--card)}
-.card{background:var(--card);border-radius:26px;padding:16px;border:1px solid var(--line)}
+.card{background:var(--card);border-radius:24px;padding:18px;box-shadow:0 1px 2px rgba(57,65,81,.04),0 10px 28px -22px rgba(57,65,81,.28);animation:fade .35s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}}
+.card h2{font-size:14px;font-weight:600;letter-spacing:.01em;margin-bottom:12px;display:flex;justify-content:space-between;align-items:baseline}.card h2 small{font-size:12px;font-weight:500;color:var(--mute)}
+
+.hero{border-radius:30px;padding:20px 20px 18px;color:#fff;background:radial-gradient(120% 90% at 0% 0%,#FC889F 0%,transparent 60%),radial-gradient(90% 80% at 100% 100%,#A82E4F 0%,transparent 70%),linear-gradient(135deg,#FB6A87,#D9476A);box-shadow:0 18px 40px -24px rgba(217,71,106,.8);overflow:hidden;position:relative}
+.hero .k{font-size:13px;opacity:.85;font-weight:600}
+.hero .n{font-size:56px;font-weight:800;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.hero .n small{font-size:16px;font-weight:700;letter-spacing:0;opacity:.85;margin-left:4px}
+.hero .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.hero .row div{background:rgba(255,255,255,.16);border-radius:18px;padding:10px 10px 9px;backdrop-filter:blur(6px)}
+.hero .row b{display:block;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.hero .row span{font-size:11px;opacity:.85}
+.hero svg.spark{position:absolute;right:16px;top:20px;width:44%;height:60px;opacity:.9}
+.dialw{display:grid;place-items:center;position:relative}
+.dial{width:100%;max-width:330px;touch-action:none;user-select:none}
+.dial .lbl{font-size:10px;font-weight:700;fill:var(--mute)}
+.dial .tick{stroke:var(--line);stroke-width:1}
+.dial .pb{transition:opacity .2s}
+.dial .pb.off{opacity:.6}
+.dc{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;text-align:center}
+.dc b{display:block;font-size:26px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.dc small{display:block;font-size:10.5px;color:var(--mute);margin:3px auto 0;max-width:104px;line-height:1.3}
+.dc em{font-style:normal;display:block;font-size:12px;font-weight:700;color:var(--r4);margin-bottom:4px}
+.dlegend{display:flex;justify-content:center;gap:14px;font-size:11.5px;color:var(--mute);margin-top:6px}
+.dlegend i{display:inline-block;width:18px;height:6px;border-radius:3px;vertical-align:1px;margin-right:5px}
+.dom{position:relative;display:grid;grid-template-columns:repeat(5,1fr);align-items:start;padding-top:6px}
+.dom::before{content:'';position:absolute;left:10%;right:10%;top:34px;border-top:2px dotted var(--line)}
+.dm{display:grid;justify-items:center;gap:5px;text-align:center;position:relative}
+.dm .ring{transform:scale(.82);border-radius:50%;display:grid;place-items:center;color:#fff;transition:transform .4s cubic-bezier(.3,1.5,.5,1)}
+.dm .ring svg{width:46%;height:46%}
+.dm em{font-style:normal;font-size:10.5px;font-weight:800;color:var(--mute);letter-spacing:.05em;text-transform:uppercase}
+.dm small{font-size:11px;line-height:1.25;font-weight:600}
+.dm small span{display:block;color:var(--mute);font-weight:500}
+.yr{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.yr .ring{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.yr .ring svg{width:22px;height:22px}
+.yr b{font-size:18px;font-weight:600;display:block;letter-spacing:-.01em}
+.yr span{font-size:12px;color:var(--mute)}
+.rose{width:100%;max-width:300px;display:block;margin:0 auto}
+.rose .pt{cursor:pointer;transition:opacity .2s}
+.rcap{text-align:center;font-size:13px;color:var(--mute);min-height:20px;margin-top:4px}.rcap b{color:var(--ink)}
+
 /* stats */
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .st{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:13px 14px;display:grid;gap:2px}
@@ -59,13 +100,13 @@ h1{font-size:30px;letter-spacing:-.03em;font-weight:800}
 .legend i{width:11px;height:11px;border-radius:50%;display:inline-block}
 /* scrubber */
 .seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--soft);border-radius:14px;padding:3px;margin-bottom:12px}
-.seg button{padding:7px 0;border-radius:11px;font-size:13px;font-weight:700;color:var(--mute);transition:background .25s,color .25s}
+.seg button{padding:7px 0;border-radius:11px;font-size:12.5px;font-weight:600;color:var(--mute);transition:background .25s,color .25s}
 .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .read{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;min-height:56px}
 .read .l small{display:block;font-size:12px;color:var(--mute)}
-.read .l b{font-size:16px;font-weight:700}
+.read .l b{font-size:15px;font-weight:600}
 .read .r{text-align:right;font-variant-numeric:tabular-nums}
-.read .r b{font-size:32px;font-weight:800;letter-spacing:-.02em;line-height:1}
+.read .r b{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1}
 .read .r small{display:block;font-size:11px;color:var(--mute);font-weight:600}
 .stage{position:relative;margin-top:8px}
 .strip{display:flex;align-items:flex-end;height:170px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:0 50%;gap:4px;-webkit-mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
@@ -104,9 +145,9 @@ h1{font-size:30px;letter-spacing:-.03em;font-weight:800}
 .sheet.on{transform:none;visibility:visible;transition:transform .35s cubic-bezier(.3,1.2,.4,1)}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px}
 .sh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-.sh b{font-size:18px;font-weight:800}
+.sh b{font-size:17px;font-weight:650}
 .sh small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
-.big{font-size:32px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right;line-height:1}
+.big{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right;line-height:1}
 .big small{display:block;font-size:11px;color:var(--mute);font-weight:600}
 .dr{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;margin-top:10px}
 .dr .bar2{height:6px;border-radius:3px;background:var(--soft);margin-top:4px;overflow:hidden}
@@ -115,29 +156,43 @@ h1{font-size:30px;letter-spacing:-.03em;font-weight:800}
 .note{margin-top:12px;font-size:12px;color:var(--mute)}
 .foot{font-size:11px;color:var(--mute);line-height:1.5;padding:0 6px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.line{display:flex;align-items:baseline;gap:0;padding:2px 4px 4px;flex-wrap:wrap}
+.line div{padding:0 14px;border-left:1px solid var(--line)}.line div:first-child{padding-left:0;border:0}
+.line b{font-size:22px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.line span{display:block;font-size:11.5px;color:var(--mute)}
+.vnav{position:sticky;top:0;z-index:5;margin:0 -14px;padding:8px 14px;background:linear-gradient(var(--bg) 75%,transparent);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.vnav::-webkit-scrollbar{display:none}
+.vn{flex:none;display:flex;align-items:center;gap:6px;padding:7px 12px 7px 10px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mute);background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.05);transition:background .2s,color .2s}
+.vn svg{width:15px;height:15px}
+.vn[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.pane{display:none}.pane.on{display:block}
+.trend{width:100%;display:block}
+.trend .pt{cursor:pointer}
+.tcap{font-size:13px;color:var(--mute);margin-top:8px;min-height:20px}.tcap b{color:var(--ink);font-weight:600}
+.donutw{display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:center}
+.lg{display:grid;gap:8px}.lg button{display:flex;align-items:center;gap:8px;font-size:13px;width:100%;text-align:left;padding:3px 4px;border-radius:10px}
+.lg button[aria-pressed=true]{background:var(--soft)}.lg em{margin-left:auto;font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums}
+.lg i{width:9px;height:9px;border-radius:50%;flex:none}
 </style></head><body>
 <div class="wrap">
  <div class="top"><h1>Alcohol</h1><div class="theme" id="theme"></div></div>
- <div class="stats" id="stats"></div>
- <div class="card">
-  <div class="dock" id="dock"></div>
-  <div class="cal" id="cal"></div>
-  <div class="legend" id="legend"></div>
- </div>
- <div class="card">
-  <div class="seg" id="seg"></div>
-  <div class="read" id="read"></div>
-  <div class="stage"><div class="strip" id="strip"></div><div class="center"></div><div class="guide" id="guide"></div></div>
-  <div class="nav"><button id="prev" aria-label="Earlier"></button><span id="navl">Swipe to scrub</span><button id="next" aria-label="Later"></button></div>
- </div>
- <details class="card fold" id="mixFold"><summary>Drink mix <span class="chev"></span></summary><div class="mixbar" id="mixbar"></div><div class="mixrow" id="mixrow"></div><div class="list" id="fav"></div></details>
- <details class="card fold"><summary>Biggest nights <span class="chev"></span></summary><div class="list" id="heavy"></div></details>
+ <div class="line" id="hero"></div>
+ <div class="vnav" id="vnav"></div>
+ <div class="card pane" data-p="calendar"><div class="dock" id="dock"></div><div class="cal" id="cal"></div><div class="legend" id="legend"></div></div>
+ <div class="card pane" data-p="history"><div class="seg" id="seg"></div><div class="read" id="read"></div><div class="stage"><div class="strip" id="strip"></div><div class="center"></div><div class="guide" id="guide"></div></div><div class="nav"><button id="prev" aria-label="Earlier"></button><span id="navl">Swipe to scrub</span><button id="next" aria-label="Later"></button></div></div>
+ <div class="card pane" data-p="night"><h2>Your night <small>Drag round the dial</small></h2><div class="dialw"><svg class="dial" id="dial" viewBox="-160 -160 320 320" aria-label="24-hour dial of average units per hour"></svg><div class="dc" id="dc"></div></div><div class="dlegend" id="dleg"></div></div>
+ <div class="card pane" data-p="trend"><h2>Weekly trend <small>Tap a week</small></h2><svg class="trend" id="trend" viewBox="0 0 340 170"></svg><div class="tcap" id="tcap"></div></div>
+ <div class="card pane" data-p="week"><h2>Your week <small>Tap a day</small></h2><svg class="rose" id="rose" viewBox="-130 -130 260 260"></svg><div class="rcap" id="rcap"></div></div>
+ <div class="card pane" data-p="months"><h2>Drink of the month</h2><div id="dom"></div></div>
+ <div class="card pane" data-p="mix"><h2>Drink mix <small>Share of units</small></h2><div class="donutw"><svg id="donut" viewBox="-60 -60 120 120"></svg><div class="lg" id="lg"></div></div><div class="list" id="fav"></div></div>
+ <div class="card pane" data-p="top"><h2>Biggest nights</h2><div class="list" id="heavy"></div></div>
  <p class="foot" id="foot"></p>
 </div>
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="grab"></div><div id="sbody"></div></div>
 <script>
-const DATA={"days":[["2026-08-26",11.1,0],["2026-08-27",3.2,0],["2026-08-28",1.6,0],["2026-08-30",5.4,0],["2026-09-01",5.4,0],["2026-09-02",5.85,0],["2026-09-05",15.78,0],["2026-09-12",1.35,0],["2026-09-17",5.85,0],["2026-09-18",4.3,0],["2026-10-01",9.6,0],["2026-10-02",4.9,0],["2026-10-03",4.55,0],["2026-10-06",5.8,0],["2026-10-07",4.04,0],["2026-10-08",2.04,0],["2026-10-09",6.4,0],["2026-10-13",10.0,0],["2026-10-14",7.72,0],["2026-10-15",7.2,0],["2026-10-16",3.0,0],["2026-10-17",1.6,0],["2026-10-22",6.8,0],["2026-10-23",2.0,0],["2026-10-27",7.4,0],["2026-10-29",8.82,0],["2026-10-30",4.64,0],["2026-10-31",4.6,0],["2026-11-07",3.9,0],["2026-11-13",8.98,0],["2026-11-17",6.15,0],["2026-11-19",9.15,0],["2026-11-20",1.8,0],["2026-11-26",10.2,0],["2026-11-27",10.3,0],["2026-12-02",3.6,0],["2026-12-06",5.1,0],["2026-12-13",7.68,0],["2026-12-18",14.28,0]],"drinks":[["2026-08-26","wine","White wine",1,1.8],["2026-08-26","wine","Red wine",2,3.9],["2026-08-26","wine","White wine",3,5.4],["2026-08-27","cider","Cider",2,3.2],["2026-08-28","cider","Cider",1,1.6],["2026-08-30","wine","White wine",3,5.4],["2026-09-01","wine","White wine",3,5.4],["2026-09-02","wine","Red wine",3,5.85],["2026-09-05","cocktail","Espresso martini",2,4.08],["2026-09-05","wine","Red wine",3,5.85],["2026-09-05","wine","Red wine",3,5.85],["2026-09-12","vermouth","Vermouth",1,1.35],["2026-09-17","wine","Red wine",3,5.85],["2026-09-18","vermouth","Vermouth",2,2.7],["2026-09-18","cider","Cider",1,1.6],["2026-10-01","cocktail","Gin and tonic",3,3.0],["2026-10-01","beer","Lager",2,3.4],["2026-10-01","cider","Cider",2,3.2],["2026-10-02","spirit","Tequila shot",1,1.0],["2026-10-02","wine","Red wine",2,3.9],["2026-10-03","vermouth","Vermouth",1,1.35],["2026-10-03","cider","Cider",2,3.2],["2026-10-06","cocktail","Gin and tonic",1,1.0],["2026-10-06","cider","Cider",3,4.8],["2026-10-07","spirit","Tequila shot",2,2.0],["2026-10-07","cocktail","Espresso martini",1,2.04],["2026-10-08","cocktail","Espresso martini",1,2.04],["2026-10-09","vermouth","Vermouth",2,2.7],["2026-10-09","cocktail","Gin and tonic",1,1.0],["2026-10-09","vermouth","Vermouth",2,2.7],["2026-10-13","wine","White wine",2,3.6],["2026-10-13","cider","Cider",2,3.2],["2026-10-13","cider","Cider",2,3.2],["2026-10-14","cider","Cider",1,1.6],["2026-10-14","cocktail","Espresso martini",1,2.04],["2026-10-14","cocktail","Espresso martini",2,4.08],["2026-10-15","wine","White wine",1,1.8],["2026-10-15","wine","White wine",3,5.4],["2026-10-16","spirit","Tequila shot",3,3.0],["2026-10-17","cider","Cider",1,1.6],["2026-10-22","beer","Lager",2,3.4],["2026-10-22","beer","Lager",2,3.4],["2026-10-23","spirit","Tequila shot",2,2.0],["2026-10-27","spirit","Tequila shot",1,1.0],["2026-10-27","wine","White wine",3,5.4],["2026-10-27","cocktail","Gin and tonic",1,1.0],["2026-10-29","vermouth","Vermouth",2,2.7],["2026-10-29","cocktail","Espresso martini",3,6.12],["2026-10-30","spirit","Tequila shot",1,1.0],["2026-10-30","cocktail","Espresso martini",1,2.04],["2026-10-30","cider","Cider",1,1.6],["2026-10-31","spirit","Tequila shot",1,1.0],["2026-10-31","wine","White wine",2,3.6],["2026-11-07","wine","Red wine",1,1.95],["2026-11-07","wine","Red wine",1,1.95],["2026-11-13","spirit","Tequila shot",1,1.0],["2026-11-13","wine","Red wine",2,3.9],["2026-11-13","cocktail","Espresso martini",2,4.08],["2026-11-17","cider","Cider",2,3.2],["2026-11-17","cider","Cider",1,1.6],["2026-11-17","vermouth","Vermouth",1,1.35],["2026-11-19","beer","Lager",1,1.7],["2026-11-19","beer","Lager",2,3.4],["2026-11-19","vermouth","Vermouth",3,4.05],["2026-11-20","wine","White wine",1,1.8],["2026-11-26","cocktail","Espresso martini",2,4.08],["2026-11-26","cocktail","Espresso martini",3,6.12],["2026-11-27","cider","Cider",1,1.6],["2026-11-27","wine","White wine",2,3.6],["2026-11-27","beer","Lager",3,5.1],["2026-12-02","wine","White wine",2,3.6],["2026-12-06","beer","Lager",3,5.1],["2026-12-13","wine","White wine",1,1.8],["2026-12-13","cocktail","Espresso martini",2,4.08],["2026-12-13","wine","White wine",1,1.8],["2026-12-18","cocktail","Espresso martini",2,4.08],["2026-12-18","beer","Lager",3,5.1],["2026-12-18","beer","Lager",3,5.1]],"timed":[["2026-09-01T18:00:00+00:00",null],["2026-09-01T19:00:00+00:00",null],["2026-09-01T20:00:00+00:00",null],["2026-09-02T19:00:00+00:00",null],["2026-09-02T20:00:00+00:00",null],["2026-09-02T21:00:00+00:00",null],["2026-09-05T17:00:00+00:00",null],["2026-09-05T18:00:00+00:00",null],["2026-09-05T19:00:00+00:00",null],["2026-09-12T17:00:00+00:00",null],["2026-09-12T18:00:00+00:00",null],["2026-09-12T19:00:00+00:00",null],["2026-09-17T20:00:00+00:00",null],["2026-09-17T21:00:00+00:00",null],["2026-09-17T22:00:00+00:00",null],["2026-09-18T17:00:00+00:00",null],["2026-09-18T18:00:00+00:00",null],["2026-09-18T19:00:00+00:00",null]]};
+const DATA={"days":[["2026-08-26",11.1,0],["2026-08-27",3.2,0],["2026-08-28",1.6,0],["2026-08-30",5.4,0],["2026-09-01",5.4,0],["2026-09-02",5.85,0],["2026-09-05",15.78,0],["2026-09-12",1.35,0],["2026-09-17",5.85,0],["2026-09-18",4.3,0],["2026-10-01",9.6,0],["2026-10-02",4.9,0],["2026-10-03",4.55,0],["2026-10-06",5.8,0],["2026-10-07",4.04,0],["2026-10-08",2.04,0],["2026-10-09",6.4,0],["2026-10-13",10.0,0],["2026-10-14",7.72,0],["2026-10-15",7.2,0],["2026-10-16",3.0,0],["2026-10-17",1.6,0],["2026-10-22",6.8,0],["2026-10-23",2.0,0],["2026-10-27",7.4,0],["2026-10-29",8.82,0],["2026-10-30",4.64,0],["2026-10-31",4.6,0],["2026-11-07",3.9,0],["2026-11-13",8.98,0],["2026-11-17",6.15,0],["2026-11-19",9.15,0],["2026-11-20",1.8,0],["2026-11-26",10.2,0],["2026-11-27",10.3,0],["2026-12-02",3.6,0],["2026-12-06",5.1,0],["2026-12-13",7.68,0],["2026-12-18",14.28,0]],"drinks":[["2026-08-26","wine","White wine",1,1.8],["2026-08-26","wine","Red wine",2,3.9],["2026-08-26","wine","White wine",3,5.4],["2026-08-27","cider","Cider",2,3.2],["2026-08-28","cider","Cider",1,1.6],["2026-08-30","wine","White wine",3,5.4],["2026-09-01","wine","White wine",3,5.4],["2026-09-02","wine","Red wine",3,5.85],["2026-09-05","cocktail","Espresso martini",2,4.08],["2026-09-05","wine","Red wine",3,5.85],["2026-09-05","wine","Red wine",3,5.85],["2026-09-12","vermouth","Vermouth",1,1.35],["2026-09-17","wine","Red wine",3,5.85],["2026-09-18","vermouth","Vermouth",2,2.7],["2026-09-18","cider","Cider",1,1.6],["2026-10-01","cocktail","Gin and tonic",3,3.0],["2026-10-01","beer","Lager",2,3.4],["2026-10-01","cider","Cider",2,3.2],["2026-10-02","spirit","Tequila shot",1,1.0],["2026-10-02","wine","Red wine",2,3.9],["2026-10-03","vermouth","Vermouth",1,1.35],["2026-10-03","cider","Cider",2,3.2],["2026-10-06","cocktail","Gin and tonic",1,1.0],["2026-10-06","cider","Cider",3,4.8],["2026-10-07","spirit","Tequila shot",2,2.0],["2026-10-07","cocktail","Espresso martini",1,2.04],["2026-10-08","cocktail","Espresso martini",1,2.04],["2026-10-09","vermouth","Vermouth",2,2.7],["2026-10-09","cocktail","Gin and tonic",1,1.0],["2026-10-09","vermouth","Vermouth",2,2.7],["2026-10-13","wine","White wine",2,3.6],["2026-10-13","cider","Cider",2,3.2],["2026-10-13","cider","Cider",2,3.2],["2026-10-14","cider","Cider",1,1.6],["2026-10-14","cocktail","Espresso martini",1,2.04],["2026-10-14","cocktail","Espresso martini",2,4.08],["2026-10-15","wine","White wine",1,1.8],["2026-10-15","wine","White wine",3,5.4],["2026-10-16","spirit","Tequila shot",3,3.0],["2026-10-17","cider","Cider",1,1.6],["2026-10-22","beer","Lager",2,3.4],["2026-10-22","beer","Lager",2,3.4],["2026-10-23","spirit","Tequila shot",2,2.0],["2026-10-27","spirit","Tequila shot",1,1.0],["2026-10-27","wine","White wine",3,5.4],["2026-10-27","cocktail","Gin and tonic",1,1.0],["2026-10-29","vermouth","Vermouth",2,2.7],["2026-10-29","cocktail","Espresso martini",3,6.12],["2026-10-30","spirit","Tequila shot",1,1.0],["2026-10-30","cocktail","Espresso martini",1,2.04],["2026-10-30","cider","Cider",1,1.6],["2026-10-31","spirit","Tequila shot",1,1.0],["2026-10-31","wine","White wine",2,3.6],["2026-11-07","wine","Red wine",1,1.95],["2026-11-07","wine","Red wine",1,1.95],["2026-11-13","spirit","Tequila shot",1,1.0],["2026-11-13","wine","Red wine",2,3.9],["2026-11-13","cocktail","Espresso martini",2,4.08],["2026-11-17","cider","Cider",2,3.2],["2026-11-17","cider","Cider",1,1.6],["2026-11-17","vermouth","Vermouth",1,1.35],["2026-11-19","beer","Lager",1,1.7],["2026-11-19","beer","Lager",2,3.4],["2026-11-19","vermouth","Vermouth",3,4.05],["2026-11-20","wine","White wine",1,1.8],["2026-11-26","cocktail","Espresso martini",2,4.08],["2026-11-26","cocktail","Espresso martini",3,6.12],["2026-11-27","cider","Cider",1,1.6],["2026-11-27","wine","White wine",2,3.6],["2026-11-27","beer","Lager",3,5.1],["2026-12-02","wine","White wine",2,3.6],["2026-12-06","beer","Lager",3,5.1],["2026-12-13","wine","White wine",1,1.8],["2026-12-13","cocktail","Espresso martini",2,4.08],["2026-12-13","wine","White wine",1,1.8],["2026-12-18","cocktail","Espresso martini",2,4.08],["2026-12-18","beer","Lager",3,5.1],["2026-12-18","beer","Lager",3,5.1]],"timed":[["2026-09-01T19:00:00+00:00",null],["2026-09-01T20:00:00+00:00",null],["2026-09-01T21:00:00+00:00",null],["2026-09-02T20:00:00+00:00",null],["2026-09-02T21:00:00+00:00",null],["2026-09-02T22:00:00+00:00",null],["2026-09-05T18:00:00+00:00",null],["2026-09-05T19:00:00+00:00",null],["2026-09-05T20:00:00+00:00",null],["2026-09-12T18:00:00+00:00",null],["2026-09-12T19:00:00+00:00",null],["2026-09-12T20:00:00+00:00",null],["2026-09-17T21:00:00+00:00",null],["2026-09-17T22:00:00+00:00",null],["2026-09-17T23:00:00+00:00",null],["2026-09-18T18:00:00+00:00",null],["2026-09-18T19:00:00+00:00",null],["2026-09-18T20:00:00+00:00",null]]};
 const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
 const IC={
  wine:'<path d="M8 22h8"/><path d="M7 10h10"/><path d="M12 15v7"/><path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5Z"/>',
@@ -150,7 +205,14 @@ const IC={
  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
  moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
  auto:'<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
- left:'<path d="m15 18-6-6 6-6"/>',right:'<path d="m9 18 6-6-6-6"/>'};
+ left:'<path d="m15 18-6-6 6-6"/>',
+ cal:'<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+ hist:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+ clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+ trend:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
+ flower:'<circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/>',
+ pie:'<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+ award:'<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',right:'<path d="m9 18 6-6-6-6"/>'};
 const ic=k=>`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
 const CAT={wine:['Wine','wine','#FB6A87'],vermouth:['Vermouth','glass','#B79470'],cocktail:['Cocktail','martini','#FD925E'],spirit:['Spirit','shot','#5FA9FF'],cider:['Cider','apple','#6AD922'],beer:['Beer','beer','#FCB100'],other:['Other','can','#8293B9']};
 const STD={wine:1.8,vermouth:1.35,cocktail:2,spirit:1,cider:1.6,beer:1.7,other:1.2},EST19={min:8.3,max:19.5},LIMIT=14;
@@ -179,17 +241,53 @@ const ramp=v=>`var(--r${v<=0?0:v<2?1:v<4?2:v<7?3:v<10?4:5})`;
 // stats
 const norm=n=>n.replace(/ small glass$/i,'').replace(/^Sweet vermouth$/,'Vermouth').replace(/^(Sauvignon Blanc|Pinot Grigio|Verdejo|Mulled wine)$/,'White wine').replace(/Vodka shots/,'Vodka shot');
 function topDrink(ds_){const m={};ds_.forEach(d=>{const s=new Set();d.drinks.forEach(x=>{const k=norm(x.name);if(!s.has(k)){s.add(k);m[k]=m[k]||{n:0,u:0,cat:x.cat};m[k].n++}m[k].u+=x.uu})});const k=Object.keys(m).sort((a,b)=>m[b].n-m[a].n||m[b].u-m[a].u)[0];return k?{name:k,...m[k]}:null}
-function stats(){const all=Object.values(days);
- const perNight=known.reduce((s,d)=>s+d.units,0)/known.length;
- const perWeek=all.reduce((s,d)=>s+d.val,0)/(span/7);
+const MAD=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+function mp(s){const p={};MAD.formatToParts(new Date(s)).forEach(x=>p[x.type]=x.value);return{date:`${p.year}-${p.month}-${p.day}`,h:+p.hour%24,m:+p.minute}}
+const nightOf=a=>{if(a.h<12){const x=ds(a.date);x.setDate(x.getDate()-1);return iso(x)}return a.date};
+const TIMED={};DATA.timed.forEach(([s,e])=>{const a=mp(s),k=nightOf(a);(TIMED[k]=TIMED[k]||[]).push({a,b:e?mp(e):null})});
+const hm=v=>{v=((v%24)+24)%24;const h=Math.floor(v),m=Math.round((v-h)*60/15)*15;return `${String((h+(m===60?1:0))%24).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`};
+const med=a=>{const x=[...a].sort((p,q)=>p-q);return x.length?x[Math.floor(x.length/2)]:0};
+function hero(){const all=Object.values(days);
+ const perNight=known.reduce((s,d)=>s+d.units,0)/known.length,perWeek=all.reduce((s,d)=>s+d.val,0)/(span/7);
  const wdc=Array(7).fill(0);all.forEach(d=>wdc[wd(ds(d.date))]++);const pop=wdc.indexOf(Math.max(...wdc));
- const months=['2026-08','2026-09','2026-10','2026-11','2026-12'];
- const tiles=months.map(m=>{const t=topDrink(all.filter(d=>d.date.startsWith(m)));return t?`<div class="tp"><span class="ico" style="background:${CAT[t.cat][2]}">${ic(CAT[t.cat][1])}</span><em>${fmt(ds(m+'-01'),{month:'short'})}</em><small>${t.name}</small></div>`:''}).join('');
- const y=topDrink(all);
- $('#stats').innerHTML=`<div class="st"><span>Avg per drinking night</span><b>${f1(perNight)}<small>units</small></b></div>
- <div class="st"><span>Avg per week</span><b>${f1(perWeek)}<small>units</small></b></div>
- <div class="st wide"><span>Most popular drinking day</span><b>${DN[pop]}<small>${wdc[pop]} nights</small></b></div>
- <div class="st wide"><span>Top drink by month · and this year</span><div class="tops"><div class="tp year"><span class="ico" style="background:${CAT[y.cat][2]}">${ic(CAT[y.cat][1])}</span><em>2026</em><small>${y.name}</small></div>${tiles}</div></div>`}
+ $('#hero').innerHTML=`<div><b>${f1(perWeek)}</b><span>units a week</span></div><div><b>${f1(perNight)}</b><span>units a night</span></div><div><b>${DN[pop].slice(0,3)}</b><span>busiest day</span></div><div><b>${Math.round(all.length/span*100)}%</b><span>of days</span></div>`}
+// night dial
+function dial(){const nights=Object.keys(TIMED),H=Array(24).fill(0),C=Array(24).fill(0);const starts=[],ends=[];
+ nights.forEach(k=>{const L=TIMED[k],u=days[k]?days[k].val:0;L.forEach(e=>{H[e.a.h]+=u/L.length;C[e.a.h]++});
+  const st=L.map(e=>e.a.h+e.a.m/60).map(v=>v<12?v+24:v),en=L.map(e=>e.b?e.b.h+e.b.m/60:e.a.h+e.a.m/60+1).map(v=>v<12?v+24:v);starts.push(Math.min(...st));ends.push(Math.max(...en))});
+ const avg=H.map(v=>v/nights.length),mx=Math.max(...avg),R0=74,R1=128,ts=med(starts),te=med(ends);
+ const OFF=21,ang=h=>((h-OFF)/24)*2*Math.PI-Math.PI/2,P=(r,t)=>`${(r*Math.cos(t)).toFixed(2)} ${(r*Math.sin(t)).toFixed(2)}`;
+ const arc=(r,a,b)=>`M${P(r,ang(a))} A${r} ${r} 0 ${(b-a)>12?1:0} 1 ${P(r,ang(b))}`;
+ let sel=avg.indexOf(mx),t=0;
+ function draw(){let g='';
+  for(let h=0;h<24;h++){const a=ang(h);g+=`<line class="tick" x1="${(R0-6)*Math.cos(a)}" y1="${(R0-6)*Math.sin(a)}" x2="${(R0-2)*Math.cos(a)}" y2="${(R0-2)*Math.sin(a)}"/>`}
+  g+=`<path d="${arc(R1+14,ts,te)}" stroke="var(--r1)" stroke-width="10" stroke-linecap="round" fill="none"/>`;
+  avg.forEach((v,h)=>{if(!v)return;const r=R0+(v/mx)*(R1-R0)*t,a1=ang(h)+.025,a2=ang(h+1)-.025;
+   g+=`<path class="pb ${sel!==h&&sel!=null?'off':''}" d="M${P(R0,a1)} L${P(r,a1)} A${r} ${r} 0 0 1 ${P(r,a2)} L${P(R0,a2)} A${R0} ${R0} 0 0 0 ${P(R0,a1)}Z" fill="${ramp(v*3)}"/>`});
+  [[0,'00'],[3,'03'],[6,'06'],[12,'12'],[18,'18'],[21,'21']].forEach(([h,l])=>{const a=ang(h);g+=`<text class="lbl" x="${152*Math.cos(a)}" y="${152*Math.sin(a)+3}" text-anchor="middle">${l}</text>`});
+  const a=ang(sel+.5);g+=`<circle cx="${(R1+14)*Math.cos(a)}" cy="${(R1+14)*Math.sin(a)}" r="9" fill="var(--card)" stroke="var(--sel)" stroke-width="2.5"/>`;
+  $('#dial').innerHTML=g;
+  $('#dc').innerHTML=`<div><em>${String(sel).padStart(2,'0')}:00 – ${String((sel+1)%24).padStart(2,'0')}:00</em><b>${f1(avg[sel])}</b><small>units on average · ${C[sel]} drink${C[sel]===1?'':'s'} started</small></div>`}
+ $('#dleg').innerHTML=`<span><i style="background:var(--r3)"></i>units per hour</span><span><i style="background:var(--r1)"></i>typical night ${hm(ts)}–${hm(te)}</span>`;
+ const tt=performance.now();(function an(n){t=Math.min(1,(n-tt)/700);t=1-Math.pow(1-t,3);draw();if(t<1)requestAnimationFrame(an)})(tt);
+ const el=$('#dial');let drag=false;const pick=e=>{const b=el.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;let a=Math.atan2(y,x)+Math.PI/2;if(a<0)a+=2*Math.PI;sel=(Math.floor(a/(2*Math.PI)*24)+OFF)%24;draw()};
+ el.addEventListener('pointerdown',e=>{drag=true;el.setPointerCapture(e.pointerId);pick(e)});el.addEventListener('pointermove',e=>drag&&pick(e));el.addEventListener('pointerup',()=>drag=false);
+}
+// drink of the month
+function dom(){const all=Object.values(days),y=topDrink(all);
+ const ms=['2026-08','2026-09','2026-10','2026-11','2026-12'];
+ const L=ms.map(m=>{const ds_=all.filter(d=>d.date.startsWith(m));const t=topDrink(ds_);return{m,t,share:t?t.n/ds_.length:0,n:ds_.length}});
+ $('#dom').innerHTML=`<div class="yr"><span class="ring" style="background:${CAT[y.cat][2]}">${ic(CAT[y.cat][1])}</span><div><span>Drink of the year</span><b>${y.name}</b><span>${y.n} nights</span></div></div>
+ <div class="dom">${L.map(x=>{const sz=34+30*x.share;return `<div class="dm"><span class="ring" style="width:${sz}px;height:${sz}px;margin-top:${(64-sz)/2}px;margin-bottom:${(64-sz)/2}px;background:${x.t?CAT[x.t.cat][2]:'var(--empty)'}">${x.t?ic(CAT[x.t.cat][1]):''}</span><em>${fmt(ds(x.m+'-01'),{month:'short'}).slice(0,3)}</em><small>${x.t?x.t.name:'—'}<span>${x.t?`${x.t.n} of ${x.n} nights`:''}</span></small></div>`}).join('')}</div>`}
+// weekday rose
+function rose(){const a=Array.from({length:7},()=>({u:0,n:0}));Object.values(days).forEach(d=>{const i=wd(ds(d.date));a[i].u+=d.val;a[i].n++});
+ const mxN=Math.max(...a.map(x=>x.n)),R0=26,R1=112;let sel=a.map(x=>x.n).indexOf(mxN);
+ function draw(){let g='';a.forEach((x,i)=>{const a1=(i/7)*2*Math.PI-Math.PI/2+.05,a2=((i+1)/7)*2*Math.PI-Math.PI/2-.05,r=R0+(x.n/mxN)*(R1-R0),P=(rr,t)=>`${(rr*Math.cos(t)).toFixed(2)} ${(rr*Math.sin(t)).toFixed(2)}`,m=(a1+a2)/2;
+  g+=`<path class="pt" data-i="${i}" d="M${P(R0,a1)} L${P(r,a1)} A${r} ${r} 0 0 1 ${P(r,a2)} L${P(R0,a2)} A${R0} ${R0} 0 0 0 ${P(R0,a1)}Z" fill="${ramp(x.n?x.u/x.n:0)}" opacity="${sel===i?1:.55}"/><text x="${(r+12)*Math.cos(m)}" y="${(r+12)*Math.sin(m)+4}" text-anchor="middle" font-size="11" font-weight="800" fill="${sel===i?'var(--ink)':'var(--mute)'}">${DN[i][0]}</text>`});
+  g+=`<circle r="${R0-4}" fill="var(--card)"/><text y="5" text-anchor="middle" font-size="13" font-weight="800" fill="var(--ink)">${DN[sel].slice(0,3)}</text>`;
+  $('#rose').innerHTML=g;$('#rcap').innerHTML=`<b>${DN[sel]}</b> · ${a[sel].n} nights · ${f1(a[sel].n?a[sel].u/a[sel].n:0)} units on average`;
+  $$('#rose .pt').forEach(p=>p.onclick=()=>{sel=+p.dataset.i;draw()})}
+ draw()}
 // dock + calendar
 let cat=null,selDay=null;const present=Object.keys(CAT).filter(k=>DATA.drinks.some(x=>x[1]===k));
 function dock(){$('#dock').innerHTML=`<button class="dk all" aria-pressed="${!cat}"><span class="c">All</span><small>All</small></button>`+present.map(k=>`<button class="dk" data-c="${k}" style="--col:${CAT[k][2]}" aria-pressed="${cat===k}"><span class="c">${ic(CAT[k][1])}</span><small>${CAT[k][0]}</small></button>`).join('');
@@ -255,16 +353,36 @@ $('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
 $$('#seg button').forEach(b=>b.onclick=()=>{view=b.dataset.v;build()});
 // mix + lists
 function mix(){const by={};Object.values(days).forEach(d=>d.drinks.forEach(x=>by[x.cat]=(by[x.cat]||0)+x.uu));const T=Object.values(by).reduce((a,b)=>a+b,0),ks=Object.keys(by).sort((a,b)=>by[b]-by[a]);
- $('#mixbar').innerHTML=ks.map(k=>`<span style="flex:${by[k]};background:${CAT[k][2]};opacity:${cat&&cat!==k?.2:1}"></span>`).join('');
- $('#mixrow').innerHTML=ks.map(k=>`<span class="mi" style="color:${CAT[k][2]}">${ic(CAT[k][1])}<span style="color:var(--mute)">${CAT[k][0]} ${Math.round(by[k]/T*100)}%</span></span>`).join('');
+ let a0=-Math.PI/2,g='';ks.forEach(k=>{const f=by[k]/T,b0=a0+f*2*Math.PI,r=52,ri=40,lg=f>.5?1:0,P=(R,t)=>`${(R*Math.cos(t)).toFixed(2)} ${(R*Math.sin(t)).toFixed(2)}`;
+  g+=`<path d="M${P(r,a0+.01)} A${r} ${r} 0 ${lg} 1 ${P(r,b0-.01)} L${P(ri,b0-.01)} A${ri} ${ri} 0 ${lg} 0 ${P(ri,a0+.01)}Z" fill="${CAT[k][2]}" opacity="${cat&&cat!==k?.18:1}"/>`;a0=b0});
+ const c=cat?Math.round(by[cat]/T*100)+'%':Math.round(T);g+=`<text text-anchor="middle" y="1" font-size="15" font-weight="600" fill="var(--ink)">${c}</text><text text-anchor="middle" y="13" font-size="7.5" fill="var(--mute)">${cat?CAT[cat][0].toLowerCase():'units'}</text>`;
+ $('#donut').innerHTML=g;
+ $('#lg').innerHTML=ks.map(k=>`<button data-c="${k}" aria-pressed="${cat===k}"><i style="background:${CAT[k][2]}"></i>${CAT[k][0]}<em>${Math.round(by[k]/T*100)}%</em></button>`).join('');
+ $$('#lg button').forEach(b=>b.onclick=()=>{cat=cat===b.dataset.c?null:b.dataset.c;dock();cal();mix()});
  const m={};Object.values(days).forEach(d=>{const s=new Set();d.drinks.forEach(x=>{const k=norm(x.name);if(!s.has(k)){s.add(k);m[k]=m[k]||{n:0,cat:x.cat};m[k].n++}})});
- $('#fav').innerHTML=Object.keys(m).filter(k=>!cat||m[k].cat===cat).sort((a,b)=>m[b].n-m[a].n).slice(0,5).map(k=>`<button class="li" data-c="${m[k].cat}"><span class="ico" style="background:${CAT[m[k].cat][2]}">${ic(CAT[m[k].cat][1])}</span><span>${k}</span><em>${m[k].n} nights</em></button>`).join('');
- $$('#fav .li').forEach(b=>b.onclick=()=>{cat=b.dataset.c;dock();cal();mix();$('#cal').scrollIntoView({behavior:'smooth',block:'center'})})}
+ $('#fav').innerHTML=Object.keys(m).filter(k=>!cat||m[k].cat===cat).sort((a,b)=>m[b].n-m[a].n).slice(0,5).map(k=>`<div class="li"><span class="ico" style="background:${CAT[m[k].cat][2]}">${ic(CAT[m[k].cat][1])}</span><span>${k}</span><em>${m[k].n} nights</em></div>`).join('')}
+function trend(){const W=[],s0=new Date(start);s0.setDate(s0.getDate()-wd(s0));for(const w=new Date(s0);w<=end;w.setDate(w.getDate()+7)){let u=0,n=0;for(let i=0;i<7;i++){const x=new Date(w);x.setDate(x.getDate()+i);const d=days[iso(x)];if(d){u+=d.val;n++}}W.push({w:new Date(w),u,n})}
+ const L=24,R=332,T=14,B=146,mx=Math.max(LIMIT*1.4,...W.map(x=>x.u)),X=i=>L+i*(R-L)/(W.length-1),Y=v=>B-v/mx*(B-T);let sel=W.length-2;
+ function draw(){const pts=W.map((x,i)=>[X(i),Y(x.u)]);let d='M'+pts.map(p=>p.join(' ')).join(' L');
+  let g=`<defs><linearGradient id="ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--r3)" stop-opacity=".28"/><stop offset="1" stop-color="var(--r3)" stop-opacity="0"/></linearGradient></defs>`;
+  [0,7,14,21].filter(v=>v<=mx).forEach(v=>g+=`<text x="0" y="${Y(v)+3}" font-size="9" fill="var(--mute)">${v}</text>`);
+  g+=`<line x1="${L}" x2="${R}" y1="${Y(LIMIT)}" y2="${Y(LIMIT)}" stroke="var(--r3)" stroke-dasharray="3 4" opacity=".45"/>`;
+  g+=`<path d="${d} L${X(W.length-1)} ${B} L${L} ${B}Z" fill="url(#ar)"/><path d="${d}" fill="none" stroke="var(--r4)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>`;
+  W.forEach((x,i)=>{g+=`<g class="pt" data-i="${i}"><rect x="${X(i)-8}" y="0" width="16" height="${B+16}" fill="transparent"/><circle cx="${X(i)}" cy="${Y(x.u)}" r="${sel===i?5:2.6}" fill="${sel===i?'var(--card)':ramp(x.u/2)}" stroke="${sel===i?'var(--r5)':'none'}" stroke-width="2"/></g>`;if(x.w.getDate()<=7)g+=`<text x="${X(i)}" y="${B+14}" font-size="9.5" text-anchor="middle" fill="var(--mute)">${fmt(x.w,{month:'short'})}</text>`});
+  $('#trend').innerHTML=g;const x=W[sel],e=new Date(x.w);e.setDate(e.getDate()+6);
+  $('#tcap').innerHTML=`<b>${fmt(x.w,{day:'numeric',month:'short'})} – ${fmt(e,{day:'numeric',month:'short'})}</b> · ${f1(x.u)} units · ${x.n} night${x.n===1?'':'s'} · dashed line: 14 units`;
+  $$('#trend .pt').forEach(p=>p.onclick=()=>{sel=+p.dataset.i;draw()})}
+ draw()}
 function heavy(){const l=Object.values(days).sort((a,b)=>b.val-a.val).slice(0,5);
  $('#heavy').innerHTML=l.map(d=>`<button class="li" data-d="${d.date}"><span class="ico" style="background:${CAT[d.main][2]}">${ic(CAT[d.main][1])}</span><span>${fmt(ds(d.date),{weekday:'short',day:'numeric',month:'short'})}</span><em>${d.est?'~'+f1(d.val):f1(d.units)} u</em></button>`).join('');
  $$('#heavy .li').forEach(b=>b.onclick=()=>openDay(b.dataset.d))}
-$$('.chev').forEach(e=>e.innerHTML=ic('right'));
 $('#foot').textContent='Reference design with synthetic sample data. '+'25 Aug – 24 Dec 2026. Nothing logged 30 Nov – 2 Dec or after 19 Dec. ~ marks a drink whose units were estimated from the night’s total. Hours use the nights with drink times logged (Aug–Sep), Madrid time. Dashed line: 14 units a week guideline.';
-setTheme(theme);stats();dock();cal();build();mix();heavy();
-addEventListener('resize',()=>go(cur,true));
+const VIEWS=[['calendar','cal','Calendar'],['history','hist','History'],['night','clock','Night'],['trend','trend','Trend'],['week','flower','Week'],['months','wine','Months'],['mix','pie','Mix'],['top','award','Top nights']];
+let pane='calendar',built={};
+function nav(){$('#vnav').innerHTML=VIEWS.map(([k,i,l])=>`<button class="vn" data-k="${k}" aria-pressed="${pane===k}">${ic(i)}${l}</button>`).join('');
+ $$('#vnav .vn').forEach(b=>b.onclick=()=>{pane=b.dataset.k;show()});const on=$('#vnav .vn[aria-pressed=true]');on&&on.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})}
+function show(){nav();$$('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===pane));
+ const f={calendar:()=>{dock();cal()},history:build,night:dial,trend,week:rose,months:dom,mix,top:heavy}[pane];f()}
+setTheme(theme);hero();show();
+addEventListener('resize',()=>{if(pane==='history')go(cur,true)});
 </script></body></html>
