@@ -55,11 +55,16 @@ export function validLogo(value: unknown): value is LogoConfig {
 const sharedLogoDate = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit",
 });
-export function resolveLogo(config: LogoConfig, now: number, dark: boolean) {
+export function sharedLogoDay(now: number) {
   const parts = Object.fromEntries(sharedLogoDate.formatToParts(now).map(({ type, value }) => [type, value]));
-  const day = Date.UTC(+parts.year, +parts.month - 1, +parts.day) / 86400000;
-  const hour = new Date(now).getHours();
-  const slot = hour >= 5 && hour < 11 ? 0 : hour >= 11 && hour < 16 ? 1 : hour >= 16 && hour < 20 ? 2 : 3;
+  return Date.UTC(+parts.year, +parts.month - 1, +parts.day) / 86400000;
+}
+
+const logoSlot = (hour: number) => hour >= 5 && hour < 11 ? 0 : hour >= 11 && hour < 16 ? 1 : hour >= 16 && hour < 20 ? 2 : 3;
+
+export function resolveLogo(config: LogoConfig, now: number, dark: boolean, hour = new Date(now).getHours()) {
+  const day = sharedLogoDay(now);
+  const slot = logoSlot(hour);
   const choices = config.favourites.length ? config.favourites : [config.fixed];
   const rank = config.iconMode === "random" ? (Math.imul(day, 2654435761) ^ (day >>> 7)) >>> 0 : (day + 3) % 7;
   const weeklyRank = rank === 6 && choices.length > 2 && rank % choices.length === 0 ? 2 : rank;

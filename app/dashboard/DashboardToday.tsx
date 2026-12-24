@@ -58,7 +58,6 @@ export function DashboardToday({ date, now, today, shift, resetDate, items, plan
           </button>
         </div>
         <div className="mt-1 text-xl font-semibold">{date ? dayTitle.format(new Date(`${date}T12:00:00`)) : "Today"}</div>
-        <div className="text-xs text-slate-300">Working time availability unavailable</div>
         <div className="relative mt-3 h-4 rounded-full bg-white/15" role="img" aria-label={`Today's timeline, ${agenda?.timed.length ?? 0} scheduled events`}>
           {agenda?.timed.map(({ item, start, end }, index) => <span key={index} className="absolute inset-y-0 rounded-sm" style={{ left: `${Math.min(start, 1438) / 14.4}%`, width: `${Math.max(2, end - start) / 14.4}%`, backgroundColor: appearance(item).colour }} />)}
           {now && viewingToday ? <span data-dashboard-time-marker className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
@@ -66,7 +65,7 @@ export function DashboardToday({ date, now, today, shift, resetDate, items, plan
         <div className="mt-1 flex justify-between text-[10px] text-slate-300"><span>00:00</span><span>12:00</span><span>24:00</span></div>
         {next ? <button type="button" className="mt-2 flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 rounded-lg text-left text-sm font-medium hover:underline" onClick={() => openEvent(next.item)}>
           <span className="min-w-0 [overflow-wrap:anywhere]">{plannerItemTitle(next.item)}</span><span className="shrink-0 text-xs text-slate-200">{next.time}</span>
-        </button> : <p className="mt-2 text-xs text-slate-300">{plannerReady ? (viewingToday ? "No upcoming timed event today" : "No upcoming timed event on this date") : "Schedule unavailable"}</p>}
+        </button> : plannerReady ? <p className="mt-2 text-xs text-slate-300">{viewingToday ? "No upcoming timed event today" : "No upcoming timed event on this date"}</p> : null}
       </div>
       <div id={scheduleId} inert={!expanded} aria-hidden={!expanded}
         className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
@@ -78,14 +77,14 @@ export function DashboardToday({ date, now, today, shift, resetDate, items, plan
     <div className="grid grid-cols-2 gap-2.5">
       <button type="button" className={`${mini} bg-[#99E1FF]`} onClick={() => go("logger")}>
         <span className="flex items-center gap-1.5 text-xs font-semibold"><Timer size={15} aria-hidden />Logger</span>
-        <span className="text-lg font-bold tabular-nums">{hours === null ? "Unavailable" : formatHours(hours)}</span>
-        <span className="text-xs">{viewingToday ? "Logged today" : "Logged time"}</span>
-        <span className="text-xs">{completions === null ? "Completion dates unavailable" : `${completions} ${completionDatesIncomplete ? "known completed" : "completed"}${viewingToday ? " today" : ""}`}</span>
+        {hours !== null ? <><span className="text-lg font-bold tabular-nums">{formatHours(hours)}</span>
+          <span className="text-xs">{viewingToday ? "Logged today" : "Logged time"}</span></> : null}
+        {completions !== null ? <span className="text-xs">{completions} {completionDatesIncomplete ? "known completed" : "completed"}{viewingToday ? " today" : ""}</span> : null}
       </button>
       <button type="button" className={`${mini} border border-slate-100 bg-white dashboard-signals-card`} onClick={() => go("meds")}>
         <span className="flex items-center gap-1.5 text-xs font-semibold"><Activity size={15} aria-hidden />Signals</span>
         <span className="text-sm font-semibold">Focus Window</span>
-        <span className="text-xs">{phase?.status ?? (focus ? "Window complete" : signalsReady === "ready" ? "No dose logged" : signalsReady === "loading" ? "Loading" : "Unavailable")}</span>
+        {signalsReady === "ready" ? <span className="text-xs">{phase?.status ?? (focus ? "Window complete" : "No dose logged")}</span> : null}
         {phase && focus ? <span className="text-xs tabular-nums">{formatHours(focus.remainingMinutes / 60)} remaining</span> : null}
         <span className="relative mt-1 flex gap-0.5" aria-hidden>
           {FOCUS_PHASES.map(phase => <span key={phase.status} className="h-1.5 rounded-full" style={{ flex: phase.minutes, backgroundColor: phase.colour }} />)}
