@@ -21,7 +21,7 @@ const pairedSource = ts.transpileModule(readFileSync(require("node:path").join(_
 const pairedDevice = {};
 runInNewContext(pairedSource, { exports: pairedDevice, Date, require: (id) => id === "server-only" ? {} : require(id) });
 
-function harness(detailsError = false) {
+function harness(detailsError = false, extended = false) {
   const device = {
     id: "device", sync_code: "scope", pairing_hash: hash(token), paired_at: null,
     revoked_at: null, pairing_expires_at: new Date(Date.now() + 60000).toISOString(),
@@ -33,7 +33,18 @@ function harness(detailsError = false) {
       return { select() { return this; }, eq(key, value) {
         assert.equal(key, "sync_code"); assert.equal(value, "scope"); return this;
       }, order() { return { data: [{ session_start_date: "2035-02-15", known_uk_units: "6.500",
-        unknown_count: 1, uncertainty_flags: ["quantity_unknown"] }] }; } };
+        unknown_count: 1, uncertainty_flags: ["quantity_unknown"], source: "reconstructed_csv_2026_08_25_to_2026_11_29" },
+        ...(extended ? [{ session_start_date: "2035-02-16", known_uk_units: null, unknown_count: 0,
+          uncertainty_flags: [], source: "chat_alcohol_202612_v1" }] : [])] }; } };
+    }
+    if (table === "alcohol_history_reconciled_sessions") {
+      return { select(fields) {
+        assert.doesNotMatch(fields, /private_session/); return this;
+      }, eq(key, value) {
+        assert.equal(key, "sync_code"); assert.equal(value, "scope");
+        return extended ? { data: [{ session_start_date: "2035-02-16", min_units: 2, max_units: 5, flags: ["quantity_uncertain"] }] }
+          : { error: { code: "PGRST205" } };
+      } };
     }
     let update;
     if (table === "alcohol_history_drinks") {
@@ -41,19 +52,29 @@ function harness(detailsError = false) {
       return {
         select(fields) { assert.match(fields, /estimated_uk_units/); return this; },
         eq(key, value) {
-          assert.equal(value, key === "sync_code" ? "scope" : "reconstructed_20260825_20261129_v1");
+          assert.equal(key, "sync_code"); assert.equal(value, "scope");
+          return this;
+        },
+        in(key, values) {
+          assert.equal(key, "source_id");
+          assert.deepEqual(Array.from(values), ["reconstructed_20260825_20261129_v1", "chat_alcohol_202612_v1"]);
           return this;
         },
         order(column) {
-          if (column === "session_start_date") return this;
+          if (column === "session_start_date" || column === "source_id") return this;
           assert.equal(column, "source_row");
           if (detailsError) return { error: { code: "fixture error" } };
-          return { data: Array.from({ length: 93 }, (_, index) => ({
+          return { data: [...Array.from({ length: 93 }, (_, index) => ({
+            source_id: "reconstructed_20260825_20261129_v1",
             source_row: index + 1, session_start_date: "2035-02-15",
             drink_name: "Fixture wine", drink_category: "wine",
             quantity: index === 0 ? null : "3.000", estimated_uk_units: index === 0 ? null : "5.400",
             uncertainty_flags: index === 0 ? ["quantity_unknown", "date_uncertain", "drink_recall_uncertain"] : [],
-          })) };
+          })), ...(extended ? [
+            { source_id: "chat_alcohol_202612_v1", source_row: 1, session_start_date: "2035-02-16", drink_name: "Fixture cocktail",
+              drink_category: "cocktail", quantity: null, estimated_uk_units: null, uncertainty_flags: ["quantity_unknown"] },
+            { source_id: "chat_alcohol_202612_v1", source_row: 1, session_start_date: "2035-02-15", quantity: 4 },
+          ] : [])] };
         },
       };
     }
@@ -154,4 +175,18 @@ test("drink lookup errors preserve authenticated daily totals with limited cover
   assert.equal(history.totals[0].knownUnits, 6.5);
   assert.deepEqual(history.drinks, []);
   assert.equal(history.coverage.detailsAvailable, false);
+});
+
+test("multiple archive sources are returned only for their authoritative dates, with separate ranges", async () => {
+  const app = harness(false, true);
+  const cookie = (await app.post()).headers.get("set-cookie").split(";")[0];
+  const response = await app.get(cookie);
+  assert.equal(response.status, 200);
+  const history = await response.json();
+  assert.equal(history.drinks.length, 94);
+  assert.equal(new Set(history.drinks.map(drink => drink.id)).size, 94);
+  assert.deepEqual(history.totals[1].unitRange, { min: 2, max: 5 });
+  assert.equal(history.totals[1].knownUnits, null);
+  assert.equal(history.drinks.at(-1).quantity, null);
+  assert.equal(JSON.stringify(history).includes("private_session"), false);
 });

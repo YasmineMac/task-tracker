@@ -1,10 +1,20 @@
+import type { AlcoholUnitRange } from "./alcoholHistory";
+
+function trackerUnitRange(days: readonly TrackerDay[]): AlcoholUnitRange | undefined {
+  if (!days.some((day) => day.unitRange)) return undefined;
+  const sum = (bound: keyof AlcoholUnitRange) => Math.round(days.reduce(
+    (total, day) => total + (day.amount ?? 0) + (day.unitRange?.[bound] ?? 0), 0,
+  ) * 1e6) / 1e6;
+  return { min: sum("min"), max: sum("max") };
+}
+
 export const trackerSignals = ["caffeine", "vyvanse", "prozac", "creatine", "alcohol"] as const;
 export type TrackerSignal = typeof trackerSignals[number];
 export type TrackerPeriod = "week" | "month" | "year";
 export type TrackerRecord = { date: string; amount: number | null; timestamp: string | null; category?: TrackerDrinkCategory; label?: string; quantity?: number };
-export type TrackerDay = { amount: number | null; count: number; unknown: boolean; detail?: string };
+export type TrackerDay = { amount: number | null; count: number; unknown: boolean; unitRange?: AlcoholUnitRange; detail?: string };
 export type TrackerDrinkCategory = "wine" | "beer" | "cider" | "cocktail" | "spirit" | "vermouth" | "other";
-export type TrackerBar = { key: string; category?: TrackerDrinkCategory; label: string; value: number | null; partial?: boolean; future?: boolean; incomplete?: boolean };
+export type TrackerBar = { key: string; category?: TrackerDrinkCategory; label: string; value: number | null; unitRange?: AlcoholUnitRange; partial?: boolean; future?: boolean; incomplete?: boolean };
 export type TrackerRange = { start: string; end: string };
 
 export function readTrackerSignal(value: string | null): TrackerSignal {
@@ -89,7 +99,7 @@ export function trackerAnalytics(days: ReadonlyMap<string, TrackerDay>, range: T
   const end = range.end < today ? range.end : today;
   const start = first && first > range.start ? first : range.start;
   const isConsumption = signal === "caffeine" || signal === "alcohol";
-  const active = (day?: TrackerDay) => !!day && (!isConsumption || (day.amount ?? 0) > 0 || day.unknown);
+  const active = (day?: TrackerDay) => !!day && (!isConsumption || (day.amount ?? 0) > 0 || day.unknown || day.unitRange !== undefined);
   const knownDates: string[] = [];
   if (first) for (let date = start; date <= end; date = shiftDate(date, 1)) knownDates.push(date);
   const logged = knownDates.flatMap((date) => {
@@ -98,7 +108,7 @@ export function trackerAnalytics(days: ReadonlyMap<string, TrackerDay>, range: T
   });
   const activeDays = knownDates.filter((date) => active(days.get(date))).length;
   const total = knownDates.length && (covered || logged.length) ? sumAmounts(logged) : null;
-  const partial = logged.some((day) => day.unknown) || !covered;
+  const partial = logged.some((day) => day.unknown || day.unitRange) || !covered;
   const inactiveDays = covered && knownDates.length ? knownDates.length - activeDays : null;
   let streak = 0;
   let longest = 0;
@@ -132,8 +142,8 @@ export function trackerAnalytics(days: ReadonlyMap<string, TrackerDay>, range: T
         : metric === "days" ? samples.filter(active).length : sumAmounts(samples);
       const label = granularity === "weekday" ? weekdayLabels[Number(key)]
         : new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", ...(granularity === "month" ? {} : { day: "numeric" }) }).format(dateAtMidnight(key));
-      const incomplete = metric === "amount" && samples.some((day) => day.unknown);
-      return { key, label, value, future, incomplete,
+      const incomplete = metric === "amount" && samples.some((day) => day.unknown || day.unitRange);
+      return { key, label, value, future, incomplete, ...(metric === "amount" && samples.some((day) => day.unitRange) ? { unitRange: trackerUnitRange(samples) } : {}),
         partial: value !== null && (!covered || incomplete || (granularity !== "weekday" && dates.length < calendarDates.length)) };
     });
   };
@@ -146,17 +156,18 @@ export function trackerAnalytics(days: ReadonlyMap<string, TrackerDay>, range: T
       const day = days.get(date);
       if (day) allDays.push(day);
     }
-    const incomplete = allDays.some((day) => day.unknown);
+    const incomplete = allDays.some((day) => day.unknown || day.unitRange);
     return [{
       ...bar,
       value: allDays.length ? sumAmounts(allDays) : null,
       incomplete,
+      ...(allDays.some((day) => day.unitRange) ? { unitRange: trackerUnitRange(allDays) } : {}),
       partial: !covered || week.end > today || week.start < first || incomplete,
     }];
   }) : [];
   const amounts = logged.flatMap((day) => day.amount === null ? [] : [day.amount]);
   return {
-    activeDays: knownDates.length && (covered || logged.length) ? activeDays : null, inactiveDays, total, partial,
+    activeDays: knownDates.length && (covered || logged.length) ? activeDays : null, inactiveDays, total, partial, unitRange: trackerUnitRange(logged),
     elapsedDays: knownDates.length,
     highest: amounts.length ? Math.max(...amounts) : total === 0 ? 0 : null,
     average: total !== null && covered && !partial && (signal === "caffeine" ? knownDates.length : activeDays) > 0
@@ -305,13 +316,13 @@ export function alcoholSessionSummary(sessions: readonly ReturnType<typeof ident
 }
 
 export function alcoholWeeklyAverage(days: ReadonlyMap<string, TrackerDay>, today: string, covered: boolean) {
-  const recorded = [...days].filter(([date, day]) => date <= today && ((day.amount ?? 0) > 0 || day.unknown)).sort(([a], [b]) => a.localeCompare(b));
+  const recorded = [...days].filter(([date, day]) => date <= today && ((day.amount ?? 0) > 0 || day.unknown || day.unitRange !== undefined)).sort(([a], [b]) => a.localeCompare(b));
   if (!recorded.length) return { value: null, weeks: 0, partial: !covered };
   const first = trackerRange(recorded[0][0], "week", 0).start;
   const last = trackerRange(recorded.at(-1)![0], "week", 0).start;
   const weeks = (Date.parse(last) - Date.parse(first)) / (7 * DAY_MS) + 1;
   const known = sumAmounts(recorded.map(([, day]) => day));
-  return { value: known === null ? null : known / weeks, weeks, partial: !covered || recorded.some(([, day]) => day.unknown) };
+  return { value: known === null ? null : known / weeks, weeks, partial: !covered || recorded.some(([, day]) => day.unknown || day.unitRange !== undefined) };
 }
 
 const ALCOHOL_ANALYTICS_NAMES: Readonly<Record<string, string>> = {
@@ -388,7 +399,7 @@ export function alcoholSeasonalPreferences(records: TrackerRecord[], today: stri
       let complete = end <= today;
       for (let date = start; complete && date <= end; date = shiftDate(date, 1)) {
         const day = days?.get(date);
-        complete = !!day && day.amount !== null && !day.unknown;
+        complete = !!day && day.amount !== null && !day.unknown && !day.unitRange;
       }
       return { label, complete, ...alcoholPreferences(group, today) };
     });
@@ -407,9 +418,9 @@ export function alcoholConsumptionInsights(days: ReadonlyMap<string, TrackerDay>
       const day = days.get(date);
       if (day) sample.push(day);
     }
-    const drinking = sample.filter(({ amount, unknown }) => (amount ?? 0) > 0 || unknown).length;
+    const drinking = sample.filter(({ amount, unknown, unitRange }) => (amount ?? 0) > 0 || unknown || unitRange !== undefined).length;
     return { units: sample.length ? sumAmounts(sample) : null, drinking,
-      complete: sample.length === count && sample.every(({ amount, unknown }) => amount !== null && !unknown) };
+      complete: sample.length === count && sample.every(({ amount, unknown, unitRange }) => amount !== null && !unknown && !unitRange) };
   };
   const change = (a: number, b: number) => b > 0 ? 100 * (a - b) / b : null;
   const compare = (recent: TrackerRange, previous: TrackerRange) => {
@@ -436,7 +447,7 @@ export function alcoholConsumptionInsights(days: ReadonlyMap<string, TrackerDay>
   let weekend = 0;
   for (const [date, day] of logged) {
     const index = weekday(date);
-    if ((day.amount ?? 0) > 0 || day.unknown) weekdays[index]++;
+    if ((day.amount ?? 0) > 0 || day.unknown || day.unitRange) weekdays[index]++;
     total += day.amount ?? 0;
     if (index >= 5) weekend += day.amount ?? 0;
   }

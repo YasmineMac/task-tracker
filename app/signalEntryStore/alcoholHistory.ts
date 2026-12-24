@@ -1,9 +1,16 @@
+export type AlcoholUnitRange = { min: number; max: number };
+
+export function formatAlcoholUnitRange(range: AlcoholUnitRange) {
+  return `Estimated ${range.min}–${range.max} UK units`;
+}
+
 export const ALCOHOL_HISTORY_COLOUR = "#A63D60";
 
 export type AlcoholHistoryTotal = {
   date: string;
   knownUnits: number | null;
   unknownCount: number;
+  unitRange?: AlcoholUnitRange;
   uncertaintyFlags?: string[];
 };
 
@@ -31,6 +38,10 @@ export function resolveAlcoholHistoryTotal(
 }
 
 export const ALCOHOL_HISTORY_UNCERTAINTIES: Record<string, string> = {
+  high_risk: "High-risk episode",
+  first_blackout: "First reported blackout",
+  aspiration_concern: "Aspiration concern",
+  quantity_uncertain: "Drink quantity uncertain",
   date_uncertain: "Session date uncertain",
   drink_recall_uncertain: "One drink recalled with uncertainty",
   serving_abv_estimated: "Serving and ABV estimated",
@@ -49,7 +60,7 @@ export function buildAlcoholTrackerDays(
 
   const visible = [...totals.values()].filter((day) => visibleDates.has(day.date));
   return new Map(visible.map((day) => {
-    const units = day.knownUnits === null ? "Units unknown"
+    const units = day.unitRange ? formatAlcoholUnitRange(day.unitRange) : day.knownUnits === null ? "Units unknown"
       : `${(Math.round(day.knownUnits * 10) / 10).toFixed(1)} UK units${day.unknownCount ? " + unknown" : ""}`;
     const flags = (day.uncertaintyFlags ?? []).map((flag) => ALCOHOL_HISTORY_UNCERTAINTIES[flag] ?? flag);
     return [day.date, { ...day, detail: [units, ...flags].join(" · ") }];

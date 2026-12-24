@@ -1,5 +1,7 @@
 "use client";
 
+import { formatAlcoholUnitRange } from "./alcoholHistory";
+
 import { useState } from "react";
 import { useChartTransition } from "../batch/useChartTransition";
 import { ChevronLeft, ChevronRight, CircleHelp, Coffee, Info, CupSoda, Droplet, Leaf, Martini } from "lucide-react";
@@ -40,6 +42,7 @@ type ChartAxis = "week" | "month" | "year" | "buckets";
 
 function chartPointDescription(bar: TrackerBar, unit: string, shots: boolean) {
   if (bar.future) return `${bar.label}: Future`;
+  if (bar.unitRange) return `${bar.label}: ${formatAlcoholUnitRange(bar.unitRange)} across recorded estimates`;
   if (bar.value === null) return `${bar.label}: ${bar.incomplete ? "Quantity unknown" : "Data unavailable"}`;
   const value = shots ? `${shotNumber.format(trackerShotEquivalents(bar.value))} shot equivalents (${chartNumber.format(bar.value)} mg)`
     : `${chartNumber.format(bar.value)} ${unit}`;
@@ -83,13 +86,13 @@ function BarChart({ title, bars, colour, unit, threshold, axis = "buckets", shot
               const selected = picked === bar.key;
               return (
                 <button key={bar.key} type="button" aria-label={description} title={compact ? description : undefined} aria-pressed={selected}
-                  data-chart-slot={bar.key} data-chart-state={bar.future ? "future" : bar.value === null ? bar.incomplete ? "unknown" : "unavailable" : bar.partial ? "partial" : bar.value === 0 ? "zero" : "recorded"}
+                  data-chart-slot={bar.key} data-chart-state={bar.future ? "future" : bar.unitRange ? "estimated-range" : bar.value === null ? bar.incomplete ? "unknown" : "unavailable" : bar.partial ? "partial" : bar.value === 0 ? "zero" : "recorded"}
                   onClick={() => setPicked(selected ? null : bar.key)}
                   onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(bar.key); }}
                   onPointerLeave={() => setHovered(null)}
                   onFocus={() => setHovered(bar.key)} onBlur={() => setHovered(null)}
                   className={`relative flex h-full min-w-0 items-end justify-center rounded-t-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-600 ${selected || hovered === bar.key ? "bg-slate-100/70" : ""}`}>
-                  {bar.future || (weeklyAlcohol && bar.value === null) ? null : bar.value === null ? (
+                  {bar.future || (weeklyAlcohol && bar.value === null && !bar.unitRange) ? null : bar.value === null ? (
                     <span aria-hidden className={`mb-1 h-1.5 w-1.5 shrink-0 rounded-full border ${bar.incomplete ? "border-dashed border-slate-500" : "border-slate-300"}`} />
                   ) : (
                     <span data-chart-bar data-chart-motion-key={bar.key} aria-hidden className="w-3/5 max-w-[22px] rounded-t-sm"
@@ -264,6 +267,7 @@ export default function SignalsTrackerAnalytics({ signal, colour, today, days, r
     const finishDate = heaviest ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(heaviest.end) : "";
     const crossesDate = heaviest && new Date(heaviest.start).toDateString() !== new Date(heaviest.end).toDateString();
     metrics.push(
+      ...(model.unitRange ? [["Recorded units including estimates", formatAlcoholUnitRange(model.unitRange), "Uses the recorded numeric estimates and both endpoints of each range. Excludes any additional amounts with unknown units."] as [string, string, string]] : []),
       ...(weekly.value === null ? [] : [["Average UK units per week", fmt(weekly.value, "units/week"),
         `Known units across ${weekly.weeks} calendar weeks, including weeks without a recorded drink.${weekly.partial ? " Some records or units are missing, so the actual average may be higher." : ""}`] as [string, string, string]]),
       ...(summary.start ? [["Typical session start", summary.start] as [string, string]] : []),

@@ -1,0 +1,16 @@
+\set ON_ERROR_STOP on
+\if :{?workspace}
+\else
+  \echo 'Specify the verified workspace with -v workspace=...'
+  \quit
+\endif
+\if :{?apply}
+\else
+  \set apply false
+\endif
+
+begin;
+create temporary table reconciliation_input (payload jsonb not null) on commit drop;
+\copy reconciliation_input (payload) from 'december-import.csv' with (format csv)
+select * from public.reconcile_alcohol_history(:'workspace', (select payload from reconciliation_input), :'apply'::boolean);
+commit;
