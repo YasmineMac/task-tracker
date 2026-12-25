@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Apple, Award, Beer, CalendarDays, ChartPie, Clock, Flower, History, TrendingUp, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
 import { alcoholRamp as ramp, alcoholColour as colourFor, AlcoholNightDial, AlcoholWeekPetals, AlcoholWeeklyTrend } from "./AlcoholOverviewCharts";
 import {
@@ -8,6 +8,7 @@ import {
   shiftDay, unitLabel, unitNumber, type OverviewNight, type OverviewReceipt, type OverviewScale, type Units,
 } from "./alcoholOverviewModel";
 import type { TrackerDay, TrackerDrinkCategory, TrackerRecord } from "./trackerAnalytics";
+import { ReceiptDialog } from "../appearance/ReceiptDialog";
 import { useAlcoholMorph } from "./useAlcoholMorph";
 import "./alcoholOverview.css";
 
@@ -26,14 +27,7 @@ function DrinkIcon({ category, size }: { category: TrackerDrinkCategory; size?: 
 }
 
 function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (receipt && dialog.current && !dialog.current.open) dialog.current.showModal();
-    else if (!receipt && dialog.current?.open) dialog.current.close();
-  }, [receipt]);
-
-  return <dialog ref={dialog} aria-label="Alcohol receipt" className="alc-night-sheet" onCancel={close}
-    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+  return <ReceiptDialog open={Boolean(receipt)} label="Alcohol receipt" className="alc-night-sheet" close={close}>
     {receipt ? <article className="alc-receipt">
       <div className="alc-receipt-title">
         <div><span>Alcohol receipt</span><h3>{receipt.title}</h3></div>
@@ -51,7 +45,7 @@ function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; clo
       <footer><div><b>Total</b>{receipt.grouped ? <small>{receipt.nights.length} {receipt.nights.length === 1 ? "night" : "nights"}</small> : null}</div>
         <strong>{unitLabel(receipt.units)}{receipt.units ? " u" : ""}</strong></footer>
     </article> : null}
-  </dialog>;
+  </ReceiptDialog>;
 }
 
 function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[]; timed: TrackerRecord[]; today: string; open: (receipt: OverviewReceipt) => void }) {
