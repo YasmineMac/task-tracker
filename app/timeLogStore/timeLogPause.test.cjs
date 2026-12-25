@@ -633,3 +633,26 @@ test("Week adaptive range includes both calendar days of a midnight-spanning ses
   assert.equal(days[0].sessions[0].parts[0].end, days[1].sessions[0].parts[0].start);
   assert.deepEqual(clone(week.weekTimelineHours("adaptive", days, [])), { first: 0, last: 24 });
 });
+
+test("mobile Month receipts apportion timed work by actual hour and retain untimed totals in History", () => {
+  const mobile = loadModule("../logger/loggerMobileMonth.ts", { "../timeLogStore/loggerTimeline": timeline });
+  const log = {
+    id: "overnight", taskId: "task", date: "2026-12-20", endDate: "2026-12-21",
+    startTime: "23:20", endTime: "00:30", hours: 1, pausedSeconds: 600,
+    timing: { start: "2026-12-20T22:20:00.000Z", end: "2026-12-20T23:30:00.000Z",
+      pauses: [{ start: "2026-12-20T22:40:00.000Z", end: "2026-12-20T22:50:00.000Z" }] },
+  };
+  const untimed = { id: "untimed", taskId: "task", date: "2026-12-21", hours: 2 };
+  const index = timeline.indexLoggerDays([log, untimed]);
+  const rows = mobile.monthRows(index, ["2026-12-20", "2026-12-21"]);
+  const hours = mobile.loggerMonthHourRows(rows);
+  assert.equal(mobile.totalMonthHours(rows), 3);
+  assert.equal(mobile.totalMonthHours(hours[23]), 0.5);
+  assert.equal(mobile.totalMonthHours(hours[0]), 0.5);
+  assert.equal(hours[0][0].date, "2026-12-21");
+  const days = mobile.loggerMonthHistory(index, "2026-12-22", "Days");
+  assert.deepEqual(clone(days.map(({ date, hours }) => [date, hours])), [
+    ["2026-12-20", 0.5], ["2026-12-21", 2.5], ["2026-12-22", 0],
+  ]);
+  assert.deepEqual(clone(mobile.loggerMonthHistory(index, "2026-12-22", "Weeks").map(({ hours }) => hours)), [0.5, 2.5]);
+});
