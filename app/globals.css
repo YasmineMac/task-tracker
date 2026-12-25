@@ -456,8 +456,8 @@ main.bg-\[\#F5F5F7\] .mobile-page-header { --mobile-header-surface: #f5f5f7; }
   color: #172033;
 }
 
-.planner-day-tile[data-travel-day] {
-  background-color: transparent;
+.planner-day-tile[data-travel-day]:not([data-today]) {
+  background-color: rgb(250 251 252 / 48%);
 }
 
 .planner-day-tile[data-today] {
@@ -466,6 +466,7 @@ main.bg-\[\#F5F5F7\] .mobile-page-header { --mobile-header-surface: #f5f5f7; }
 }
 
 :root[data-theme="dark"] {
+  --planner-span-wash: 18%;
   --planner-trip-paper: var(--card);
   --planner-trip-tint: .48;
   --planner-trip-ink: #fff;
@@ -478,5 +479,5 @@ main.bg-\[\#F5F5F7\] .mobile-page-header { --mobile-header-surface: #f5f5f7; }
 }
 
 :root[data-theme="dark"] .planner-day-tile[data-travel-day]:not([data-today]) {
-  background-color: transparent;
+  background-color: color-mix(in srgb, var(--card) 48%, transparent);
 }

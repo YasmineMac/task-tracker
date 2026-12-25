@@ -1,6 +1,6 @@
 "use client";
 
-import { plannerTripBackground, plannerTripInk } from "./plannerAppearance";
+import { plannerTripInk } from "./plannerAppearance";
 
 import { ChevronRight, Plus } from "lucide-react";
 import { plannerAgenda } from "./plannerAgenda";
@@ -61,11 +61,11 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
         const rangeRows = Math.max(0, ...ranges.map(({ lane }) => lane + 1));
         // The range rows share the same column tracks as the date tiles.
         return <div key={week[0]?.date} data-planner-month-week className="relative isolate grid grid-cols-7 gap-x-1"
-          style={{ gridTemplateRows: `${strategic ? "44px" : "clamp(48px, 14.25vw, 56px)"}${rangeRows ? ` repeat(${rangeRows}, 18px)` : ""}` }}>
+          style={{ gridTemplateRows: `${strategic ? "44px" : "clamp(48px, 14.25vw, 56px)"}${rangeRows ? ` repeat(${rangeRows}, 19px)` : ""}` }}>
           {ranges.map((range) => <div key={plannerIdentity(range.item).event} aria-hidden
             className={`pointer-events-none z-0 row-start-1 ${range.startsBefore ? "rounded-l-md" : "rounded-l-xl"} ${range.endsAfter ? "rounded-r-md" : "rounded-r-xl"}`}
-            style={{ gridColumn: `${range.column + 1} / span ${range.span}`, gridRow: "1 / -1",
-              backgroundColor: plannerTripBackground(appearance(range.item).colour, 37 + Math.min(range.lane, 3) * 9) }} />)}
+            style={{ gridColumn: `${range.column + 1} / span ${range.span}`, gridRow: "1 / 2",
+              backgroundColor: `color-mix(in srgb, ${appearance(range.item).colour} var(--planner-span-wash, 12%), transparent)` }} />)}
           {days.map(({ date, isCurrentMonth, rows, minutes }, index) => {
             const dayRanges = ranges.filter(({ column, span }) => index >= column && index < column + span);
             const travelling = dayRanges.length > 0;
@@ -79,7 +79,7 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
             const isSelected = date === selected;
             return <button key={date} type="button" aria-label={`${formatDate(date)}, ${rows.length} ${rows.length === 1 ? "event" : "events"}${strategic ? "" : `, ${formatPlanned(minutes)} planned`}`}
               disabled={strategic && !isCurrentMonth} aria-current={isToday ? "date" : undefined} aria-pressed={isSelected} onClick={() => select(date)}
-              className={`relative z-10 col-span-1 row-start-1 flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl planner-day-tile ${travelling ? "" : "border border-white/90 shadow-[0_1px_2px_rgba(15,23,42,0.05)]"} ${isSelected ? "ring-2 ring-inset ring-[#5271FF]" : ""} ${isCurrentMonth ? "" : "opacity-40"}`}
+              className={`relative z-10 col-span-1 row-start-1 flex h-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl planner-day-tile border border-white/90 shadow-[0_1px_2px_rgba(15,23,42,0.05)] ${isSelected ? "ring-2 ring-inset ring-[#5271FF]" : ""} ${isCurrentMonth ? "" : "opacity-40"}`}
               style={{ gridColumnStart: index + 1 }}
               data-today={isToday || undefined} data-travel-day={travelling || undefined}
               data-planner-month-date={date}>
@@ -99,9 +99,13 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
           {ranges.map((range) => <button type="button" key={plannerIdentity(range.item).event}
             aria-label={`Open ${plannerItemTitle(range.item)}`} title={plannerItemTitle(range.item)}
             onClick={() => openItem(range.item)}
-            className="relative z-10 min-w-0 truncate rounded-md px-1.5 text-left text-[10px] font-semibold leading-4"
+            className="relative z-10 flex min-w-0 items-start gap-0.5 px-1 text-left text-[10px] font-semibold leading-[13px]"
             style={{ gridColumn: `${range.column + 1} / span ${range.span}`, gridRow: range.lane + 2, color: plannerTripInk }} data-planner-trip>
-            {range.startsBefore ? "‹ " : ""}{plannerItemTitle(range.item)}{range.endsAfter ? " ›" : ""}
+            {range.startsBefore ? <span aria-hidden>‹</span> : null}
+            <span className="min-w-0 truncate">{plannerItemTitle(range.item)}</span>
+            {range.endsAfter ? <span aria-hidden>›</span> : null}
+            <span aria-hidden data-planner-trip-line className="absolute inset-x-0 bottom-px h-1 rounded-full"
+              style={{ backgroundColor: appearance(range.item).colour }} />
           </button>)}
         </div>;
       })}
