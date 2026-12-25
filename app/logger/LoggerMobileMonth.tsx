@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { BriefcaseBusiness, ChartPie, ChevronLeft, ChevronRight, Clock, Grid2X2, List, X } from "lucide-react";
+import { BriefcaseBusiness, ChartPie, Clock, Grid2X2, List, X } from "lucide-react";
 import type { DaySession } from "../timeLogStore/loggerTimeline";
 import type { TimeLog } from "../taskStore/taskTypes";
 import type { LoggerIdentity } from "./LoggerVisuals";
@@ -156,9 +156,9 @@ function MonthHistory({ index, today, identity, formatHours, open }: {
   </section>;
 }
 
-export function LoggerMobileMonth({ dates, today, index, identity, formatHours, onEdit, shift, projectIcon }: {
+export function LoggerMobileMonth({ dates, today, index, identity, formatHours, onEdit, projectIcon }: {
   dates: string[]; today: string; index: Map<string, DaySession[]>; identity: Identity; formatHours: FormatHours;
-  onEdit: (log: TimeLog) => void; shift: (direction: -1 | 1) => void; projectIcon: ProjectIcon;
+  onEdit: (log: TimeLog) => void; projectIcon: ProjectIcon;
 }) {
   const [view, setView] = useState<typeof views[number][0]>("Heatmap");
   const [filter, setFilter] = useState<string | null>(null);
@@ -201,11 +201,6 @@ export function LoggerMobileMonth({ dates, today, index, identity, formatHours, 
   const selectProject = (key: string) => setFilter(filter === key ? null : key);
 
   return <div className="md:hidden"><div data-logger-mobile-month>
-    <div className="mnav">
-      <button type="button" aria-label="Previous month" onClick={() => shift(-1)}><ChevronLeft size={18} /></button>
-      <b>{loggerMonthLabel.format(loggerLocalDay(month))}</b>
-      <button type="button" aria-label="Next month" disabled={month.slice(0, 7) >= today.slice(0, 7)} onClick={() => shift(1)}><ChevronRight size={18} /></button>
-    </div>
     <section className="qs" aria-label="Monthly summary">
       <div><b>{formatHours(total)}</b><span>logged</span></div>
       <div><b>{days.length}</b><span>active days</span></div>
@@ -222,7 +217,7 @@ export function LoggerMobileMonth({ dates, today, index, identity, formatHours, 
             {["M", "T", "W", "T", "F", "S", "S"].map((label, index) => <span className="wd" key={index}>{label}</span>)}
             {Array.from({ length: startOffset }, (_, i) => <span key={i} aria-hidden />)}
             {dates.map((date, i) => {
-              if (date > today) return <span key={date} className="cell fut" data-future-date={date} aria-hidden />;
+              if (date > today) return <span key={date} className="cell fut" data-future-date={date} aria-hidden>{Number(date.slice(-2))}</span>;
               const worked = totalMonthHours(byDay.get(date) ?? []);
               const colourIndex = Math.min(heat.length - 1, Math.floor(worked / maxHeat * heat.length));
               return <button key={date} type="button" className={`cell${worked ? "" : " none"}`}
