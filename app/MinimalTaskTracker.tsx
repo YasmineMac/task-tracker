@@ -229,8 +229,10 @@ import {
 import { createAlcoholEntryId, type AlcoholEntry } from "./signalEntryStore/alcoholEntryTypes";
 import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
 import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
+import { IntakeTracker } from "./signalEntryStore/IntakeTracker";
+import { caffeineType, type IntakePoint } from "./signalEntryStore/intakeTrackerModel";
 import { AlcoholTrackerOverview } from "./signalEntryStore/AlcoholTrackerOverview";
-import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, trackerSignals, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
+import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
@@ -3221,25 +3223,14 @@ function medicationTrackerColor(key: TrackerSignal) {
 }
 
 function TrackerSignalSelector({ selected, onSelect }: { selected: TrackerSignal; onSelect: (value: TrackerSignal) => void }) {
-  const icons = { caffeine: Coffee, vyvanse: PillIcon, prozac: PillIcon, creatine: Dumbbell, alcohol: Wine };
+  const tabs = [["caffeine", "Caffeine"], ["vyvanse", "Meds"], ["creatine", "Creatine"], ["alcohol", "Alcohol"]] as const;
+  const active = selected === "prozac" ? "vyvanse" : selected;
   return (
-    <div className="w-full max-w-[360px] rounded-full border border-slate-200/80 bg-white p-1" role="group" aria-label="Tracker signal">
-      <div className="relative grid grid-cols-5">
-        <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/5 rounded-full transition-[transform,background-color] duration-[420ms] ease-[cubic-bezier(.22,1.15,.36,1)] motion-reduce:transition-none"
-          style={{ backgroundColor: medicationTrackerColor(selected), transform: `translateX(${trackerSignals.indexOf(selected) * 100}%)` }} />
-        {trackerSignals.map((signal) => {
-          const active = selected === signal;
-          const Icon = icons[signal];
-          return (
-            <button key={signal} type="button" aria-label={TRACKER_SIGNAL_LABELS[signal]} aria-pressed={active} onClick={() => onSelect(signal)}
-              className="relative grid min-h-11 min-w-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-700"
-              style={{ color: active ? "white" : medicationTrackerColor(signal) }}>
-              <Icon className={`h-5 w-5 transition-transform duration-300 ease-[cubic-bezier(.22,1.2,.36,1)] motion-reduce:transform-none motion-reduce:transition-none ${active ? "scale-110" : ""}`}
-                strokeWidth={active ? 2.6 : 2.25} aria-hidden />
-            </button>
-          );
-        })}
-      </div>
+    <div className="grid grid-cols-4 rounded-[12px] bg-[#e8e8ed] p-[3px] text-xs font-semibold" role="group" aria-label="Tracker signal">
+      {tabs.map(([signal, label]) => <button key={signal} type="button" aria-pressed={active === signal} onClick={() => onSelect(signal)}
+        className={`min-h-10 rounded-[9px] motion-safe:transition-colors ${active === signal ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}>
+        {label}
+      </button>)}
     </div>
   );
 }
@@ -6698,6 +6689,27 @@ useEffect(() => {
     ? [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
       date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
     }))) : [], [alcoholEntriesBySessionDate, trackerSignal]);
+  const trackerIntakes = useMemo(() => {
+    const caffeine: IntakePoint[] = [], medicines: IntakePoint[] = [];
+    if (medsView !== "tracker") return { caffeine, medicines };
+    for (const entry of sortedMedicationEntries) {
+      const name = entry.medication?.trim();
+      if (!name || entry.entryType !== "input" || !Number.isFinite(Date.parse(entry.timestamp))) continue;
+      const date = medicationLocalDate(entry);
+      if (!isValidISODate(date) || date > trackerToday) continue;
+      const kind = medicationTrackerIdentity(entry);
+      if (kind === "creatine") continue;
+      const selected = kind === "caffeine" || kind === null && caffeineType(name) !== "other";
+      const label = selected
+        ? trackerCoffeeLabel(medicationMetadataValue(entry, "drinkLabel"), medicationMetadataValue(entry, "drinkType"), name, CAFFEINE_DRINK_DEFAULTS) || name
+        : name;
+      (selected ? caffeine : medicines).push({
+        id: entry.id, date, timestamp: entry.timestamp, name: label, mg: trackerAmount(entry.amount, entry.unit, "mg"),
+        missed: !selected && entry.metadata?.missed === true,
+      });
+    }
+    return { caffeine, medicines };
+  }, [medsView, sortedMedicationEntries, trackerToday]);
   const trackerPending = trackerSignal === "alcohol" ? alcoholLoading : medicationTrackerLoad === "loading";
   const trackerShowingData = trackerSignal === "alcohol" ? showAlcoholTotals : !trackerPending || trackerDays.size > 0;
   const bacWindowModel = useMemo(() => {
@@ -10137,7 +10149,7 @@ useEffect(() => {
         </div>
       </nav>
 
-      <main data-logger-month-page={mode === "logger" && loggerRangeMode === "month" ? true : undefined} data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+      <main data-intake-page={mode === "meds" && medsView === "tracker" && trackerSignal !== "alcohol" && trackerSignal !== "creatine" ? true : undefined} data-logger-month-page={mode === "logger" && loggerRangeMode === "month" ? true : undefined} data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <MobilePageHeader title={pageTitle} config={logoConfig} openSettings={() => setDashboardSettingsOpen(true)}>
           {mode === "meds" ? renderSignalsPageActions() : mode === "planner" ? addEventAction() : mode === "logger" ? logTimeAction() : addTaskAction()}
         </MobilePageHeader>
@@ -10526,6 +10538,21 @@ useEffect(() => {
                   days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} today={trackerToday}
                   paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
                   onOpenPairing={() => { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); }} />
+                : trackerSignal !== "creatine" ? <>
+                  {trackerPending ? <p role="status" className="text-xs text-slate-500">Loading signal activity…</p> : !trackerCovered ?
+                    <p className="text-xs text-slate-500">Some intake history is unavailable.</p> : null}
+                  <IntakeTracker key={trackerSignal === "caffeine" ? "caffeine" : "meds"} caffeine={trackerSignal === "caffeine"}
+                    entries={trackerSignal === "caffeine" ? trackerIntakes.caffeine : trackerIntakes.medicines} today={trackerToday}
+                    log={name => {
+                      openDoseModal();
+                      if (!name) return;
+                      if (name === "Vyvanse" || name === "Prozac") setDoseMedicationKind(name);
+                      else { setDoseMedicationKind("Custom"); setDoseCustomMedication(name); }
+                    }} edit={id => {
+                      const entry = sortedMedicationEntries.find(item => item.id === id);
+                      if (entry) openMedicationEntryEditor(entry);
+                    }} />
+                </>
                 : <>
                   {trackerPending ? <p role="status" className="text-xs text-slate-500">Loading signal activity…</p> : null}
                   {trackerShowingData ? (
