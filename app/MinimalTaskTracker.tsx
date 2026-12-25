@@ -4,7 +4,8 @@
 // Remount on development edits so previous hook signatures cannot survive Fast Refresh.
 
 import { useChartTransition } from "./batch/useChartTransition";
-import { SignalsLab } from "./batch/SignalsLab";
+import { SignalsInsights } from "./signals/SignalsInsights";
+import type { InsightMark } from "./signals/insightsModel";
 import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
 import { ImportedEventPopup } from "./planner/ImportedEventPopup";
@@ -20,7 +21,7 @@ import { liveEffectTimeline } from "./signals/liveEffects";
 import { PhaseBars } from "./signals/PhaseBars";
 import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
-import type { RhythmDay, SignalMark } from "./signals/patternTimeline";
+
 import { LoggerYearView } from "./logger/LoggerYearView";
 import { indexLiveLoggerDays } from "./timeLogStore/loggerDay";
 import { LoggerDayView, LiveSessionCard, useSessionClock } from "./logger/LoggerDayView";
@@ -28,7 +29,7 @@ import { LoggerWeekView } from "./logger/LoggerWeekView";
 import { LoggerMonthView } from "./logger/LoggerMonthView";
 import { LoggerMobileMonth } from "./logger/LoggerMobileMonth";
 import { LoggerAllLogs, LoggerHorizontalView, LoggerPeriodSummary, loggerCard } from "./logger/LoggerVisuals";
-import { indexLoggerDays, loggerDateList, loggerSessionParts } from "./timeLogStore/loggerTimeline";
+import { indexLoggerDays, loggerDateList } from "./timeLogStore/loggerTimeline";
 import { DashboardToday } from "./dashboard/DashboardToday";
 import { formatDashboardTaskDate } from "./dashboard/dashboardSchedule";
 import { dashboardInventory, inventoryDefaults, inventoryFocusOptions, matchesInventoryFocus, type InventoryFilters, type InventoryFocus } from "./dashboard/dashboardInventory";
@@ -235,7 +236,7 @@ import { caffeineType, type IntakePoint } from "./signalEntryStore/intakeTracker
 import { AlcoholTrackerOverview } from "./signalEntryStore/AlcoholTrackerOverview";
 import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
-import { ALCOHOL_HISTORY_COLOUR, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
+import { ALCOHOL_HISTORY_COLOUR, formatAlcoholUnitRange, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
   loadReminderPreference,
   resetReminderPreference,
@@ -6258,43 +6259,6 @@ useEffect(() => {
 
   const closedTimeLogs = useMemo(() => timeLogs.filter(isClosedTimeLog), [timeLogs]);
   const labWork = useMemo(() => indexLoggerDays(mode === "meds" && medsView === "lab" ? closedTimeLogs : []), [mode, medsView, closedTimeLogs]);
-  const labMarks = useMemo(() => {
-    const byDate = new Map<string, SignalMark[]>();
-    if (mode !== "meds" || medsView !== "lab") return byDate;
-    for (const entry of medicationEntries) {
-      const time = Date.parse(entry.timestamp);
-      const date = localSignalDate(time);
-      if (!date || isFeelingDefinitionsEntry(entry) || time > Date.now()) continue;
-      const isIntake = entry.entryType === "input";
-      const snapshot = readStateSnapshot(entry.metadata?.stateMap);
-      const report = feelingReport(entry.metadata?.stateMap);
-      const label = isIntake ? medicationLabel(entry) : report ? moodPhrase(report.v, report.a) : snapshot?.words || entry.feeling || "Observation";
-      const group = isIntake ? medicationTrackerIdentity(entry) ?? (entry.medication ?? label).toLowerCase() : label.toLowerCase().trim();
-      const mark = { id: entry.id, time, label, group, kind: isIntake ? "intake" : "observation", colour: report ? matrixColour(report.v, report.a) : signalIdentity(entry)?.colour ?? "#78649a", indicators: reportedIndicators(entry), ...(report ?? {}) } as const;
-      const marks = byDate.get(date);
-      if (marks) marks.push(mark);
-      else byDate.set(date, [mark]);
-    }
-    for (const entry of alcoholEntries) {
-      const time = Date.parse(entry.startedAt), date = localSignalDate(time); if (!date || time > Date.now()) continue;
-      const mark: SignalMark = { id: entry.id, time, label: entry.drinkType, group: "alcohol", kind: "intake", colour: "#FB6A87" };
-      byDate.set(date, [...(byDate.get(date) ?? []), mark]);
-    }
-    for (const marks of byDate.values()) marks.sort((a, b) => a.time - b.time);
-    return byDate;
-  }, [medicationEntries, alcoholEntries, mode, medsView]);
-  function labDay(date: string): RhythmDay {
-    const sessions = labWork.get(date) ?? [];
-    return {
-      marks: labMarks.get(date) ?? [],
-      work: sessions.flatMap(({ log, parts }) => parts.flatMap((part) =>
-        part.kind === "pause" ? [] : [{ ...part, kind: part.kind, id: `${log.id}:${part.start}:${part.end}` }])),
-      fullWork: sessions.flatMap(({ log }) => loggerSessionParts(log).flatMap((part) =>
-        part.kind === "work" ? [{ ...part, kind: part.kind, id: `${log.id}:${part.start}:${part.end}` }] : [])),
-      untimedCount: sessions.filter(({ parts }) => !parts.length || parts.some(({ kind }) => kind === "envelope")).length,
-      recordedHours: sessions.reduce((hours, session) => hours + session.hours, 0),
-    };
-  }
   const feelingDefinitionsEntry = useMemo(
     () => medicationEntries.find(isFeelingDefinitionsEntry) ?? null,
     [medicationEntries]
@@ -6498,7 +6462,7 @@ useEffect(() => {
     if (hasMounted && mode === "meds") localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`, medsView);
   }, [hasMounted, medsView, mode]);
   useEffect(() => {
-    if ((medsView !== "history" && medsView !== "tracker") || mode !== "meds" || isDemoMode) return;
+    if ((medsView !== "history" && medsView !== "tracker" && medsView !== "lab") || mode !== "meds" || isDemoMode) return;
     const controller = new AbortController();
     let loading = false;
     const load = async () => {
@@ -7796,6 +7760,64 @@ useEffect(() => {
 
   const loggerAllTasks = useMemo(() => [...tasks, ...loggerOnlyTasks], [tasks, loggerOnlyTasks]);
   const loggerTaskById = useMemo(() => Object.fromEntries(loggerAllTasks.map(task => [task.id, task])), [loggerAllTasks]);
+  const insightMarks = useMemo(() => {
+    const marks: InsightMark[] = [];
+    if (mode !== "meds" || medsView !== "lab") return marks;
+    const minute = (timestamp: number) => { const date = new Date(timestamp); return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60; };
+    for (const [date, sessions] of labWork) for (const { log, hours, parts } of sessions) {
+      const timed = parts.filter(part => part.kind === "work");
+      const duration = timed.reduce((sum, part) => sum + part.end - part.start, 0);
+      const title = loggerTaskById[log.taskId]?.title ?? "Archived task";
+      if (!timed.length) {
+        if (hours > 0) marks.push({ id: log.id + date, date, layer: "work", label: title, amount: hours * 60, detail: "Time unavailable" });
+        continue;
+      }
+      for (const part of timed) {
+        const start = minute(part.start);
+        const end = localSignalDate(part.end) === date ? minute(part.end) : 1440;
+        marks.push({ id: log.id + ":" + part.start, date, layer: "work", label: title, minute: start,
+          end: end > start ? end : undefined, amount: hours * 60 * (part.end - part.start) / duration });
+      }
+    }
+    for (const entry of sortedMedicationEntries) {
+      const time = Date.parse(entry.timestamp), date = localSignalDate(time);
+      if (!date || time > Date.now() || entry.metadata?.missed === true) continue;
+      const kind = medicationTrackerIdentity(entry), name = entry.medication?.trim();
+      if (entry.entryType === "observation") {
+        const report = feelingReport(entry.metadata?.stateMap);
+        const snapshot = readStateSnapshot(entry.metadata?.stateMap);
+        marks.push({ id: entry.id, date, layer: "feel", minute: minute(time),
+          label: report ? moodPhrase(report.v, report.a) : snapshot?.words || entry.feeling || "Observation", indicators: reportedIndicators(entry) });
+      } else if (name && kind !== "creatine") {
+        const caffeine = kind === "caffeine" || kind === null && caffeineType(name) !== "other";
+        const label = caffeine
+          ? trackerCoffeeLabel(medicationMetadataValue(entry, "drinkLabel"), medicationMetadataValue(entry, "drinkType"), name, CAFFEINE_DRINK_DEFAULTS) || name : name;
+        marks.push({ id: entry.id, date, layer: caffeine ? "caf" : "med", minute: minute(time), label, amount: trackerAmount(entry.amount, entry.unit, "mg") ?? undefined,
+          detail: entry.amount == null ? undefined : `${entry.amount} ${entry.unit ?? ""}`.trim() });
+      }
+    }
+    if (importedAlcoholCovered && !alcoholHistoryUnpaired) {
+      for (const row of importedAlcoholHistory) {
+        const summary = row;
+        const amounts = (archiveDrinksByDate.get(row.date) ?? []);
+        marks.push({ id: "archive:" + row.date, date: row.date, layer: "alc", label: amounts.map(drink => drink.name).join(", ") || "Alcohol",
+          detail: summary.unitRange ? formatAlcoholUnitRange(summary.unitRange) : summary.knownUnits === null ? undefined : `${summary.knownUnits} UK units` });
+      }
+      for (const [date, entries] of alcoholEntriesBySessionDate) {
+        if (archiveDates.has(date)) continue;
+        for (const entry of entries) {
+          const time = Date.parse(entry.startedAt), end = entry.endedAt ? Date.parse(entry.endedAt) : null;
+          if (!Number.isFinite(time)) continue;
+          marks.push({ id: entry.id, date, layer: "alc", label: entry.drinkType,
+            minute: localSignalDate(time) === date ? minute(time) : undefined,
+            end: end !== null && end > time ? localSignalDate(end) === date ? minute(end) : 1440 : undefined,
+            detail: entry.alcoholUnits == null ? undefined : `${entry.alcoholUnits} UK units` });
+        }
+      }
+    }
+    return marks;
+  }, [mode, medsView, labWork, loggerTaskById, sortedMedicationEntries, importedAlcoholCovered, alcoholHistoryUnpaired,
+    importedAlcoholHistory, archiveDrinksByDate, alcoholEntriesBySessionDate, archiveDates]);
   const loggerTaskNameById = useMemo(() => Object.fromEntries(loggerAllTasks.map(task => [task.id, task.title])), [loggerAllTasks]);
   const loggerVisibleTasks = useMemo(() => [...filtered, ...loggerOnlyTasks.filter(task => !task.deletedAt)], [filtered, loggerOnlyTasks]);
 
@@ -10176,7 +10198,7 @@ useEffect(() => {
       </nav>
 
       <main data-intake-page={mode === "meds" && medsView === "tracker" && trackerSignal !== "alcohol" && trackerSignal !== "creatine" ? true : undefined} data-logger-month-page={mode === "logger" && loggerRangeMode === "month" ? true : undefined} data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
-        <MobilePageHeader title={pageTitle} config={logoConfig} openSettings={() => setDashboardSettingsOpen(true)}>
+        <MobilePageHeader title={mode === "meds" && medsView === "lab" ? "Insights" : pageTitle} config={logoConfig} openSettings={() => setDashboardSettingsOpen(true)}>
           {mode === "meds" ? renderSignalsPageActions() : mode === "planner" ? addEventAction() : mode === "logger" ? logTimeAction() : addTaskAction()}
         </MobilePageHeader>
         <div className="mx-auto max-w-[1440px] px-4 pb-5 pt-2 sm:px-6 md:py-5 lg:px-8">
@@ -10209,7 +10231,7 @@ useEffect(() => {
                   { id: "today", label: "Dashboard" },
                   { id: "history", label: "History" },
                   { id: "tracker", label: "Tracker" },
-                  { id: "lab", label: "Lab" },
+                  { id: "lab", label: "Insights" },
                 ].map((option) => (
                   <button
                     key={option.id}
@@ -10552,7 +10574,11 @@ useEffect(() => {
               </div>
             ) : medsView === "lab" ? (
               <>
-                <SignalsLab today={clientToday} signalsState={medicationTrackerLoad} workState={labLoggerState} dayFor={labDay} recordedDays={[...new Set([...labMarks.keys(), ...labWork.keys()])].sort()} estimate={(kind, time) => estimatedMedsLevel(kind === "vyvanse" ? vyvanseEntries : caffeineEntries, time, kind)} eventModel={(id, time) => { const entry = medicationEntries.find(entry => entry.id === id); return entry && (isVyvanseEntry(entry) || isCaffeineEntry(entry)) ? estimatedMedsLevel([entry], time, isVyvanseEntry(entry) ? "vyvanse" : "caffeine") : null; }} />
+                <SignalsInsights today={clientToday || todayISO()} marks={insightMarks}
+                  alcohol={importedAlcoholCovered && !alcoholHistoryUnpaired}
+                  workReady={labLoggerState === "ready" || labLoggerState === "cached"}
+                  signalsReady={medicationTrackerLoad === "ready"}
+                  estimate={time => estimatedMedsLevel(caffeineEntries, time, "caffeine")} />
               </>
             ) : (
               <div className="mt-4 min-w-0 max-w-full space-y-4 sm:space-y-5">
