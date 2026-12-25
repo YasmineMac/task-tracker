@@ -35,10 +35,6 @@
   font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
   & button:not(:disabled) { cursor: pointer; }
 /* month nav + quiet stats */
-.mnav{display:flex;align-items:center;justify-content:space-between;padding:0 2px}
-.mnav b{font-size:15px;font-weight:600}
-.mnav button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
-.mnav button:disabled{opacity:.25}
 .qs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:2px 4px}
 .qs div{min-width:0}
 .qs b{display:block;font-size:19px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -68,8 +64,8 @@
 .cal .wd{font-size:10.5px;font-weight:700;color:var(--mute);text-align:center;letter-spacing:.04em}
 .cell{aspect-ratio:1;border-radius:11px;display:grid;place-items:center;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;position:relative;animation:month-pop .45s cubic-bezier(.3,1.4,.5,1) backwards;transition:background .3s,transform .2s}
 .cell:active{transform:scale(.92)}
-.cell.fut{background:transparent}
-.cell.none{background:var(--empty);color:var(--mute)}
+.cell.fut{background:transparent;color:var(--mute);opacity:.45}
+.cell.none{background:color-mix(in srgb,var(--empty) 75%,transparent);color:var(--mute)}
 .legend{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:12px;font-size:11px;color:var(--mute)}
 .legend i{width:14px;height:14px;border-radius:4px}
 .legend span{margin:0 4px}
@@ -170,3 +166,6 @@
 @media (prefers-reduced-motion: reduce) {
   [data-logger-mobile-month] *, [data-logger-mobile-month] *::backdrop { transition:none!important;animation:none!important; }
 }
+
+[data-logger-mobile-month] [aria-label="Monthly heatmap"] { padding: 14px; }
+[data-logger-mobile-month] .cal { gap: 5px; }

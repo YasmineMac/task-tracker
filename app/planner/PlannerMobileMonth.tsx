@@ -9,6 +9,7 @@ import { eventLocalDate, plannerItemTitle, type PlannerDateItem, type PlannerMon
 import { plannerIdentity } from "./plannerSemantics";
 import { plannerPassive, PlannerEventCard, PlannerPassiveStrip, type PlannerAppearance } from "./PlannerAgenda";
 
+const compactDate = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
@@ -111,7 +112,10 @@ export function PlannerMobileMonth({ weeks, today, selected, itemsByDate, appear
       })}
     </div>
     {selected && selectedModel ? <section aria-label="Selected date agenda" className="mt-2 grid gap-2 pb-3">
-      <div className="flex items-center justify-between gap-2">
+      <h2 className="text-sm font-semibold text-slate-950 md:hidden"><button type="button" onClick={() => openDay(selected)} className="min-h-8 text-left">
+        {compactDate.format(new Date(selected + "T00:00:00"))} · {selectedModel.rows.length} {selectedModel.rows.length === 1 ? "event" : "events"}
+      </button></h2>
+      <div className="hidden items-center justify-between gap-2 md:flex">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-950"><button type="button" onClick={() => openDay(selected)} className="flex items-center gap-1 text-left">{formatDate(selected)} <ChevronRight size={14} aria-hidden /></button></h2>
           <p className="mt-0.5 text-xs text-slate-600">{selectedModel.rows.length} {selectedModel.rows.length === 1 ? "event" : "events"}{!strategic ? ` · ${formatPlanned(selectedModel.minutes)} planned` : ""}</p>

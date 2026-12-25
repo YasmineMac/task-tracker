@@ -9,6 +9,7 @@ import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
 import { ImportedEventPopup } from "./planner/ImportedEventPopup";
 import { Brand } from "./appearance/Brand";
+import { MobilePeriodSwipe } from "./appearance/MobilePeriodSwipe";
 import { MobilePageHeader } from "./appearance/MobilePageHeader";
 import { BrandSettings } from "./appearance/BrandSettings";
 import { logoKey } from "./appearance/logo";
@@ -5455,6 +5456,8 @@ export default function MinimalTaskTracker() {
   }, [focusSelectionKey]);
   const [inventoryFilters, setInventoryFilters] = useState<InventoryFilters>(inventoryDefaults);
   const [inventoryFocus, setInventoryFocus] = useState<InventoryFocus>("All");
+  const dashboardSearchInput = useRef<HTMLInputElement>(null);
+  const [dashboardSearchOpen, setDashboardSearchOpen] = useState(false);
   const [inventoryDraft, setInventoryDraft] = useState<(InventoryFilters & { focusGroup: string }) | null>(null);
   const [dashboardPlannerReady, setDashboardPlannerReady] = useState(false);
   const [dashboardGoogleReady, setDashboardGoogleReady] = useState(false);
@@ -8994,6 +8997,28 @@ useEffect(() => {
     setLoggerAnchor(nextAnchor);
   }
 
+  function moveMobileLoggerPeriod(direction: -1 | 1) {
+    if (loggerRangeMode !== "custom") {
+      moveLoggerSelectedRange(direction);
+      return;
+    }
+    const { start, end } = loggerDateRange;
+    const length = (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
+    setCustomStartDate(addDaysISO(start, direction * length));
+    setCustomEndDate(addDaysISO(end, direction * length));
+  }
+
+  function returnMobileLoggerToToday() {
+    if (loggerRangeMode === "custom") {
+      const { start, end } = loggerDateRange;
+      const length = (Date.parse(end) - Date.parse(start)) / 86_400_000;
+      const today = todayISO();
+      setCustomStartDate(addDaysISO(today, -length));
+      setCustomEndDate(today);
+    }
+    returnLoggerRangeToToday();
+  }
+
   function returnLoggerRangeToToday() {
     const today = todayISO();
     setClientToday(today);
@@ -9737,17 +9762,17 @@ useEffect(() => {
           </span>
           <ChevronRight className="size-4 shrink-0 text-slate-400" aria-hidden />
         </button></li>;
-      })}</ol> : <p className="py-2 text-xs text-slate-500">No matching tasks.</p>;
+      })}</ol> : <p className="hidden py-2 text-xs text-slate-500 md:block">No matching tasks.</p>;
     }
     const groups = inventoryFilters.group === "category"
       ? [...new Set(inventory.active.map(({ task }) => task.courseId))].map(id => ({ id, title: courseLabel(id), members: inventory.active.filter(({ task }) => task.courseId === id) }))
       : ([["deadlines", "Deadlines"], ["actions", "Actions"], ["ongoing", "Ongoing activities"]] as const)
         .map(([id, title]) => ({ id, title, members: inventory.active.filter(({ task }) => attentionSection(task) === id) }));
-    return <>{groups.map(({ id, title, members }) => <section key={id} aria-label={title} className="rounded-2xl bg-white px-3 py-2">
-      <h3 className="text-xs font-semibold text-slate-700">{title}</h3>{rows(members)}
+    return <>{groups.map(({ id, title, members }) => <section key={id} aria-label={title} className={`rounded-2xl bg-white px-3 py-2 ${members.length ? "" : "hidden md:block"}`}>
+      <h3 className="text-[10px] md:text-xs font-semibold text-slate-700">{title}</h3>{rows(members)}
     </section>)}
     {([["Completed", inventory.completed], ["Deferred", inventory.deferred]] as const).map(([label, members]) =>
-      <details key={label} className="rounded-2xl bg-slate-50 px-3"><summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">{label} ({members.length})</summary>{rows(members)}</details>)}
+      <details key={label} className={`rounded-2xl bg-slate-50 px-3 ${members.length ? "" : "hidden md:block"}`}><summary className="min-h-9 cursor-pointer py-2 text-xs md:min-h-10 md:text-sm font-medium">{label} ({members.length})</summary>{rows(members)}</details>)}
     </>;
   }
 
@@ -9774,6 +9799,7 @@ useEffect(() => {
   }
 
   function plannerMobilePeriodLabel() {
+    if (plannerView === "day") return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "long" }).format(new Date(plannerAnchor + "T12:00:00"));
     if (plannerView === "week") return plannerWeekLabel;
     if (plannerView === "month") return plannerMonthLabel;
     if (plannerView === "three_month") return plannerThreeMonthLabel;
@@ -10945,7 +10971,8 @@ useEffect(() => {
             ) : null}
           </>
         ) : mode === "planner" ? (
-          <div className={`mx-auto min-w-0 ${plannerView === "day" ? "max-w-xl" : ""}`}>
+          <MobilePeriodSwipe period={`${plannerView}:${plannerAnchor}`} shift={movePlannerCurrentView}
+            className={`mx-auto min-w-0 ${plannerView === "day" ? "max-w-xl" : ""}`}>
             <header className="grid gap-2">
               <div className="hidden items-center gap-2 md:flex">
                 <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Planner</h1>
@@ -10957,7 +10984,12 @@ useEffect(() => {
                 {plannerViews.map(({ id, label }) => <button key={id} type="button" aria-pressed={plannerView === id} onClick={() => setPlannerView(id)}
                   className={`relative min-h-10 rounded-full px-0.5 text-xs ${plannerView === id ? "font-semibold text-slate-950" : "text-slate-600"}`}>{label}</button>)}
               </div>
-              <div className={`grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${plannerView === "month" ? "md:hidden" : ""}`}>
+              <div className="text-center md:hidden">
+                <button type="button" data-period-title title="Jump to today" onClick={() => { setPlannerMobileMonthSelectedDate(null); returnPlannerToToday(); }}
+                  className="min-h-9 px-2 text-sm font-semibold text-slate-950">{plannerMobilePeriodLabel()}</button>
+                {plannerDockCategory ? <p className="text-xs text-slate-600">{PLANNER_CATEGORIES[plannerDockCategory][0]}</p> : null}
+              </div>
+              <div className={`hidden grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${plannerView === "month" ? "" : "md:grid"}`}>
                 <button type="button" aria-label="Previous period" onClick={() => movePlannerCurrentView(-1)}
                   className="grid size-11 place-items-center rounded-full bg-white/85"><ChevronLeft size={17} aria-hidden /></button>
                 <button type="button" aria-label="Today" onClick={() => { setPlannerMobileMonthSelectedDate(null); returnPlannerToToday(); }}
@@ -11371,9 +11403,10 @@ useEffect(() => {
                   today={clientToday} appearance={plannerAgendaAppearance} openItem={openPlannerDateItem} />
               </div>
             )}
-          </div>
+          </MobilePeriodSwipe>
         ) : mode === "logger" ? (
-          <div className={`mx-auto grid min-w-0 max-w-5xl ${loggerRangeMode === "day" ? "gap-2 sm:gap-3" : "gap-3 sm:gap-4"}`}>
+          <MobilePeriodSwipe period={`${loggerRangeMode}:${loggerDateRange.start}:${loggerDateRange.end}`} shift={moveMobileLoggerPeriod}
+            className={`mx-auto grid min-w-0 max-w-5xl ${loggerRangeMode === "day" ? "gap-2 sm:gap-3" : "gap-3 sm:gap-4"}`}>
             <header className={`grid ${loggerRangeMode === "day" ? "gap-1" : "gap-2"}`}>
               <div className="hidden items-center gap-2 md:flex">
                 <h1 className="mr-auto text-2xl font-semibold tracking-tight text-slate-950">Logger</h1>
@@ -11389,7 +11422,9 @@ useEffect(() => {
                     className={`relative min-h-10 rounded-full px-0.5 text-xs capitalize ${loggerRangeMode === range ? "font-semibold text-slate-950" : "text-slate-600"}`}>{range}</button>
                 ))}
               </div>
-              <div className={`grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 ${loggerRangeMode === "month" ? "hidden md:grid" : "grid"}`}>
+              <button type="button" data-period-title title="Jump to today" onClick={returnMobileLoggerToToday}
+                className="min-h-9 px-2 text-sm font-semibold text-slate-950 md:hidden">{loggerPeriodLabel}</button>
+              <div className="hidden grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 md:grid">
                 <button type="button" aria-label="Previous Logger range" disabled={loggerRangeMode === "custom"} onClick={() => moveLoggerSelectedRange(-1)}
                   className="grid h-11 w-11 place-items-center rounded-full bg-white disabled:opacity-30"><ChevronLeft size={17} /></button>
                 <button type="button" aria-label="Today" onClick={returnLoggerRangeToToday} className="grid min-h-11 place-content-center rounded-full px-1 text-center">
@@ -11433,7 +11468,7 @@ useEffect(() => {
             ) : loggerRangeMode === "month" ? (
               <>
                 <LoggerMobileMonth dates={loggerDays} today={loggerToday || todayISO()} index={loggerDayIndex}
-                  identity={loggerIdentity} formatHours={formatLoggedTime} onEdit={editLoggerSession} shift={moveLoggerSelectedRange}
+                  identity={loggerIdentity} formatHours={formatLoggedTime} onEdit={editLoggerSession}
                   projectIcon={id => {
                     const category = id ? categoryById[id] : undefined;
                     if (!category) return null;
@@ -11504,7 +11539,7 @@ useEffect(() => {
                 </div> : null}
               </LoggerAllLogs>
             </div>
-          </div>
+          </MobilePeriodSwipe>
         ) : (
           <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] xl:items-start">
             <DashboardToday date={dashboardDate} now={dashboardNow} today={dashboardToday}
@@ -11521,17 +11556,31 @@ useEffect(() => {
               }} hours={dashboardHours} completions={completionCount} completionDatesIncomplete={completionDatesIncomplete} intakes={focusIntakeTimes}
               signalsReady={medicationTrackerLoad} formatHours={formatLoggedTime} />
             <section className="grid min-w-0 gap-2" aria-label="Tasks inventory">
-              <header><h2 className="text-base font-semibold text-slate-950">Your tasks</h2><p className="text-xs text-slate-600">Find what needs your attention</p></header>
-              <div className="flex min-w-0 gap-2">
+              <header className="flex items-center justify-between">
+                <div><h2 className="text-base font-semibold text-slate-950">Your tasks</h2><p className="hidden text-xs text-slate-600 md:block">Find what needs your attention</p></div>
+                <div className="flex gap-1 md:hidden">
+                  <button type="button" aria-label="Search tasks" aria-expanded={dashboardSearchOpen || Boolean(inventoryFilters.search)}
+                    onClick={() => { if (dashboardSearchOpen || inventoryFilters.search) {
+                      setInventoryFilters(current => ({ ...current, search: "" })); setDashboardSearchOpen(false);
+                    } else { setDashboardSearchOpen(true); requestAnimationFrame(() => dashboardSearchInput.current?.focus()); } }} className="grid size-10 place-items-center rounded-full bg-slate-100"><Search size={17} aria-hidden /></button>
+                  <button type="button" aria-label="Advanced task filters"
+                    onClick={() => setInventoryDraft({ ...inventoryFilters, focusGroup: selectedFocusId })} className="grid size-10 place-items-center rounded-full bg-slate-100"><SlidersHorizontal size={17} aria-hidden /></button>
+                </div>
+              </header>
+              {dashboardSearchOpen || inventoryFilters.search ? <input type="search" aria-label="Search Dashboard tasks" placeholder="Search tasks"
+                className="min-h-10 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base md:hidden"
+                ref={dashboardSearchInput}
+                value={inventoryFilters.search} onChange={event => setInventoryFilters(current => ({ ...current, search: event.target.value }))} /> : null}
+              <div className="hidden min-w-0 gap-2 md:flex">
                 <input type="search" aria-label="Search Dashboard tasks" placeholder="Search tasks"
                   className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base"
                   value={inventoryFilters.search} onChange={event => setInventoryFilters(current => ({ ...current, search: event.target.value }))} />
                 <button type="button" aria-label="Advanced task filters" className="min-h-11 shrink-0 rounded-full bg-slate-100 px-3 text-sm font-medium"
                   onClick={() => setInventoryDraft({ ...inventoryFilters, focusGroup: selectedFocusId })}>Filters</button>
               </div>
-              <div role="group" aria-label="Task focus" className="grid grid-cols-4 gap-1.5 py-1">
+              <div role="group" aria-label="Task focus" className="grid grid-cols-4 gap-1 md:gap-1.5 md:py-1">
                 {inventoryFocusOptions.map(focus => <button key={focus} type="button" aria-pressed={inventoryFocus === focus}
-                  className="min-h-9 min-w-0 rounded-full bg-slate-100 px-1 text-xs font-medium aria-pressed:bg-slate-900 aria-pressed:text-white"
+                  className="min-h-8 min-w-0 rounded-full bg-slate-100 px-1 text-[11px] font-medium md:min-h-9 md:text-xs aria-pressed:bg-slate-900 aria-pressed:text-white"
                   onClick={() => {
                     setInventoryFocus(focus);
                     if ((focus === "Today" || focus === "Upcoming") && inventoryFilters.status === "completed") {
