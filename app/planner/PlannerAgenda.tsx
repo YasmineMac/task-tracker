@@ -150,6 +150,15 @@ export function PlannerDayAgenda({ date, itemsForDate, appearance, openItem, ope
   </section>;
 }
 
+function keepWeekLabelsWhole(row: HTMLElement) {
+  const { left, right } = row.getBoundingClientRect();
+  const visibility = Array.from(row.querySelectorAll<HTMLElement>("[data-planner-hour-label]"), label => {
+    const bounds = label.getBoundingClientRect();
+    return { label, fits: bounds.left >= left && bounds.right <= right };
+  });
+  for (const { label, fits } of visibility) label.style.visibility = fits ? "visible" : "hidden";
+}
+
 export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, openDay }: AgendaProps & {
   dates: string[]; openDay: (date: string) => void;
 }) {
@@ -165,10 +174,18 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
     if (!today || !dates[0] || initialized.current === dates[0]) return;
     const first = rows.current[0];
     if (!first?.firstElementChild) return;
-    const width = first.firstElementChild.getBoundingClientRect().width;
+    const width = first.querySelector("[data-planner-week-track]")?.getBoundingClientRect().width ?? 0;
     for (const row of rows.current) if (row) row.scrollLeft = width * (dates.includes(today) ? minuteNow / 1440 : 9 / 24) - (dates.includes(today) ? row.clientWidth / 2 : 0);
+    for (const row of rows.current) if (row) keepWeekLabelsWhole(row);
     initialized.current = dates[0];
   }, [dates, today, minuteNow]);
+  useEffect(() => {
+    const observer = new ResizeObserver(entries => {
+      for (const { target } of entries) if (target instanceof HTMLElement) keepWeekLabelsWhole(target);
+    });
+    for (const row of rows.current) if (row) observer.observe(row);
+    return () => observer.disconnect();
+  }, [dates]);
   useEffect(() => {
     if (!details) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setDetails(null); };
@@ -204,10 +221,18 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
             if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) start.moved = true;
           }}
           onPointerCancel={() => { if (pointer.current) pointer.current.moved = true; }}
-          onScroll={(event) => { const offset = event.currentTarget.scrollLeft; for (const row of rows.current) if (row && Math.abs(row.scrollLeft-offset)>0.5) row.scrollLeft = offset; }}>
-          <div className="relative w-[calc(24*clamp(25px,7.1vw,52px))]" style={{ height: 114 }}>
+          onScroll={(event) => {
+            const offset = event.currentTarget.scrollLeft;
+            for (const row of rows.current) if (row && Math.abs(row.scrollLeft - offset) > .5) row.scrollLeft = offset;
+            keepWeekLabelsWhole(event.currentTarget);
+          }}>
+          <div className="w-max pr-4"><div data-planner-week-track className="relative w-[calc(24*clamp(25px,7.1vw,52px))]" style={{ height: 114 }}>
             <div className="pointer-events-none absolute inset-0 grid grid-cols-8">
-              {Array.from({ length: 8 }, (_, band) => <div key={band} className={`px-1 pt-1 text-[10px] font-medium ${band%2 ? isToday ? "bg-[#222D41]" : "bg-slate-100/70" : ""}`}>{String(band*3).padStart(2,"0")}:00</div>)}
+              {Array.from({ length: 8 }, (_, band) => <div key={band} className={`min-w-0 pt-1 text-[10px] font-medium ${band % 2 ? isToday ? "bg-[#222D41]" : "bg-slate-100/70" : ""}`}>
+                <span data-planner-hour-label className="sticky left-1 ml-1 inline-block whitespace-nowrap">
+                  {String(band * 3).padStart(2, "0")}:00
+                </span>
+              </div>)}
             </div>
             {isToday ? <span data-planner-now aria-label="Current time" className="pointer-events-none absolute inset-y-0 z-10 w-px bg-white" style={{ left: `${minuteNow/14.4}%` }} /> : null}
             {visibleLabels.map((event) => {
@@ -224,7 +249,7 @@ export function PlannerWeekAgenda({ dates, itemsForDate, appearance, openItem, o
               style={{ top: 21 + Math.min(3, Math.max(0, ...visibleLabels.map(({ lane }) => lane + 1))) * 24 }}>
               {overflow.length ? `${additional.length} more ${additional.length === 1 ? "event" : "events"}` : notes.length === 1 ? plannerItemTitle(notes[0].item) : `${notes.length} all-day or untimed`}
             </button> : null}
-          </div>
+          </div></div>
         </div>
       </article>;
     })}
