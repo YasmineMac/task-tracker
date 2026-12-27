@@ -25,6 +25,27 @@ paths:
       responses:
         '201':
           description: Drinks appended with calculated units
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drinks, ignored_fields]
+                properties:
+                  drinks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        category: { type: string }
+                        quantity: { type: number }
+                        started_at: { type: string, format: date-time }
+                        date: { type: string, format: date }
+                        uk_units: { type: number }
+                        estimated: { type: boolean }
+                  ignored_fields:
+                    type: array
+                    items: { type: string, enum: [feeling, note] }
         '400':
           description: Invalid payload
         '401':
@@ -69,6 +90,8 @@ components:
         quantity: { type: number, exclusiveMinimum: 0, maximum: 100 }
         serving_ml: { type: number, exclusiveMinimum: 0, maximum: 2000 }
         abv: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        feeling: { type: string, description: Accepted and ignored. }
+        note: { type: string, description: Accepted and ignored. }
         started_at:
           type: string
           format: date-time

@@ -11,6 +11,7 @@ export type AlcoholHistoryTotal = {
   knownUnits: number | null;
   unknownCount: number;
   unitRange?: AlcoholUnitRange;
+  quicklogOnly?: true;
   uncertaintyFlags?: string[];
 };
 
@@ -34,7 +35,15 @@ export function resolveAlcoholHistoryTotal(
   reconstructed: AlcoholHistoryTotal | undefined,
   entries: { alcoholUnits?: number | null }[],
 ) {
-  return reconstructed ?? (entries.length ? summarizeAlcoholHistory(date, entries) : undefined);
+  if (reconstructed && !reconstructed.quicklogOnly || !entries.length) return reconstructed;
+  const timed = summarizeAlcoholHistory(date, entries);
+  if (!reconstructed) return timed;
+  return {
+    ...reconstructed,
+    knownUnits: timed.knownUnits === null && reconstructed.knownUnits === null
+      ? null : (timed.knownUnits ?? 0) + (reconstructed.knownUnits ?? 0),
+    unknownCount: timed.unknownCount + reconstructed.unknownCount,
+  };
 }
 
 export const ALCOHOL_HISTORY_UNCERTAINTIES: Record<string, string> = {
@@ -55,7 +64,8 @@ export function buildAlcoholTrackerDays(
 ) {
   const totals = new Map(reconstructed.map((day) => [day.date, day]));
   for (const [date, entries] of timedByDate) {
-    if (!totals.has(date) && entries.length) totals.set(date, summarizeAlcoholHistory(date, entries));
+    const total = resolveAlcoholHistoryTotal(date, totals.get(date), entries);
+    if (total) totals.set(date, total);
   }
 
   const visible = [...totals.values()].filter((day) => visibleDates.has(day.date));
@@ -69,6 +79,7 @@ export function buildAlcoholTrackerDays(
 
 export type AlcoholHistoryDrink = {
   id: string;
+  startedAt?: string;
   date: string;
   name: string;
   category: "wine" | "beer" | "cider" | "cocktail" | "spirit" | "vermouth" | "other";
@@ -86,5 +97,5 @@ export type AlcoholHistoryResponse = {
 export function archiveAlcoholDetail<T>(date: string, archive: ReadonlySet<string>, canonical: T[], timed: T[]) {
   // Archive totals and detail have an approved source. Legacy records can still be
   // inspected separately, because day-level reconciliation proves no row-level links.
-  return archive.has(date) ? { records: canonical, originals: timed } : { records: timed, originals: [] };
+  return archive.has(date) ? { records: canonical, originals: timed } : { records: canonical.length ? [...canonical, ...timed] : timed, originals: [] };
 }

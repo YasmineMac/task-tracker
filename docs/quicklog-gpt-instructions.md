@@ -24,7 +24,8 @@ Leave missing values out of the request so the server marks the unit estimate.
 | Vermouth | 75 | 18 |
 | Other | 150 | 10 |
 
-Never give drinking advice or claim causation. Do not send notes or feelings.
+Never give drinking advice or claim causation. Feelings and notes are not saved yet. If the API lists them in
+`ignored_fields`, tell the user those details were not saved.
 Report success only after a successful POST. If the response is lost, check
 today's reads where applicable and ask the user before retrying. Retries can
 create duplicates.
@@ -40,7 +41,5 @@ A missing daily parent is inserted once with zero baseline units. Existing
 parents are retained verbatim, and the confirmation endpoint recomputes the
 day's archive baseline plus Quick Log entries on read. This preserves the
 insert-only guarantee. Inserting the parent and the drinks uses separate
-requests, so a failed batch can leave an empty parent. The paired Tracker
-ignores Quick Log placeholder parents. Quick Log drinks are currently visible
-through this API only, and its totals exclude separately stored timed Signals.
-The archive schema has no dedicated notes or feelings fields.
+requests, so a failed batch can leave an empty parent. Paired Alcohol History and Tracker include the new drinks. The confirmation
+endpoint excludes separately stored timed Signals.

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { quicklogSource } from "@/lib/alcoholQuicklog";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 
 import { hashDeviceToken, PAIRED_DEVICE_COOKIE, PAIRED_DEVICE_TOKEN, validatePairedDevice } from "@/lib/pairedDeviceServer";
@@ -35,13 +36,25 @@ export async function GET(request: NextRequest) {
       .order("session_start_date", { ascending: false });
 
     if (error) return reply({ error: "History unavailable" }, 503);
-    const details = await database.from("alcohol_history_drinks")
-      .select("source_id,source_row,session_start_date,drink_name,drink_category,quantity,estimated_uk_units,uncertainty_flags")
+    const detailsQuery = database.from("alcohol_history_drinks")
+      .select("source_id,source_row,session_start_date,drink_name,drink_category,quantity,estimated_uk_units,uncertainty_flags,started_at")
       .eq("sync_code", syncCode)
-      .in("source_id", Object.keys(ARCHIVE_SOURCES))
+      .in("source_id", [...Object.keys(ARCHIVE_SOURCES), quicklogSource])
       .order("session_start_date", { ascending: false })
       .order("source_id", { ascending: true })
       .order("source_row", { ascending: true });
+    const pageSize = 500;
+    const detailRows: NonNullable<Awaited<typeof detailsQuery>["data"]> = [];
+    let detailsAvailable = true;
+    for (let offset = 0; ; offset += pageSize) {
+      const page = await detailsQuery.range(offset, offset + pageSize - 1);
+      if (page.error) {
+        detailsAvailable = false;
+        break;
+      }
+      detailRows.push(...page.data);
+      if (page.data.length < pageSize) break;
+    }
 
     const sessions = await database.from("alcohol_history_reconciled_sessions")
       .select("session_start_date,min_units,max_units,flags")
@@ -51,28 +64,45 @@ export async function GET(request: NextRequest) {
       return reply({ error: "History unavailable" }, 503);
     }
     const sessionByDate = new Map((sessions.data ?? []).map((row) => [row.session_start_date, row]));
-    const archiveRows = data.filter(row => row.source !== "gpt_quicklog_v1");
-    const archiveDates = new Map(archiveRows.map((row) => [row.session_start_date, row.source]));
-
-    const detailsAvailable = !details.error;
-    const drinks = detailsAvailable ? (details.data ?? []).filter((row) => archiveDates.get(row.session_start_date) === ARCHIVE_SOURCES[row.source_id as keyof typeof ARCHIVE_SOURCES]).map((row) => ({
-      id: `${row.source_id}:${row.session_start_date}:${row.source_row}`,
-      date: row.session_start_date,
-      name: row.drink_name,
-      category: row.drink_category,
-      quantity: row.quantity === null ? null : Number(row.quantity),
-      knownUnits: row.estimated_uk_units === null ? null : Number(row.estimated_uk_units),
-      uncertaintyFlags: row.uncertainty_flags,
-    })) : [];
+    const archiveDates = new Map(data.map((row) => [row.session_start_date, row.source]));
+    const quicklogByDate = new Map<string, { units: number; knownCount: number; unknown: number; flags: Set<string> }>();
+    const drinks = [];
+    for (const row of detailsAvailable ? detailRows : []) {
+      const source = archiveDates.get(row.session_start_date);
+      const quicklog = row.source_id === quicklogSource;
+      if (!source || (!quicklog && source !== ARCHIVE_SOURCES[row.source_id as keyof typeof ARCHIVE_SOURCES])) continue;
+      const knownUnits = row.estimated_uk_units === null ? null : Number(row.estimated_uk_units);
+      if (quicklog) {
+        const total = quicklogByDate.get(row.session_start_date) ?? { units: 0, knownCount: 0, unknown: 0, flags: new Set<string>() };
+        if (knownUnits === null) total.unknown++;
+        else { total.units += knownUnits; total.knownCount++; }
+        for (const flag of row.uncertainty_flags ?? []) total.flags.add(flag);
+        quicklogByDate.set(row.session_start_date, total);
+      }
+      drinks.push({
+        id: `${row.source_id}:${row.session_start_date}:${row.source_row}`,
+        date: row.session_start_date,
+        name: row.drink_name,
+        category: row.drink_category,
+        quantity: row.quantity === null ? null : Number(row.quantity),
+        knownUnits,
+        uncertaintyFlags: row.uncertainty_flags,
+        ...(quicklog && row.started_at ? { startedAt: row.started_at } : {}),
+      });
+    }
 
     return reply({
-      totals: archiveRows.map((row) => {
+      totals: data.filter(row => row.source !== quicklogSource || quicklogByDate.has(row.session_start_date)).map((row) => {
+        const added = quicklogByDate.get(row.session_start_date);
+        const known = row.source === quicklogSource ? null : row.known_uk_units;
         const session = row.source === ARCHIVE_SOURCES.chat_alcohol_202612_v1 ? sessionByDate.get(row.session_start_date) : undefined;
         return {
           date: row.session_start_date,
-          knownUnits: row.known_uk_units === null ? null : Number(row.known_uk_units),
-          unknownCount: row.unknown_count,
-          uncertaintyFlags: [...new Set([...(row.uncertainty_flags ?? []), ...(session?.flags ?? [])])],
+          knownUnits: known === null && !added?.knownCount
+            ? null : Number((Number(known ?? 0) + (added?.units ?? 0)).toFixed(6)),
+          unknownCount: row.unknown_count + (added?.unknown ?? 0),
+          ...(row.source === quicklogSource ? { quicklogOnly: true } : {}),
+          uncertaintyFlags: [...new Set([...(row.uncertainty_flags ?? []), ...(session?.flags ?? []), ...(added?.flags ?? [])])],
           ...(session?.min_units != null && session.max_units != null
             ? { unitRange: { min: Number(session.min_units), max: Number(session.max_units) } } : {}),
         };

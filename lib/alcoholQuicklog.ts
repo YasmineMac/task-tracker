@@ -33,12 +33,15 @@ function parseTimestamp(value: unknown, now: Date) {
 
 export function prepareQuicklog(value: unknown, now: Date, syncCode: string) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw new Error("Send between 1 and 30 drinks.");
-  return value.map((drink, index) => {
+  const ignoredFields = new Set<string>();
+  const rows = value.map((drink, index) => {
     const invalid = (message: string): never => { throw new Error(`Drink ${index + 1}: ${message}`); };
     if (!drink || typeof drink !== "object" || Array.isArray(drink)) return invalid("expected an object.");
     const allowed = ["name", "category", "quantity", "serving_ml", "abv", "started_at", "note", "feeling"];
     if (Object.keys(drink).some(key => !allowed.includes(key))) return invalid("unexpected field.");
-    if (drink.note !== undefined || drink.feeling !== undefined) return invalid("notes and feelings cannot be saved by this endpoint.");
+    for (const field of ["feeling", "note"]) {
+      if (Object.hasOwn(drink, field)) ignoredFields.add(field);
+    }
     const name = typeof drink.name === "string" ? drink.name.trim() : "";
     if (!name || name.length > 120 || [...name].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) return invalid("invalid name.");
     const category = drink.category as keyof typeof servings;
@@ -59,6 +62,7 @@ export function prepareQuicklog(value: unknown, now: Date, syncCode: string) {
       uncertainty_flags: drink.serving_ml === undefined || drink.abv === undefined ? ["serving_abv_estimated"] : [],
     };
   });
+  return { rows, ignoredFields: ["feeling", "note"].filter(field => ignoredFields.has(field)) };
 }
 
 export function createQuicklogLimiter(limit = 30) {

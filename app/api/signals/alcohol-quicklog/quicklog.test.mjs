@@ -73,7 +73,7 @@ test("Dubai midnight, UK unit maths, and constraint-compatible insert-only write
 test("An invalid entry rejects the whole batch before any write", async () => {
   const { POST, writes } = harness();
   for (const change of [{ category: "unknown" }, { quantity: 0 }, { abv: 101 },
-    { started_at: "2026-02-30T10:00:00Z" }, { started_at: "2026-02-01T10:00:00" }, { feeling: "Example" }]) {
+    { started_at: "2026-02-30T10:00:00Z" }, { started_at: "2026-02-01T10:00:00" }]) {
     assert.equal((await POST(request([drink, { ...drink, ...change }], "test-action-key"))).status, 400);
   }
   assert.equal(writes.length, 0);
@@ -86,4 +86,14 @@ test("Authenticated requests are limited to thirty per rolling window", async ()
   }
   assert.equal((await POST(request([drink], "test-action-key"))).status, 429);
   assert.equal(writes.length, 0);
+});
+
+test("feeling and note are acknowledged without being stored", async () => {
+  const { POST, writes } = harness();
+  const response = await POST(request([{ ...drink, note: "example", feeling: "example" }], "test-action-key"));
+  assert.equal(response.status, 201);
+  assert.deepEqual((await response.json()).ignored_fields, ["feeling", "note"]);
+  for (const { rows } of writes) {
+    assert.ok(rows.every(row => !Object.hasOwn(row, "feeling") && !Object.hasOwn(row, "note")));
+  }
 });
