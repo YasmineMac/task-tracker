@@ -54,7 +54,7 @@ export function prepareQuicklog(value: unknown, now: Date, syncCode: string) {
       sync_code: syncCode, session_start_date: quicklogDate(time), source_id: quicklogSource,
       source_row: randomInt(1, 2_147_483_647), drink_category: category, drink_name: name, quantity,
       estimated_serving_ml: serving, estimated_abv_percent: abv, estimated_uk_units: estimateDrink({ category, quantity, serving_ml: serving, abv }).units,
-      session_timezone: quicklogZone, started_at: time.toISOString(), timestamp_quality: "unknown",
+      session_timezone: quicklogZone, started_at: time.toISOString(), timestamp_quality: "estimated",
       uncertainty_flags: drink.serving_ml === undefined || drink.abv === undefined ? ["serving_abv_estimated"] : [],
     };
   });

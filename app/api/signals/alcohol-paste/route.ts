@@ -123,7 +123,9 @@ export async function POST(request: NextRequest) {
         source_id: quicklogSource, source_row: randomInt(1, 2_147_483_647),
         drink_category: drink.category, drink_name: drink.name, quantity: drink.quantity,
         estimated_serving_ml: estimate.serving, estimated_abv_percent: estimate.abv, estimated_uk_units: estimate.units,
-        session_timezone: quicklogZone, started_at: drink.started_at, timestamp_quality: "unknown",
+        session_timezone: quicklogZone, started_at: drink.started_at,
+        // DB check: timestamp_quality is "unknown" exactly when started_at is null.
+        timestamp_quality: drink.started_at ? "estimated" : "unknown",
         uncertainty_flags: [
           ...(drink.quantity === null ? ["quantity_unknown"] : []),
           ...(estimate.estimated ? ["serving_abv_estimated"] : []),

@@ -144,7 +144,7 @@ test("paste extraction requires pairing and app origin, and never writes", async
   assert.equal(preview.drinks[0].quantity, null);
   assert.equal(preview.drinks[1].session_start_date, "2026-12-23");
   assert.equal(preview.feelings[0].text, "Tired");
-  assert.equal(extractions[0].providerOptions.gateway.zeroDataRetention, true);
+  assert.equal(extractions[0].providerOptions, undefined);
   assert.equal(writes.length, 0);
 });
 
