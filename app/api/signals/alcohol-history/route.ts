@@ -51,7 +51,8 @@ export async function GET(request: NextRequest) {
       return reply({ error: "History unavailable" }, 503);
     }
     const sessionByDate = new Map((sessions.data ?? []).map((row) => [row.session_start_date, row]));
-    const archiveDates = new Map(data.map((row) => [row.session_start_date, row.source]));
+    const archiveRows = data.filter(row => row.source !== "gpt_quicklog_v1");
+    const archiveDates = new Map(archiveRows.map((row) => [row.session_start_date, row.source]));
 
     const detailsAvailable = !details.error;
     const drinks = detailsAvailable ? (details.data ?? []).filter((row) => archiveDates.get(row.session_start_date) === ARCHIVE_SOURCES[row.source_id as keyof typeof ARCHIVE_SOURCES]).map((row) => ({
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
     })) : [];
 
     return reply({
-      totals: data.map((row) => {
+      totals: archiveRows.map((row) => {
         const session = row.source === ARCHIVE_SOURCES.chat_alcohol_202612_v1 ? sessionByDate.get(row.session_start_date) : undefined;
         return {
           date: row.session_start_date,
