@@ -91,7 +91,7 @@ begin
       then return false; end if;
     foreach slot in array array['gradients','nightGradients','favouriteGradients'] loop
       if jsonb_typeof(config->slot) is distinct from 'array' then return false; end if;
-      if jsonb_array_length(config->slot) <> case when slot = 'favouriteGradients' then 12 else 4 end
+      if jsonb_array_length(config->slot) <> (case when slot = 'favouriteGradients' then 12 else 4 end)
         or exists (select 1 from jsonb_array_elements(config->slot) as colour(value)
           where jsonb_typeof(value) <> 'string' or not (value #>> '{}' = any(palette))) then return false; end if;
     end loop;
