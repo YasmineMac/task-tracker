@@ -80,6 +80,8 @@ export function buildAlcoholTrackerDays(
 export type AlcoholHistoryDrink = {
   id: string;
   startedAt?: string;
+  orbitTime?: string;
+  timestampQuality?: "estimated" | "verified";
   date: string;
   name: string;
   category: "wine" | "beer" | "cider" | "cocktail" | "spirit" | "vermouth" | "other";

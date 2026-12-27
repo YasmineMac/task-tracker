@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
 
     if (error) return reply({ error: "History unavailable" }, 503);
     const detailsQuery = database.from("alcohol_history_drinks")
-      .select("source_id,source_row,session_start_date,drink_name,drink_category,quantity,estimated_uk_units,uncertainty_flags,started_at")
+      .select("source_id,source_row,session_start_date,drink_name,drink_category,quantity,estimated_uk_units,uncertainty_flags,started_at,timestamp_quality")
       .eq("sync_code", syncCode)
       .in("source_id", [...Object.keys(ARCHIVE_SOURCES), quicklogSource])
       .order("session_start_date", { ascending: false })
@@ -88,6 +88,8 @@ export async function GET(request: NextRequest) {
         knownUnits,
         uncertaintyFlags: row.uncertainty_flags,
         ...(quicklog && row.started_at ? { startedAt: row.started_at } : {}),
+        ...(row.started_at && ["estimated", "verified"].includes(row.timestamp_quality)
+          ? { orbitTime: row.started_at, timestampQuality: row.timestamp_quality } : {}),
       });
     }
 

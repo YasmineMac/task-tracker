@@ -11,7 +11,7 @@ function trackerUnitRange(days: readonly TrackerDay[]): AlcoholUnitRange | undef
 export const trackerSignals = ["caffeine", "vyvanse", "prozac", "creatine", "alcohol"] as const;
 export type TrackerSignal = typeof trackerSignals[number];
 export type TrackerPeriod = "week" | "month" | "year";
-export type TrackerRecord = { date: string; amount: number | null; timestamp: string | null; category?: TrackerDrinkCategory; label?: string; quantity?: number };
+export type TrackerRecord = { date: string; amount: number | null; timestamp: string | null; timestampQuality?: "estimated" | "verified" | "unknown"; category?: TrackerDrinkCategory; label?: string; quantity?: number };
 export type TrackerDay = { amount: number | null; count: number; unknown: boolean; unitRange?: AlcoholUnitRange; detail?: string };
 export type TrackerDrinkCategory = "wine" | "beer" | "cider" | "cocktail" | "spirit" | "vermouth" | "other";
 export type TrackerBar = { key: string; category?: TrackerDrinkCategory; label: string; value: number | null; unitRange?: AlcoholUnitRange; partial?: boolean; future?: boolean; incomplete?: boolean };

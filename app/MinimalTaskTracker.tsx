@@ -6662,6 +6662,16 @@ useEffect(() => {
         date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
       }))),
     ] : [], [alcoholEntriesBySessionDate, archiveDrinks, trackerSignal]);
+  const orbitTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol" ? [
+    ...archiveDrinks.flatMap(drink => drink.orbitTime && drink.timestampQuality ? [{
+      date: drink.date, timestamp: drink.orbitTime, timestampQuality: drink.timestampQuality,
+      amount: drink.knownUnits, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
+    }] : []),
+    ...[...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
+      date, timestamp: entry.startedAt, timestampQuality: "verified" as const,
+      amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
+    }))),
+  ] : [], [alcoholEntriesBySessionDate, archiveDrinks, trackerSignal]);
   const trackerIntakes = useMemo(() => {
     const caffeine: IntakePoint[] = [], medicines: IntakePoint[] = [];
     if (medsView !== "tracker") return { caffeine, medicines };
@@ -10593,7 +10603,7 @@ useEffect(() => {
                   localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
                 }} />
                 {trackerSignal === "alcohol" ? <AlcoholTrackerOverview
-                  days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} today={trackerToday}
+                  days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} orbitTimed={orbitTimedAlcohol} today={trackerToday}
                   paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
                   onAlcoholSaved={() => setAlcoholHistoryRefresh(value => value + 1)}
                   onOpenPairing={() => { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); }} />
