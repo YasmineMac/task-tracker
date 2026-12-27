@@ -158,3 +158,28 @@ button.alc-bubble:is(:hover, :focus-visible) { outline: 1px solid var(--alc-ink)
 .alc-receipt footer strong { font-size: 19px; font-weight: 650; }
 .alc-year-drink, .alc-month-drinks > button { text-align: inherit; cursor: pointer; }
 .alc-month-bubble { width: max-content; }
+
+.alc-paste-sheet { max-height: min(85dvh, 760px); overflow-y: auto; background: var(--alc-card); border-radius: 20px; }
+.alc-paste-content { display: grid; gap: .8rem; padding: 1rem; color: inherit; }
+.alc-paste-content h3, .alc-paste-night h4 { margin: 0; font-weight: 650; }
+.alc-paste-content textarea, .alc-paste-fields input, .alc-paste-fields select {
+  box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: .65rem; padding: .55rem; font: inherit; font-size: 1rem;
+  color: inherit; background: var(--alc-card);
+}
+.alc-paste-content textarea { resize: vertical; }
+.alc-paste-night, .alc-paste-drink { display: grid; gap: .5rem; min-width: 0; }
+.alc-paste-drink { margin: 0; padding: .65rem; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: .85rem; }
+.alc-paste-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.alc-paste-fields label { display: grid; gap: .2rem; min-width: 0; font-size: .8rem; }
+.alc-paste-check { display: flex; gap: .45rem; align-items: center; min-height: 2rem; font-size: .85rem; }
+.alc-paste-check span { margin-left: auto; text-align: right; }
+.alc-paste-duplicate { font-weight: 650; font-size: .85rem; }
+.alc-paste-actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
+.alc-paste-actions button, .alc-paste-trigger { border-radius: 999px; padding: .55rem .9rem; min-height: 44px; }
+.alc-paste-primary, .alc-paste-trigger {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit; font-weight: 650;
+}
+.alc-paste-actions button:disabled { opacity: .5; }
+.alc-paste-trigger { display: inline-flex; align-items: center; gap: .4rem; justify-self: start; }

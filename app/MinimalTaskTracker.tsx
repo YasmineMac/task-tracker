@@ -10595,6 +10595,7 @@ useEffect(() => {
                 {trackerSignal === "alcohol" ? <AlcoholTrackerOverview
                   days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} today={trackerToday}
                   paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
+                  onAlcoholSaved={() => setAlcoholHistoryRefresh(value => value + 1)}
                   onOpenPairing={() => { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); }} />
                 : trackerSignal !== "creatine" ? <>
                   {trackerPending ? <p role="status" className="text-xs text-slate-500">Loading signal activity…</p> : !trackerCovered ?
