@@ -1,0 +1,98 @@
+openapi: 3.1.0
+info:
+  title: Pineapple Alcohol Quick Log
+  version: 1.0.0
+servers:
+  - url: https://task-tracker-dine.vercel.app
+security:
+  - quicklogBearer: []
+paths:
+  /api/signals/alcohol-quicklog:
+    post:
+      operationId: addAlcoholDrinks
+      summary: Append confirmed drinks to Alcohol History storage
+      x-openai-isConsequential: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 30
+              items:
+                $ref: '#/components/schemas/Drink'
+      responses:
+        '201':
+          description: Drinks appended with calculated units
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drinks, ignored_fields]
+                properties:
+                  drinks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        category: { type: string }
+                        quantity: { type: number }
+                        started_at: { type: string, format: date-time }
+                        date: { type: string, format: date }
+                        uk_units: { type: number }
+                        estimated: { type: boolean }
+                  ignored_fields:
+                    type: array
+                    items: { type: string, enum: [feeling, note] }
+        '400':
+          description: Invalid payload
+        '401':
+          description: Invalid or missing bearer key
+        '413':
+          description: Request exceeds 16 KiB
+        '415':
+          description: Expected application/json
+        '429':
+          description: Hourly limit exceeded
+        '503':
+          description: Quick Log unavailable
+  /api/signals/alcohol-quicklog/today:
+    get:
+      operationId: getTodaysAlcoholDrinks
+      summary: Read today's archived and Quick Log drinks in Dubai time
+      x-openai-isConsequential: false
+      responses:
+        '200':
+          description: Drinks, Dubai date and known units. Total is null if some units are unknown.
+        '401':
+          description: Invalid or missing bearer key
+        '429':
+          description: Hourly limit exceeded
+        '503':
+          description: Quick Log unavailable
+components:
+  securitySchemes:
+    quicklogBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Drink:
+      type: object
+      additionalProperties: false
+      required: [name, category, quantity]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        category:
+          type: string
+          enum: [wine, beer, cider, cocktail, spirit, vermouth, other]
+        quantity: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        serving_ml: { type: number, exclusiveMinimum: 0, maximum: 2000 }
+        abv: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        feeling: { type: string, description: Accepted and ignored. }
+        note: { type: string, description: Accepted and ignored. }
+        started_at:
+          type: string
+          format: date-time
+          description: ISO timestamp with timezone. Defaults to the current instant.

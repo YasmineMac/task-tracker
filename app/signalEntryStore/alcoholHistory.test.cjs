@@ -59,3 +59,14 @@ test("archive detail counts only canonical rows and retains ambiguous timed orig
   assert.equal(select.originals, timed);
   assert.equal(exportsForTest.archiveAlcoholDetail("2026-09-05", archive, [], timed).records, timed);
 });
+
+test("Quick Log-only days include existing timed drinks without replacing them", () => {
+  const date = "2035-02-17";
+  const quicklog = { date, knownUnits: 2.1, unknownCount: 0, quicklogOnly: true };
+  const timed = [{ alcoholUnits: 1.5 }, { alcoholUnits: null }];
+  const total = exportsForTest.resolveAlcoholHistoryTotal(date, quicklog, timed);
+  assert.equal(total.knownUnits, 3.6);
+  assert.equal(total.unknownCount, 1);
+  assert.deepEqual(Array.from(exportsForTest.archiveAlcoholDetail(date, new Set(), ["quick"], ["timed"]).records),
+    ["quick", "timed"]);
+});

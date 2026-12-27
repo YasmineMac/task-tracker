@@ -21,7 +21,7 @@ const pairedSource = ts.transpileModule(readFileSync(require("node:path").join(_
 const pairedDevice = {};
 runInNewContext(pairedSource, { exports: pairedDevice, Date, require: (id) => id === "server-only" ? {} : require(id) });
 
-function harness(detailsError = false, extended = false) {
+function harness(detailsError = false, extended = false, quicklog = false) {
   const device = {
     id: "device", sync_code: "scope", pairing_hash: hash(token), paired_at: null,
     revoked_at: null, pairing_expires_at: new Date(Date.now() + 60000).toISOString(),
@@ -34,6 +34,8 @@ function harness(detailsError = false, extended = false) {
         assert.equal(key, "sync_code"); assert.equal(value, "scope"); return this;
       }, order() { return { data: [{ session_start_date: "2035-02-15", known_uk_units: "6.500",
         unknown_count: 1, uncertainty_flags: ["quantity_unknown"], source: "reconstructed_csv_2026_08_25_to_2026_11_29" },
+        ...(quicklog ? [{ session_start_date: "2035-02-17", known_uk_units: 0, unknown_count: 0,
+          uncertainty_flags: [], source: "gpt_quicklog_v1" }] : []),
         ...(extended ? [{ session_start_date: "2035-02-16", known_uk_units: null, unknown_count: 0,
           uncertainty_flags: [], source: "chat_alcohol_202612_v1" }] : [])] }; } };
     }
@@ -57,12 +59,17 @@ function harness(detailsError = false, extended = false) {
         },
         in(key, values) {
           assert.equal(key, "source_id");
-          assert.deepEqual(Array.from(values), ["reconstructed_20260825_20261129_v1", "chat_alcohol_202612_v1"]);
+          assert.deepEqual(Array.from(values), ["reconstructed_20260825_20261129_v1", "chat_alcohol_202612_v1", "gpt_quicklog_v1"]);
           return this;
         },
         order(column) {
           if (column === "session_start_date" || column === "source_id") return this;
           assert.equal(column, "source_row");
+          return this;
+        },
+        range(start, end) {
+          assert.equal(start, 0);
+          assert.equal(end, 499);
           if (detailsError) return { error: { code: "fixture error" } };
           return { data: [...Array.from({ length: 93 }, (_, index) => ({
             source_id: "reconstructed_20260825_20261129_v1",
@@ -74,7 +81,11 @@ function harness(detailsError = false, extended = false) {
             { source_id: "chat_alcohol_202612_v1", source_row: 1, session_start_date: "2035-02-16", drink_name: "Fixture cocktail",
               drink_category: "cocktail", quantity: null, estimated_uk_units: null, uncertainty_flags: ["quantity_unknown"] },
             { source_id: "chat_alcohol_202612_v1", source_row: 1, session_start_date: "2035-02-15", quantity: 4 },
-          ] : [])] };
+          ] : []), ...(quicklog ? ["2035-02-15", "2035-02-17"].map(date => ({
+            source_id: "gpt_quicklog_v1", source_row: 1, session_start_date: date, drink_name: "Quick Log fixture",
+            drink_category: "wine", quantity: 1, estimated_uk_units: "2.10", uncertainty_flags: ["serving_abv_estimated"],
+            started_at: date + "T18:00:00Z",
+          })) : [])] };
         },
       };
     }
@@ -97,6 +108,7 @@ function harness(detailsError = false, extended = false) {
     exports: route, Date, TextDecoder, Uint8Array,
     process: { env: { ALCOHOL_HISTORY_SYNC_CODE: "scope", ALCOHOL_HISTORY_APP_ORIGIN: appOrigin } },
     require(id) {
+      if (id === "@/lib/alcoholQuicklog") return { quicklogSource: "gpt_quicklog_v1" };
       if (id === "@/lib/pairedDeviceServer") return pairedDevice;
       return id === "@/lib/supabaseServer" ? { createSupabaseServerClient: () => database } : require(id);
     },
@@ -189,4 +201,21 @@ test("multiple archive sources are returned only for their authoritative dates, 
   assert.equal(history.totals[1].knownUnits, null);
   assert.equal(history.drinks.at(-1).quantity, null);
   assert.equal(JSON.stringify(history).includes("private_session"), false);
+});
+
+test("paired history includes timed Quick Log drinks and merges their units into archive and standalone days", async () => {
+  const app = harness(false, false, true);
+  const cookie = (await app.post()).headers.get("set-cookie").split(";")[0];
+  const response = await app.get(cookie);
+  assert.equal(response.status, 200);
+  const history = await response.json();
+  const drinks = history.drinks.filter(drink => drink.name === "Quick Log fixture");
+  assert.deepEqual(drinks.map(drink => [drink.knownUnits, drink.startedAt]), [
+    [2.1, "2035-02-15T18:00:00Z"], [2.1, "2035-02-17T18:00:00Z"],
+  ]);
+  assert.equal(history.totals[0].knownUnits, 8.6);
+  assert.equal(history.totals[0].unknownCount, 1);
+  assert.deepEqual(history.totals[0].uncertaintyFlags, ["quantity_unknown", "serving_abv_estimated"]);
+  assert.equal(history.totals[1].knownUnits, 2.1);
+  assert.equal(history.totals[1].quicklogOnly, true);
 });

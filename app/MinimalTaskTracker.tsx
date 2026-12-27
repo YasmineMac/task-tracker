@@ -6505,7 +6505,7 @@ useEffect(() => {
     };
   }, [alcoholHistoryRefresh, medsView, mode]);
 
-  const archiveDates = useMemo(() => new Set(importedAlcoholHistory.map(({ date }) => date)), [importedAlcoholHistory]);
+  const archiveDates = useMemo(() => new Set(importedAlcoholHistory.filter(day => !day.quicklogOnly).map(({ date }) => date)), [importedAlcoholHistory]);
   const archiveDrinksByDate = useMemo(() => {
     const groups = new Map<string, AlcoholHistoryResponse["drinks"]>();
     for (const drink of archiveDrinks) {
@@ -6584,10 +6584,10 @@ useEffect(() => {
   }, [trackerAlcoholSessions, archiveDates]);
   const trackerRecords = useMemo<TrackerRecord[]>(() => {
     if (trackerSignal === "alcohol") {
-      const dates = new Set([...archiveDates, ...trackerTimedDrinksByDate.keys()]);
+      const dates = new Set([...archiveDrinksByDate.keys(), ...trackerTimedDrinksByDate.keys()]);
       return [...dates].flatMap((date) => archiveAlcoholDetail<TrackerRecord>(date, archiveDates,
         (archiveDrinksByDate.get(date) ?? []).map((drink) => ({
-          date, timestamp: null, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
+          date, timestamp: drink.startedAt ?? null, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
           amount: drink.knownUnits,
         })),
         (trackerTimedDrinksByDate.get(date) ?? []).map((entry) => ({
@@ -6653,9 +6653,15 @@ useEffect(() => {
     return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
   }, [trackerToday]);
   const overviewTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol"
-    ? [...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
-      date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
-    }))) : [], [alcoholEntriesBySessionDate, trackerSignal]);
+    ? [
+      ...archiveDrinks.flatMap(drink => drink.startedAt ? [{
+        date: drink.date, timestamp: drink.startedAt, amount: drink.knownUnits, label: drink.name,
+        category: drink.category, quantity: drink.quantity ?? undefined,
+      }] : []),
+      ...[...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
+        date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
+      }))),
+    ] : [], [alcoholEntriesBySessionDate, archiveDrinks, trackerSignal]);
   const trackerIntakes = useMemo(() => {
     const caffeine: IntakePoint[] = [], medicines: IntakePoint[] = [];
     if (medsView !== "tracker") return { caffeine, medicines };
@@ -10495,7 +10501,7 @@ useEffect(() => {
                             <span className="font-medium" style={{ color: ALCOHOL_HISTORY_COLOUR }}>Alcohol</span>
                           </div>
                         ) : null}
-                        {archived && drinks.length ? (
+                        {drinks.length ? (
                           <ul className="mt-2 divide-y divide-slate-200/60 border-t border-slate-200/60">
                             {drinks.map((drink) => (
                               <li key={drink.id} className="flex items-center gap-2 px-1 py-2 text-sm">
