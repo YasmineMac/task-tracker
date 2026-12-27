@@ -466,6 +466,8 @@ main.bg-\[\#F5F5F7\] .mobile-page-header { --mobile-header-surface: #f5f5f7; }
 }
 
 :root[data-theme="dark"] {
+  --planner-chip-mix: 34%;
+  --planner-chip-base: var(--card);
   --planner-span-wash: 18%;
   --planner-trip-paper: var(--card);
   --planner-trip-tint: .48;
