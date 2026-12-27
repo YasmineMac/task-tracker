@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Apple, Award, Beer, CalendarDays, ChartPie, ClipboardPaste, Clock, Flower, History, TrendingUp, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
-import { alcoholRamp as ramp, alcoholColour as colourFor, AlcoholNightDial, AlcoholWeekPetals, AlcoholWeeklyTrend } from "./AlcoholOverviewCharts";
+import { alcoholRamp as ramp, alcoholColour as colourFor, AlcoholWeekPetals, AlcoholWeeklyTrend } from "./AlcoholOverviewCharts";
 import {
   dateLabel, dateValue, drinkCategories, monday, nightReceipt, receiptDrinks, overviewNights, overviewScales, overviewSeries, overviewSummary, overviewTopDrinks,
   shiftDay, timedReceipt, unitLabel, unitNumber, type OverviewNight, type OverviewReceipt, type OverviewScale, type Units,
@@ -10,14 +10,16 @@ import {
 import type { TrackerDay, TrackerDrinkCategory, TrackerRecord } from "./trackerAnalytics";
 import { ReceiptDialog } from "../appearance/ReceiptDialog";
 import { useAlcoholMorph } from "./useAlcoholMorph";
+import { AlcoholNightOrbit } from "./AlcoholNightOrbit";
+import { alcoholDrinkPalette as palette } from "./alcoholDrinkIcons";
 import { AlcoholPasteDialog } from "./AlcoholPasteDialog";
 import { estimateDrink } from "../../lib/alcoholPaste";
 import "./alcoholOverview.css";
 
 const drinks = {
-  wine: ["Wine", "#FB6A87", Wine], vermouth: ["Vermouth", "#B79470", GlassWater],
-  cocktail: ["Cocktail", "#FD925E", Martini], spirit: ["Spirit", "#5FA9FF", GlassWater],
-  cider: ["Cider", "#6AD922", Apple], beer: ["Beer", "#FCB100", Beer], other: ["Other", "#8293B9", Circle],
+  wine: [...palette.wine, Wine], vermouth: [...palette.vermouth, GlassWater],
+  cocktail: [...palette.cocktail, Martini], spirit: [...palette.spirit, GlassWater],
+  cider: [...palette.cider, Apple], beer: [...palette.beer, Beer], other: [...palette.other, Circle],
 } as const;
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const shortDate = (date: string) => dateLabel(date, { weekday: "short", day: "numeric", month: "short" });
@@ -32,9 +34,20 @@ function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; clo
   return <ReceiptDialog open={Boolean(receipt)} label="Alcohol receipt" className="alc-night-sheet" close={close}>
     {receipt ? <article className="alc-receipt">
       <div className="alc-receipt-title">
-        <div><span>Alcohol receipt</span><h3>{receipt.title}</h3></div>
+        <div><span>{receipt.detail?.label ?? "Alcohol receipt"}</span><h3>{receipt.title}</h3></div>
         <button type="button" className="alc-round" onClick={close} aria-label="Close receipt"><X size={17} /></button>
       </div>
+      {receipt.detail ? <>
+        <ul className="alc-receipt-lines">
+          {receipt.detail.rows.map((row, index) => <li key={index}>
+            {row.category ? <DrinkIcon category={row.category} /> : <span aria-hidden />}
+            <span>{row.name}{row.hint && <small>{row.hint}</small>}</span>
+            <i aria-hidden />
+            <strong>{row.value}</strong>
+          </li>)}
+        </ul>
+        {receipt.detail.footer && <footer><b>{receipt.detail.footer.label}</b><strong>{receipt.detail.footer.value}</strong></footer>}
+      </> : <>
       {!receipt.nights.length ? <p className="alc-muted">Nothing logged</p> : receiptDrinks(receipt).length ? <ul className="alc-receipt-lines">
         {receiptDrinks(receipt).map(drink => <li key={drink.category + drink.name}>
           <DrinkIcon category={drink.category} />
@@ -46,6 +59,7 @@ function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; clo
       </ul> : <p className="alc-muted">Drink details unavailable</p>}
       <footer><div><b>Total</b>{receipt.grouped ? <small>{receipt.nights.length} {receipt.nights.length === 1 ? "night" : "nights"}</small> : null}</div>
         <strong>{unitLabel(receipt.units)}{receipt.units ? " u" : ""}</strong></footer>
+      </>}
     </article> : null}
   </ReceiptDialog>;
 }
@@ -111,8 +125,8 @@ const views = [
   ["Week", Flower], ["Months", Wine], ["Mix", ChartPie], ["Top nights", Award],
 ] as const;
 
-export function AlcoholTrackerOverview({ days, records, timed, today, paired, covered, loading, onOpenPairing, onAlcoholSaved }: {
-  days: ReadonlyMap<string, TrackerDay>; records: TrackerRecord[]; timed: TrackerRecord[]; today: string;
+export function AlcoholTrackerOverview({ days, records, timed, orbitTimed, today, paired, covered, loading, onOpenPairing, onAlcoholSaved }: {
+  days: ReadonlyMap<string, TrackerDay>; records: TrackerRecord[]; timed: TrackerRecord[]; orbitTimed: TrackerRecord[]; today: string;
   paired: boolean; covered: boolean; loading: boolean; onOpenPairing: () => void; onAlcoholSaved: () => void;
 }) {
   const [view, setView] = useState<typeof views[number][0]>("Calendar");
@@ -211,7 +225,7 @@ export function AlcoholTrackerOverview({ days, records, timed, today, paired, co
         <div className="alc-legend">Fewer units {ramp.map(colour => <i key={colour} style={{ background: colour }} />)} More</div>
       </section> : null}
       {view === "History" ? <HistoryStrip nights={nights} timed={timed} today={today} open={setReceipt} /> : null}
-      {view === "Night" ? <AlcoholNightDial timed={timed.filter(record => record.date.startsWith(year))} open={setReceipt} /> : null}
+      {view === "Night" ? <AlcoholNightOrbit timed={orbitTimed} year={year} open={setReceipt} /> : null}
       {view === "Trend" ? <AlcoholWeeklyTrend nights={inYear} end={yearEnd} open={setReceipt} /> : null}
       {view === "Week" ? <AlcoholWeekPetals nights={inYear} open={setReceipt} /> : null}
       {view === "Months" ? <section className="alc-panel" aria-label="Top drinks by month">

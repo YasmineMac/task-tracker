@@ -218,3 +218,60 @@ button.alc-bubble:is(:hover, :focus-visible) { outline: 1px solid var(--alc-ink)
 }
 .alc-paste-actions button:disabled { opacity: .5; }
 .alc-paste-trigger { display: inline-flex; align-items: center; gap: .4rem; justify-self: start; }
+
+.alc-night-orbit { display: grid; gap: 12px; min-width: 0; }
+.alc-orbit-segments { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--alc-soft); }
+.alc-orbit-segments button { flex: 1; min-width: 0; min-height: 36px; padding: 3px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.alc-orbit-segments button[aria-pressed=true] { background: var(--alc-card); box-shadow: 0 1px 4px #171c3320; }
+.alc-orbit-stage { animation: alc-orbit-enter .32s ease both; }
+.alc-orbit-nav { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; text-align: center; font-size: 14px; gap: 5px; max-width: 340px; margin: 0 auto; }
+.alc-orbit-nav button:disabled { opacity: .3; }
+.alc-orbit-swipe { touch-action: pan-y; }
+.alc-orbit-dial { position: relative; max-width: 380px; margin: 0 auto; }
+.alc-orbit-dial > svg { display: block; width: 100%; height: auto; overflow: visible; }
+.alc-orbit-track { fill: none; stroke: var(--alc-soft); }
+.alc-orbit-clock { fill: var(--alc-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.alc-orbit-centre {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: 40%; display: grid; justify-items: center; text-align: center; color: var(--alc-ink);
+}
+button.alc-orbit-centre { min-height: 80px; align-content: center; border-radius: 50%; }
+.alc-orbit-centre b { font-size: clamp(21px, 7vw, 31px); font-weight: 650; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.alc-orbit-centre small { color: var(--alc-muted); font-size: 11px; margin-top: 5px; }
+.alc-orbit-caption { margin: 8px auto 0; max-width: 380px; font-size: 12px; text-align: center; color: var(--alc-muted); line-height: 1.5; }
+.alc-orbit-caption b { color: var(--alc-ink); font-weight: 650; }
+.alc-orbit-mark { cursor: pointer; }
+.alc-orbit-mark:focus-visible, .alc-orbit-centre:focus-visible { outline: 2px solid var(--alc-ink); outline-offset: 2px; }
+.alc-orbit-grow, .alc-orbit-arc, .alc-orbit-path { fill: none; stroke-linecap: round; }
+.alc-orbit-grow { stroke-dasharray: 1; animation: alc-orbit-draw .65s ease-out both; }
+.alc-orbit-pop { transform-box: fill-box; transform-origin: center; animation: alc-orbit-pop .42s ease-out both; }
+.alc-orbit-petal { transform-origin: 170px 170px; animation: alc-orbit-pop .55s ease-out both; }
+.alc-orbit-hot { animation: alc-orbit-pop .55s ease-out both, alc-orbit-pulse 2.6s ease-in-out .75s infinite; }
+.alc-orbit-dot { animation: alc-orbit-enter .5s ease-out both; }
+.alc-orbit-ring, .alc-orbit-dim { transition: opacity .25s ease; }
+.alc-orbit-dim { opacity: .25; }
+.alc-orbit-path { stroke: var(--alc-muted); stroke-opacity: .6; stroke-dasharray: 2 4; }
+.alc-orbit-step-number { fill: var(--alc-card); font-size: 9px; font-weight: 650; }
+.alc-orbit-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 10px; }
+.alc-orbit-legend button { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: var(--alc-soft); padding: 6px 10px; font-size: 12px; }
+.alc-orbit-legend button[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--alc-ink); }
+.alc-orbit-legend button[data-dim=true] { opacity: .4; }
+.alc-orbit-mini { display: flex; gap: 22px; justify-content: center; text-align: center; }
+.alc-orbit-mini b, .alc-orbit-mini small { display: block; }
+.alc-orbit-mini b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.alc-orbit-mini small, .alc-orbit-steps small { color: var(--alc-muted); font-size: 11px; }
+.alc-orbit-steps { margin-top: 10px; }
+.alc-orbit-steps button {
+  display: grid; width: 100%; grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 9px; align-items: center; padding: 7px 4px; text-align: left; border-radius: 12px; font-size: 13px;
+}
+.alc-orbit-steps button:is(:hover, :focus-visible) { background: var(--alc-soft); }
+.alc-orbit-steps button span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.alc-orbit-steps button small { display: block; }
+@keyframes alc-orbit-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes alc-orbit-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes alc-orbit-pop { from { transform: scale(.68); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes alc-orbit-pulse { 50% { opacity: .72; } }
+@media (prefers-reduced-motion: reduce) {
+  .alc-night-orbit *, .alc-orbit-stage { animation: none !important; transition: none !important; }
+}

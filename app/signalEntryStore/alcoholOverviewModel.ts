@@ -83,7 +83,8 @@ export function overviewSummary(nights: OverviewNight[], today: string) {
 
 export const overviewScales = ["Hours", "Days", "Weeks", "Months"] as const;
 export type OverviewScale = typeof overviewScales[number];
-export type OverviewReceipt = { title: string; units: Units | null; nights: OverviewNight[]; grouped: boolean };
+export type OrbitReceiptDetail = { label: string; rows: { name: string; hint?: string; value?: string; category?: TrackerDrinkCategory }[]; footer?: { label: string; value: string } };
+export type OverviewReceipt = { detail?: OrbitReceiptDetail; title: string; units: Units | null; nights: OverviewNight[]; grouped: boolean };
 export type OverviewBar = OverviewReceipt & { key: string; date: string; night?: OverviewNight };
 
 export function nightReceipt(title: string, nights: OverviewNight[], grouped = true): OverviewReceipt {
