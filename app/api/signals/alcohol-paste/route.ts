@@ -10,8 +10,8 @@ import { createSupabaseServerClient } from "@/lib/supabaseServer";
 export const runtime = "nodejs";
 const rateLimit = createQuicklogLimiter(20);
 type Extraction = { drinks: PasteDrink[]; feelings: { session_start_date: string | null; text: string }[] };
-const optionalNumber = { type: ["number", "null"] } as const;
-const optionalString = { type: ["string", "null"] } as const;
+const optionalNumber = { type: ["number", "null"] as ("number" | "null")[] };
+const optionalString = { type: ["string", "null"] as ("string" | "null")[] };
 const schema = jsonSchema<Extraction>({
   type: "object", additionalProperties: false, required: ["drinks", "feelings"],
   properties: {
