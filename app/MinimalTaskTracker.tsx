@@ -9833,7 +9833,8 @@ useEffect(() => {
   }
 
   function plannerItemBackground(item: PlannerDateItem) {
-    return `color-mix(in srgb, ${plannerItemColour(item)} 62%, white)`;
+    // Light: pastel chip with dark text. Dark: deep tinted chip so light text stays readable.
+    return `color-mix(in srgb, ${plannerItemColour(item)} var(--planner-chip-mix, 62%), var(--planner-chip-base, white))`;
   }
 
   function plannerMobilePeriodLabel() {
