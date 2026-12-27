@@ -28,7 +28,12 @@ export async function insertQuicklogDrinks(db: SupabaseClient, rows: QuicklogRow
   const created = await db.from("alcohol_history_daily").upsert(parents, {
     onConflict: "sync_code,session_start_date", ignoreDuplicates: true,
   });
-  if (created.error) return "Could not prepare dates";
+  if (created.error) {
+    // Log only the Postgres code and constraint text, never row details (which hold drink data).
+    console.error("quicklog daily upsert failed", { code: created.error.code, message: created.error.message });
+    return "Could not prepare dates";
+  }
   const saved = await db.from("alcohol_history_drinks").insert(rows);
+  if (saved.error) console.error("quicklog drink insert failed", { code: saved.error.code, message: saved.error.message });
   return saved.error ? "Could not add drinks" : null;
 }
