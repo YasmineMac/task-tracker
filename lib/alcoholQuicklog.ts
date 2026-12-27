@@ -1,12 +1,9 @@
+import { drinkServings as servings, estimateDrink } from "./alcoholPaste";
+export { roundUnits } from "./alcoholPaste";
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 
 export const quicklogSource = "gpt_quicklog_v1";
 export const quicklogZone = "Asia/Dubai";
-const servings = {
-  wine: [175, 12], beer: [330, 5], cider: [330, 5], cocktail: [150, 12],
-  spirit: [25, 40], vermouth: [75, 18], other: [150, 10],
-} as const;
-
 export function authorisedQuicklog(header: string | null, secret: string | undefined) {
   const token = header?.match(/^Bearer ([^\s]+)$/i)?.[1];
   if (!secret || !token) return false;
@@ -19,7 +16,6 @@ export function quicklogDate(time: Date) {
   const fields = Object.fromEntries(dateFormat.formatToParts(time).map(part => [part.type, part.value]));
   return `${fields.year}-${fields.month}-${fields.day}`;
 }
-export const roundUnits = (amount: number) => Math.round(amount * 100) / 100;
 
 function parseTimestamp(value: unknown, now: Date) {
   if (value === undefined) return now;
@@ -57,7 +53,7 @@ export function prepareQuicklog(value: unknown, now: Date, syncCode: string) {
     return {
       sync_code: syncCode, session_start_date: quicklogDate(time), source_id: quicklogSource,
       source_row: randomInt(1, 2_147_483_647), drink_category: category, drink_name: name, quantity,
-      estimated_serving_ml: serving, estimated_abv_percent: abv, estimated_uk_units: roundUnits(quantity * serving * abv / 1000),
+      estimated_serving_ml: serving, estimated_abv_percent: abv, estimated_uk_units: estimateDrink({ category, quantity, serving_ml: serving, abv }).units,
       session_timezone: quicklogZone, started_at: time.toISOString(), timestamp_quality: "unknown",
       uncertainty_flags: drink.serving_ml === undefined || drink.abv === undefined ? ["serving_abv_estimated"] : [],
     };

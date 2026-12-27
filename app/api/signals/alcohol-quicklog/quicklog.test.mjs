@@ -10,6 +10,7 @@ const __dirname = import.meta.dirname;
 
 function harness() {
   const writes = [];
+  const extractions = [];
   const db = {
     from(table) {
       return {
@@ -28,16 +29,40 @@ function harness() {
     }).outputText;
     const resolve = id => {
       if (id === "@/lib/supabaseServer") return { createSupabaseServerClient: () => db };
-      if (id === "@/lib/alcoholQuicklog") return load(path.resolve(__dirname, "../../../../lib/alcoholQuicklog.ts"));
+      if (id === "server-only") return {};
+      if (id === "@/lib/pairedDeviceServer") return {
+        PAIRED_DEVICE_COOKIE: "pair", PAIRED_DEVICE_TOKEN: /^valid-pair$/,
+        validatePairedDevice: async () => ({ workspace: "test-workspace" }),
+      };
+      if (id === "ai") return {
+        createGateway: () => () => "fixture-model", jsonSchema: schema => schema, Output: { object: schema => schema },
+        generateText: async options => {
+          extractions.push(options);
+          return { output: {
+            drinks: [
+              { name: "Wine", category: "wine", quantity: null, serving_ml: null, abv: null,
+                started_at: null, session_start_date: "2026-12-23" },
+              { name: "Beer", category: "beer", quantity: 1, serving_ml: null, abv: null,
+                started_at: "2026-12-24T00:40:00+04:00", session_start_date: "2026-12-24" },
+            ],
+            feelings: [{ session_start_date: "2026-12-23", text: "Tired" }],
+          } };
+        },
+      };
+      if (id.startsWith("@/lib/")) return load(path.resolve(__dirname, "../../../../", id.slice(2) + ".ts"));
       if (id.startsWith(".")) return load(path.resolve(path.dirname(file), id + ".ts"));
       return nodeRequire(id);
     };
     new Function("exports", "require", "process", source)(output, resolve, {
-      env: { QUICKLOG_KEY: "test-action-key", ALCOHOL_HISTORY_SYNC_CODE: "test-workspace" },
+      env: { QUICKLOG_KEY: "test-action-key", ALCOHOL_HISTORY_SYNC_CODE: "test-workspace",
+        ALCOHOL_HISTORY_APP_ORIGIN: "https://pineapple.test", AI_GATEWAY_API_KEY: "fixture-ai-key" },
     });
     return output;
   }
-  return { ...load(path.join(__dirname, "route.ts")), ...load(path.join(__dirname, "today/route.ts")), writes };
+  return { ...load(path.join(__dirname, "route.ts")), ...load(path.join(__dirname, "today/route.ts")), writes, extractions,
+    paste: load(path.resolve(__dirname, "../alcohol-paste/route.ts")).POST,
+    model: load(path.resolve(__dirname, "../../../../lib/alcoholPaste.ts")),
+  };
 }
 
 const request = (body, token) => new Request("https://pineapple.test", {
@@ -96,4 +121,64 @@ test("feeling and note are acknowledged without being stored", async () => {
   for (const { rows } of writes) {
     assert.ok(rows.every(row => !Object.hasOwn(row, "feeling") && !Object.hasOwn(row, "note")));
   }
+});
+
+const { NextRequest } = nodeRequire("next/server");
+function pasteRequest(body, { cookie = "pair=valid-pair", origin = "https://pineapple.test" } = {}) {
+  return new NextRequest("https://pineapple.test/api/signals/alcohol-paste", {
+    method: "POST", headers: { "Content-Type": "application/json", cookie, origin }, body: JSON.stringify(body),
+  });
+}
+
+test("paste extraction requires pairing and app origin, and never writes", async () => {
+  const { paste, writes, extractions } = harness();
+  const body = { action: "extract", text: "Night of the 23rd to 24th, from 9pm until now. Some wine and a beer at 00:40. Tired." };
+  assert.equal((await paste(pasteRequest(body, { cookie: "" }))).status, 401);
+  assert.equal((await paste(pasteRequest(body, { origin: "https://other.test" }))).status, 403);
+  assert.equal((await paste(pasteRequest({ ...body, text: "x".repeat(10_001) }))).status, 400);
+  assert.equal(extractions.length, 0);
+  const response = await paste(pasteRequest(body));
+  assert.equal(response.status, 200);
+  const preview = await response.json();
+  assert.equal(preview.drinks[0].started_at, null);
+  assert.equal(preview.drinks[0].quantity, null);
+  assert.equal(preview.drinks[1].session_start_date, "2026-12-23");
+  assert.equal(preview.feelings[0].text, "Tired");
+  assert.equal(extractions[0].providerOptions.gateway.zeroDataRetention, true);
+  assert.equal(writes.length, 0);
+});
+
+test("save uses the shared insert-only path and preserves unknown quantities without storing feelings", async () => {
+  const { paste, writes, extractions } = harness();
+  const response = await paste(pasteRequest({ action: "save", feelings: ["Fixture"], drinks: [{
+    name: "Wine", category: "wine", quantity: null, started_at: "2026-12-24T05:59:00+04:00",
+    session_start_date: "2026-12-24", feeling: "Fixture",
+  }] }));
+  assert.equal(response.status, 201);
+  assert.equal(writes[0].options.ignoreDuplicates, true);
+  const row = writes[1].rows[0];
+  assert.equal(row.session_start_date, "2026-12-23");
+  assert.equal(row.quantity, null);
+  assert.equal(row.estimated_uk_units, null);
+  assert.deepEqual(row.uncertainty_flags, ["quantity_unknown", "serving_abv_estimated"]);
+  assert.equal(Object.hasOwn(row, "feeling"), false);
+  assert.equal(extractions.length, 0);
+});
+
+test("Dubai cutoff and evening range follow the reference date, including year rollover", () => {
+  const { model } = harness();
+  assert.equal(model.dubaiSessionDate(new Date("2027-01-01T05:59:00+04:00")), "2026-12-31");
+  assert.equal(model.dubaiSessionDate(new Date("2027-01-01T06:00:00+04:00")), "2027-01-01");
+  assert.match(model.pasteClockContext(new Date("2027-01-01T01:20:00+04:00")), /2026-12-31T21:00\+04:00/);
+  assert.match(model.pasteClockContext(new Date("2027-01-01T21:20:00+04:00")), /2027-01-01T21:00\+04:00/);
+});
+
+test("duplicate review compares names, Dubai nights and the inclusive 30-minute window", () => {
+  const { model } = harness();
+  const drink = model.normalizePasteDrink({ name: "Glass of white wine", category: "wine", quantity: 1,
+    started_at: "2026-12-24T00:10:00+04:00" });
+  assert.equal(model.possiblePasteDuplicate(drink, [{ name: "White wine", date: "2026-12-24", time: "2026-12-23T23:40:00+04:00" }]), true);
+  assert.equal(model.possiblePasteDuplicate(drink, [{ name: "White wine", date: "2026-12-23", time: "2026-12-23T23:39:00+04:00" }]), false);
+  assert.equal(model.possiblePasteDuplicate(drink, [{ name: "Red wine", date: "2026-12-23", time: null }]), false);
+  assert.equal(model.possiblePasteDuplicate(drink, [{ name: "White wine", date: "2026-12-22", time: null }]), false);
 });

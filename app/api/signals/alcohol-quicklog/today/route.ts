@@ -24,7 +24,8 @@ export async function GET(request: Request) {
     const added = rows.filter(row => row.source_id === quicklogSource)
       .reduce((sum, row) => sum + Number(row.estimated_uk_units ?? 0), 0);
     const known = roundUnits(Number(daily.data?.known_uk_units ?? 0) + added);
-    const unknown = Boolean(daily.data && (daily.data.known_uk_units === null || daily.data.unknown_count > 0));
+    const unknown = Boolean(daily.data && (daily.data.known_uk_units === null || daily.data.unknown_count > 0)) ||
+      rows.some(row => row.source_id === quicklogSource && row.estimated_uk_units === null);
     return quicklogReply({ date, timezone: "Asia/Dubai", total_units: unknown ? null : known, known_units: known,
       drinks: rows.map(row => ({
         name: row.drink_name, category: row.drink_category, quantity: row.quantity, started_at: row.started_at,

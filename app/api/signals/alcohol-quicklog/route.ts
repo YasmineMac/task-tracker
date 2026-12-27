@@ -1,4 +1,5 @@
-import { prepareQuicklog, quicklogSource } from "@/lib/alcoholQuicklog";
+import { insertQuicklogDrinks } from "@/lib/alcoholQuicklogStore";
+import { prepareQuicklog } from "@/lib/alcoholQuicklog";
 import { quicklogReply, withQuicklog } from "./handler";
 
 export const runtime = "nodejs";
@@ -30,15 +31,8 @@ export async function POST(request: Request) {
     }
 
     const { rows, ignoredFields } = prepared;
-    const dates = [...new Set(rows.map(row => row.session_start_date))];
-    // PostgREST's ignoreDuplicates uses INSERT ... ON CONFLICT DO NOTHING.
-    // A zero parent satisfies the foreign key without baking in a duplicate rollup.
-    const parents = await db.from("alcohol_history_daily").upsert(dates.map(date => ({
-      sync_code: syncCode, session_start_date: date, known_uk_units: 0, unknown_count: 0, uncertainty_flags: [], source: quicklogSource,
-    })), { onConflict: "sync_code,session_start_date", ignoreDuplicates: true });
-    if (parents.error) return quicklogReply({ error: "Could not prepare dates" }, 503);
-    const saved = await db.from("alcohol_history_drinks").insert(rows);
-    if (saved.error) return quicklogReply({ error: "Could not add drinks" }, 503);
+    const error = await insertQuicklogDrinks(db, rows);
+    if (error) return quicklogReply({ error }, 503);
     return quicklogReply({ ignored_fields: ignoredFields, drinks: rows.map(row => ({
       name: row.drink_name, category: row.drink_category, quantity: row.quantity,
       started_at: row.started_at, date: row.session_start_date, uk_units: row.estimated_uk_units,
