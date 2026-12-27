@@ -205,7 +205,9 @@ export function AlcoholTrackerOverview({ days, records, timed, orbitTimed, today
           <div className="alc-calendar-weeks" ref={yearStrip}>
             {weeks.map(week => {
               const dates = Array.from({ length: 7 }, (_, i) => shiftDay(week, i));
-              const month = dates.find(date => date.endsWith("-01")) ?? (week === weeks[0] ? inYear[0].date : null);
+              // The first column only gets a label if no month starts in the next two weeks (avoids "AugSept").
+              const soonStarts = week === weeks[0] && Array.from({ length: 21 }, (_, i) => shiftDay(week, i)).some(date => date.endsWith("-01"));
+              const month = dates.find(date => date.endsWith("-01")) ?? (week === weeks[0] && !soonStarts ? inYear[0].date : null);
               return <div key={week} className="alc-calendar-week">
                 <span className="alc-month-label">{month ? dateLabel(month, { month: "short" }) : ""}</span>
                 {dates.map(date => {
@@ -264,10 +266,13 @@ export function AlcoholTrackerOverview({ days, records, timed, orbitTimed, today
                   });
                   setReceipt(nightReceipt(drinks[key][0], matches));
                 };
-                return <circle className="alc-chart-target" data-alc-mark key={key} role="button" tabIndex={0} aria-label={`${drinks[key][0]} receipt`}
+                // No data-alc-mark here: the morph animation sets a CSS transform, which
+                // overrides SVG geometry and made the segments fly off. Start at 12 o'clock
+                // with the dash offset instead of a rotate() transform.
+                return <circle className="alc-chart-target" key={key} role="button" tabIndex={0} aria-label={`${drinks[key][0]} receipt`}
                   onClick={openCategory} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCategory(); } }}
                   cx="50" cy="50" r="44" fill="none" stroke={drinks[key][1]} strokeWidth="8" pathLength="100"
-                  transform="rotate(-90 50 50)" strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={-offset} opacity={!category || category === key ? 1 : .2} />;
+                  strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={25 - offset} opacity={!category || category === key ? 1 : .2} />;
               })}
             </svg>
             <div><b>{category ? `${Math.round((mix.find(item => item.key === category)?.units ?? 0) / mixTotal * 100)}%` : unitNumber.format(mixTotal)}</b>

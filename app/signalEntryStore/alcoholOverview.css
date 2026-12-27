@@ -275,3 +275,12 @@ button.alc-orbit-centre { min-height: 80px; align-content: center; border-radius
 @media (prefers-reduced-motion: reduce) {
   .alc-night-orbit *, .alc-orbit-stage { animation: none !important; transition: none !important; }
 }
+/* Wider screens: let week columns share the panel width instead of bunching on the left. */
+@media (min-width: 760px) {
+  .alc-calendar { justify-content: center; }
+  .alc-calendar-weeks { flex: 0 1 auto; justify-content: center; gap: 4px; }
+  .alc-calendar-week { flex: 1 0 18px; width: 40px; max-width: 40px; grid-template-rows: 16px repeat(7, minmax(18px, 1fr)); gap: 4px; }
+  .alc-calendar-labels { grid-template-rows: 16px repeat(7, minmax(18px, 1fr)); gap: 4px; }
+  .alc-calendar-week .alc-bubble { aspect-ratio: 1; }
+}
+.alc-ring circle.alc-chart-target { transition: opacity .25s ease; }
