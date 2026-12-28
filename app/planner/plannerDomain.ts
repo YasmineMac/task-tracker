@@ -129,7 +129,7 @@ function todayISO() {
   ).padStart(2, "0")}`;
 }
 
-function addDaysISO(iso: string, offset: number) {
+export function addDaysISO(iso: string, offset: number) {
   const [year, month, day] = iso.split("-").map(Number);
   const d = new Date(Date.UTC(year, month - 1, day + offset));
   return d.toISOString().slice(0, 10);

@@ -8,6 +8,7 @@ import { SignalsInsights } from "./signals/SignalsInsights";
 import type { InsightMark } from "./signals/insightsModel";
 import { StateMap } from "./signals/StateMapPanel";
 import { QuickLogTile } from "./signals/QuickLogTile";
+import { PlannerDesktop } from "./planner/PlannerDesktop";
 import { ImportedEventPopup } from "./planner/ImportedEventPopup";
 import { Brand } from "./appearance/Brand";
 import { MobilePeriodSwipe } from "./appearance/MobilePeriodSwipe";
@@ -41,7 +42,7 @@ import { loadFocusGroups, saveFocusGroups } from "./focusGroupStore";
 import { googleSyncMessage } from "./googleCalendar/googleSyncResult";
 import { createPortal } from "react-dom";
 import { matchesLoggerDestination, recentLoggerDestinations } from "./logger/loggerDestinations";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { taskChecklistAvailable } from "./taskStore/supabaseTaskStore";
 import { createLoggerOnlyTask, loadLoggerOnlyTasks } from "./taskStore/loggerOnlyTaskStore";
 import {
@@ -286,6 +287,15 @@ const ATTENTION_CATEGORY_SCOPE_KEY = isDemoMode
   ? "task_tracker_demo_attention_category_scope_v1"
   : "yasmine_attention_category_scope_v1";
 const SYNC_CODE = isDemoMode ? "DEMO-TASKS" : "YAS-TEST-001";
+
+const desktopPlannerQuery = "(min-width: 1024px)";
+function subscribePlannerDesktop(change: () => void) {
+  const query = window.matchMedia(desktopPlannerQuery);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
+const plannerDesktopSnapshot = () => window.matchMedia(desktopPlannerQuery).matches;
+const plannerDesktopServerSnapshot = () => false;
 
 type ViewMode = "board" | "planner" | "list" | "logger" | "meds";
 type PlannerView = "day" | "week" | "month" | "three_month" | "year";
@@ -5219,6 +5229,7 @@ export default function MinimalTaskTracker() {
   const skipNextTimeLogSaveRef = useRef(false);
   const timeLogsRef = useRef(timeLogs);
   const [mode, setMode] = useState<ViewMode>("board");
+  const isPlannerDesktop = useSyncExternalStore(subscribePlannerDesktop, plannerDesktopSnapshot, plannerDesktopServerSnapshot);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarPreferenceLoaded, setSidebarPreferenceLoaded] = useState(false);
   const [plannerView, setPlannerView] = useState<PlannerView>("week");
@@ -7335,6 +7346,7 @@ useEffect(() => {
   const plannerHours = useMemo(() => plannerHourLabels(), []);
   const plannerWeekStart = plannerWeekDays[0] ?? plannerAnchor;
   const plannerWeekEnd = plannerWeekDays[6] ?? plannerAnchor;
+  const desktopPlannerNow = useSessionClock(mode === "planner" && isPlannerDesktop, false);
   const dashboardNow = useSessionClock(mode === "board", false) ?? clientNowMs;
   const dashboardToday = dashboardNow ? localDateISO(new Date(dashboardNow)) : clientToday;
   const [chosenDashboardDay, setChosenDashboardDay] = useState("");
@@ -7408,6 +7420,27 @@ useEffect(() => {
       return groups;
     }, {});
   }, [activeTasks, plannerPreferences, plannerPreferenceAccess, matchesPlannerDock]);
+  const getDesktopPlannerItems = useCallback((start: string, end: string): PlannerDateItem[] => {
+    if (plannerPreferenceAccess === null) return [];
+    const local = expandRecurringPlannerEvents(calendarEvents, start, end)
+      .filter(event => calendarEventIntersectsWeek(event, start, end))
+      .map(event => ({ sourceType: "calendar_event" as const, event }));
+    const imported = googleCalendarEvents.filter(event => {
+      const span = googleEventDateSpan(event);
+      return span && span.start <= end && span.end >= start;
+    }).map(event => {
+      const item = { sourceType: "google_event" as const, event };
+      const alias = plannerPreferences["alias:" + plannerIdentity(item).event];
+      return alias?.kind === "alias" ? { ...item, event: { ...event, title: alias.label, plannerOriginalTitle: event.title } } : item;
+    });
+    const deadlines = activeTasks.flatMap((task): PlannerDateItem[] => {
+      const due = task.due;
+      const fixed = task.deadlineMode === "date" || !task.deadlineMode;
+      return fixed && task.status !== "completed" && due && isValidISODate(due) && due >= start && due <= end
+        ? [{ sourceType: "task_deadline", task, date: due }] : [];
+    });
+    return [...local, ...imported, ...deadlines].filter(item => !plannerHidden(item, plannerPreferences));
+  }, [activeTasks, calendarEvents, googleCalendarEvents, plannerPreferenceAccess, plannerPreferences]);
   const plannerWeekEvents = useMemo(() => {
     return plannerCalendarEventsForRender.filter((event) => calendarEventIntersectsWeek(event, plannerWeekStart, plannerWeekEnd));
   }, [plannerCalendarEventsForRender, plannerWeekEnd, plannerWeekStart]);
@@ -9820,6 +9853,48 @@ useEffect(() => {
     else openPlannerTaskDeadlineEdit(item.task);
   }
 
+  function plannerImportedActions(event: GoogleCalendarEvent, close: () => void) {
+    const key = reminderPreferenceKey("google_event", event.id);
+    const reminded = plannerRemindedInOneHour(key);
+    return <ImportedEventPopup key={plannerIdentity({ sourceType: "google_event", event }).event}
+      event={event} preferences={plannerPreferences} ready={plannerPreferenceAccess === "ready"}
+      pairing={plannerPairing} save={writePlannerPreference} onHide={close}
+      reminded={reminded} reminderBusy={reminderSavingKey === key || reminderLoadingKeys.includes(key)}
+      reminderError={reminderErrorByKey[key] ?? null}
+      onReminder={() => void saveReminderPreferenceLocal({ sourceType: "google_event", sourceId: event.id,
+        reminderMode: reminded ? "off" : "offset", offsetAmount: reminded ? null : 1, offsetUnit: reminded ? null : "hours" })} />;
+  }
+
+  function plannerRemindedInOneHour(key: string) {
+    const reminder = reminderPreferences[key];
+    return reminder?.reminderMode === "offset" &&
+      (reminder.offsetUnit === "hours" && reminder.offsetAmount === 1 || reminder.offsetUnit === "minutes" && reminder.offsetAmount === 60);
+  }
+
+  function desktopPlannerEventActions(item: Exclude<PlannerDateItem, { sourceType: "task_deadline" }>, close: () => void) {
+    if (item.sourceType === "google_event") return plannerImportedActions(item.event, close);
+    const identity = plannerIdentity(item).event;
+    const sourceId = item.event.recurrenceParentId ?? item.event.id;
+    const reminderKey = reminderPreferenceKey("calendar_event", sourceId);
+    const reminded = plannerRemindedInOneHour(reminderKey);
+    const important = plannerPreferences["important:" + identity]?.kind === "important";
+    return <div className="grid gap-3" key={identity}>
+      <PlannerClassificationEditor item={item} preferences={plannerPreferences} save={writePlannerPreference}
+        ready={plannerPreferenceAccess === "ready"} pairing={plannerPairing} onHide={close} />
+      <div className="flex flex-wrap gap-2">
+        {item.event.metadata?.plannerImportant !== true && <button type="button" className="drawer-action" aria-pressed={important}
+          disabled={plannerPreferenceAccess !== "ready"} onClick={() => void writePlannerPreference("important:" + identity,
+            important ? null : { kind: "important", label: item.event.title })}>Important</button>}
+        <button type="button" className="drawer-action" aria-pressed={reminded}
+          disabled={item.event.allDay || !item.event.startAt || reminderSavingKey === reminderKey || reminderLoadingKeys.includes(reminderKey)}
+          onClick={() => void saveReminderPreferenceLocal({ sourceType: "calendar_event", sourceId, reminderMode: reminded ? "off" : "offset",
+            offsetAmount: reminded ? null : 1, offsetUnit: reminded ? null : "hours" })}>Remind 1h</button>
+        <button type="button" className="drawer-action" onClick={() => { close(); openPlannerEventEdit(item.event); }}>Open event editor</button>
+      </div>
+      {reminderErrorByKey[reminderKey] && <p role="status" className="drawer-meta">{reminderErrorByKey[reminderKey]}</p>}
+    </div>;
+  }
+
   function plannerDateItemTone(item: PlannerDateItem, date: string) {
     return `border-slate-900/10 text-slate-950 ${plannerPastSoftening(plannerItemTemporalState(item, clientToday, date))}`;
   }
@@ -10214,7 +10289,7 @@ useEffect(() => {
         </div>
       </nav>
 
-      <main data-intake-page={mode === "meds" && medsView === "tracker" && trackerSignal !== "alcohol" && trackerSignal !== "creatine" ? true : undefined} data-logger-month-page={mode === "logger" && loggerRangeMode === "month" ? true : undefined} data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
+      <main data-planner-desktop={mode === "planner" && isPlannerDesktop ? true : undefined} data-intake-page={mode === "meds" && medsView === "tracker" && trackerSignal !== "alcohol" && trackerSignal !== "creatine" ? true : undefined} data-logger-month-page={mode === "logger" && loggerRangeMode === "month" ? true : undefined} data-signals-page={mode === "meds" ? true : undefined} className={`min-h-screen pb-[var(--mobile-navigation-height)] transition-[margin] duration-200 md:pb-8 ${mode === "meds" ? "bg-[#F3F5F9]" : mode === "logger" || mode === "planner" ? "bg-[#F5F5F7]" : ""} ${sidebarCollapsed ? "md:ml-16" : "md:ml-60"}`}>
         <MobilePageHeader title={mode === "meds" && medsView === "lab" ? "Insights" : pageTitle} config={logoConfig} openSettings={() => setDashboardSettingsOpen(true)}>
           {mode === "meds" ? renderSignalsPageActions() : mode === "planner" ? addEventAction() : mode === "logger" ? logTimeAction() : addTaskAction()}
         </MobilePageHeader>
@@ -11014,7 +11089,16 @@ useEffect(() => {
               </details>
             ) : null}
           </>
-        ) : mode === "planner" ? (
+        ) : mode === "planner" ? isPlannerDesktop ? (
+          <PlannerDesktop view={plannerView} anchor={plannerAnchor} today={desktopPlannerNow ? localDateISO(new Date(desktopPlannerNow)) : clientToday || plannerAnchor}
+            now={desktopPlannerNow ?? clientNowMs} preferences={plannerPreferences} appearance={plannerAgendaAppearance}
+            getItems={getDesktopPlannerItems} setView={setPlannerView} setDate={setPlannerAnchorDate} move={movePlannerCurrentView}
+            add={() => openPlannerEventTypeChooser(plannerAnchor)} openTask={task => { setMode("list"); openPlannerTaskDeadlineEdit(task); }}
+            onOpenEvent={item => {
+              if (item.sourceType === "google_event") void ensureReminderPreferenceLoaded("google_event", item.event.id);
+              if (item.sourceType === "calendar_event") void ensureReminderPreferenceLoaded("calendar_event", item.event.recurrenceParentId ?? item.event.id);
+            }} eventActions={desktopPlannerEventActions} />
+        ) : (
           <MobilePeriodSwipe period={`${plannerView}:${plannerAnchor}`} shift={movePlannerCurrentView}
             className={`mx-auto min-w-0 ${plannerView === "day" ? "max-w-xl" : ""}`}>
             <header className="grid gap-2">
@@ -12806,19 +12890,7 @@ useEffect(() => {
       </Modal>
 
       <Modal open={Boolean(googleEventDetail)} title="Calendar event" ariaLabel="Calendar event" viewportCentered onClose={() => setGoogleEventDetail(null)}>
-        {googleEventDetail ? (() => {
-          const reminderKey = reminderPreferenceKey("google_event", googleEventDetail.id);
-          const reminder = reminderPreferences[reminderKey];
-          const reminded = reminder?.reminderMode === "offset" &&
-            (reminder.offsetUnit === "hours" && reminder.offsetAmount === 1 || reminder.offsetUnit === "minutes" && reminder.offsetAmount === 60);
-          return <ImportedEventPopup key={plannerIdentity({ sourceType: "google_event", event: googleEventDetail }).event}
-            event={googleEventDetail} preferences={plannerPreferences} ready={plannerPreferenceAccess === "ready"}
-            pairing={plannerPairing} save={writePlannerPreference} onHide={() => setGoogleEventDetail(null)}
-            reminded={reminded} reminderBusy={reminderSavingKey === reminderKey || reminderLoadingKeys.includes(reminderKey)}
-            reminderError={reminderErrorByKey[reminderKey] ?? null}
-            onReminder={() => void saveReminderPreferenceLocal({ sourceType: "google_event", sourceId: googleEventDetail.id,
-              reminderMode: reminded ? "off" : "offset", offsetAmount: reminded ? null : 1, offsetUnit: reminded ? null : "hours" })} />;
-        })() : null}
+        {googleEventDetail ? plannerImportedActions(googleEventDetail, () => setGoogleEventDetail(null)) : null}
       </Modal>
 
       <Modal open={plannerPreferencesOpen} title="Planner preferences" ariaLabel="Planner preferences" onClose={() => setPlannerPreferencesOpen(false)}>
