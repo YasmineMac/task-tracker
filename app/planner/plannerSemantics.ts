@@ -205,8 +205,13 @@ export function plannerIsContext(item: PlannerDateItem) {
       /\b(?:holidays in|public holidays|bank holidays)\b/.test(normalizePlannerTitle(item.event.calendarSummary ?? "")));
 }
 
+// A trip is anything typed "trip", or tagged Travel and not a flight (e.g. a city stay you re-categorised by hand).
+export function plannerIsTripLike(classification: Classification) {
+  return classification.type === "trip" || (classification.category === "travel" && classification.type !== "flight");
+}
+
 export function plannerIsMultiDayTrip(item: PlannerDateItem, classification: Classification) {
-  if (item.sourceType === "task_deadline" || classification.type !== "trip") return false;
+  if (item.sourceType === "task_deadline" || !plannerIsTripLike(classification)) return false;
   const { event } = item;
   if (event.allDay) return !!event.startDate && !!event.endDate && event.startDate < event.endDate;
   return !!event.startAt && !!event.endAt &&

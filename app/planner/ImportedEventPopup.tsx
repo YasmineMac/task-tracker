@@ -47,7 +47,8 @@ export function ImportedEventPopup({ event, preferences, ready, pairing, save, o
   async function chooseCategory(category: SemanticCategory) {
     setNote(""); setBusy(true);
     try {
-      const value = { category, type: classification.type };
+      // Choosing Travel makes it a trip (unless it's a flight), so it gets the passive trip styling and icon.
+      const value = { category, type: category === "travel" && classification.type !== "flight" ? "trip" as const : classification.type };
       if (!await save("event:" + identity, { kind: "event", label: title, classification: value })) {
         setNote("Can’t save this category yet."); return;
       }

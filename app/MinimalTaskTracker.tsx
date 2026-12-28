@@ -202,7 +202,7 @@ import { plannerTripBackground, plannerTripInk } from "./planner/plannerAppearan
 import { PlannerYearTimeline } from "./planner/PlannerYearTimeline";
 import { PlannerMobileMonth } from "./planner/PlannerMobileMonth";
 import { PlannerCategoryIcon, PlannerClassificationEditor, PlannerPreferenceSettings, PlannerSemanticIcon } from "./planner/PlannerClassification";
-import { classifyPlannerItem, plannerForeground, plannerStrategic, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences, type SemanticCategory } from "./planner/plannerSemantics";
+import { classifyPlannerItem, plannerForeground, plannerStrategic, plannerHidden, plannerIsContext, plannerIsMultiDayTrip, plannerIsTripLike, plannerIdentity, PLANNER_CATEGORIES, type PlannerPreference, type PlannerPreferences, type SemanticCategory } from "./planner/plannerSemantics";
 import { loadPlannerPreferences, savePlannerPreference, type PlannerPreferenceAccess } from "./planner/plannerPreferenceStore";
 import {
   deleteMedicationEntry,
@@ -10089,7 +10089,7 @@ useEffect(() => {
                   >
                     {weekSpans.map((span, index) => {
                       const timingLabel = plannerItemTimingLabel(span.item);
-                      const isTrip = plannerItemClassification(span.item).type === "trip";
+                      const isTrip = plannerIsTripLike(plannerItemClassification(span.item));
                       return (
                         <button
                           key={plannerAllDaySpanKey(span, `${grid.month.id}-month-${weekIndex}`)}
@@ -11214,7 +11214,7 @@ useEffect(() => {
                           >
                             {plannerWeekAllDaySpans.map((span, index) => {
                               const timingLabel = plannerItemTimingLabel(span.item);
-                              const isTrip = plannerItemClassification(span.item).type === "trip";
+                              const isTrip = plannerIsTripLike(plannerItemClassification(span.item));
                               return (
                                 <button
                                   key={plannerAllDaySpanKey(span, "week")}
