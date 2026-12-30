@@ -1,8 +1,10 @@
-const assert = require("node:assert/strict");
-const { test } = require("node:test");
-const { readFileSync } = require("node:fs");
-const path = require("node:path");
-const ts = require("typescript");
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+
+const __dirname = import.meta.dirname;
 
 function load(file) {
   const output = {};

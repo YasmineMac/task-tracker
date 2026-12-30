@@ -24,7 +24,7 @@ import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type 
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
 
 import { LoggerCaptureV2, LoggerLiveDock, contractLoggerCapture, type CaptureSubmission } from "./logger/LoggerCaptureV2";
-import { capturedLog, logStart, restoredAfterFinish, wallDate, wallTime, type CaptureMode } from "./logger/loggerCaptureV2";
+import { capturedLog, restoredAfterFinish, wallDate, wallTime, type CaptureMode } from "./logger/loggerCaptureV2";
 import { LoggerYearView } from "./logger/LoggerYearView";
 import { indexLiveLoggerDays } from "./timeLogStore/loggerDay";
 import { LoggerDayView, LiveSessionCard, useSessionClock } from "./logger/LoggerDayView";
