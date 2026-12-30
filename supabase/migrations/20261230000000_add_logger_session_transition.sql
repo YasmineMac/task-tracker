@@ -19,7 +19,8 @@ begin
   opened := jsonb_populate_record(null::public.time_logs, opened_log);
   if opened.sync_code is distinct from workspace or opened.id is null or opened.task_id is null
      or opened.hours is not null or opened.end_date is not null or opened.end_time is not null
-     or opened.timing->>'start' is null or opened.timing->>'end' is not null then
+     or opened.timing->>'start' is null or opened.timing->>'end' is not null
+     or not exists (select 1 from public.tasks where id = opened.task_id and sync_code = workspace) then
     return false;
   end if;
 

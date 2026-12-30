@@ -25,6 +25,12 @@ test("atomic start, switch and undo preserve scope and roll back failed inserts"
   try {
     await db.exec(`
       create role anon; create role authenticated;
+      create table public.tasks (id uuid primary key, sync_code text not null);
+      insert into public.tasks values
+        ('e0000000-0000-4000-8000-000000000001','fixture'),
+        ('e0000000-0000-4000-8000-000000000002','fixture'),
+        ('e0000000-0000-4000-8000-000000000003','another');
+      grant select on public.tasks to anon;
       create table public.time_logs (
         id uuid primary key, sync_code text not null, task_id uuid not null, date date not null,
         start_time time not null, end_date date, end_time time, hours numeric, note text,
@@ -39,6 +45,7 @@ test("atomic start, switch and undo preserve scope and roll back failed inserts"
     await db.exec(readFileSync(timing,"utf8"));
     await db.exec(readFileSync(migration,"utf8"));
     await db.exec("set role anon; set pineapple.test_workspace = 'fixture'");
+    assert.equal(await run("start",null,null,{...first,task_id:"e0000000-0000-4000-8000-000000000003"}),false);
     assert.equal(await run("start",null,null,first),true);
     assert.equal(await run("start",null,null,next),false);
     assert.equal(await run("switch",{...first,note:"stale"},finished,next),false);
@@ -52,6 +59,6 @@ test("atomic start, switch and undo preserve scope and roll back failed inserts"
       [closedNext.end_date,closedNext.end_time,closedNext.timing,next.id]);
     assert.equal(await run("undo",closedNext,null,next),true);
     assert.equal((await db.query("select count(*)::int as count from time_logs where hours is null")).rows[0].count,1);
-    await assert.rejects(run("start",null,null,{...first,sync_code:"another",id:"f0000000-0000-4000-8000-000000000003"},"another"));
+    await assert.rejects(run("start",null,null,{...first,task_id:"e0000000-0000-4000-8000-000000000003",sync_code:"another",id:"f0000000-0000-4000-8000-000000000003"},"another"));
   } finally { await db.close(); }
 });
