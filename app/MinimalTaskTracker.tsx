@@ -23,6 +23,8 @@ import { PhaseBars } from "./signals/PhaseBars";
 import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
 
+import { LoggerCaptureV2, LoggerLiveDock, contractLoggerCapture, type CaptureSubmission } from "./logger/LoggerCaptureV2";
+import { capturedLog, logStart, restoredAfterFinish, wallDate, wallTime, type CaptureMode } from "./logger/loggerCaptureV2";
 import { LoggerYearView } from "./logger/LoggerYearView";
 import { indexLiveLoggerDays } from "./timeLogStore/loggerDay";
 import { LoggerDayView, LiveSessionCard, useSessionClock } from "./logger/LoggerDayView";
@@ -142,6 +144,7 @@ import {
   loadTimeLogs,
   saveTimeLog as saveSupabaseTimeLog,
   updateTimeLogIfUnchanged,
+  transitionLoggerSession,
   deleteTimeLogIfUnchanged,
 } from "./timeLogStore/supabaseTimeLogStore";
 import {
@@ -287,6 +290,15 @@ const ATTENTION_CATEGORY_SCOPE_KEY = isDemoMode
   ? "task_tracker_demo_attention_category_scope_v1"
   : "yasmine_attention_category_scope_v1";
 const SYNC_CODE = isDemoMode ? "DEMO-TASKS" : "YAS-TEST-001";
+
+const mobileCaptureQuery = "(max-width: 767px)";
+function subscribeMobileCapture(change: () => void) {
+  const query = window.matchMedia(mobileCaptureQuery);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
+const mobileCaptureSnapshot = () => window.matchMedia(mobileCaptureQuery).matches;
+const mobileCaptureServerSnapshot = () => false;
 
 const desktopPlannerQuery = "(min-width: 1024px)";
 function subscribePlannerDesktop(change: () => void) {
@@ -5663,6 +5675,14 @@ async function unsubscribeFromPushNotifications() {
 
   // Time log modal state
   const [logOpen, setLogOpen] = useState(false);
+  const mobileCapture = useSyncExternalStore(subscribeMobileCapture, mobileCaptureSnapshot, mobileCaptureServerSnapshot);
+  const [sculptCapture, setSculptCapture] = useState<{ mode: CaptureMode; taskId: string; date: string; active?: TimeLog } | null>(null);
+  const [finishedMobile, setFinishedMobile] = useState<{ before: TimeLog; after: TimeLog } | null>(null);
+  useEffect(() => {
+    if (!finishedMobile) return;
+    const timer = window.setTimeout(() => setFinishedMobile(null), 12000);
+    return () => window.clearTimeout(timer);
+  }, [finishedMobile]);
   const [loggerOnlyTasks, setLoggerOnlyTasks] = useState<Task[]>([]);
   const [loggerOnlyReady, setLoggerOnlyReady] = useState(false);
   const [loggerTaskSaving, setLoggerTaskSaving] = useState(false);
@@ -5686,6 +5706,33 @@ async function unsubscribeFromPushNotifications() {
   const [pausingOpenLogId, setPausingOpenLogId] = useState<string | null>(null);
   const [timeLogPauseSupported, setTimeLogPauseSupported] = useState(false);
   const openSessionActionLock = useRef(false);
+  useEffect(() => {
+    if (!mobileCapture || !timeLogsLoaded) return;
+    let active = true;
+    let loading = false;
+    async function refreshSessions() {
+      if (document.hidden || loading || logSubmitLock.current || openSessionActionLock.current) return;
+      loading = true;
+      const snapshot = timeLogsRef.current;
+      try {
+        const result = await loadTimeLogs(SYNC_CODE);
+        if (active && result.ok && timeLogsRef.current === snapshot &&
+            !logSubmitLock.current && !openSessionActionLock.current) {
+          timeLogsRef.current = result.logs;
+          setTimeLogPauseSupported(result.pauseSupported);
+          setTimeLogs(result.logs);
+        }
+      } finally { loading = false; }
+    }
+    const refresh = () => { void refreshSessions().catch(() => {}); };
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [mobileCapture, timeLogsLoaded]);
   const [deletingTimeLogId, setDeletingTimeLogId] = useState<string | null>(null);
   const [loggerActionError, setLoggerActionError] = useState<string | null>(null);
   const [loggerTaskFilter, setLoggerTaskFilter] = useState<string>("all");
@@ -7347,7 +7394,7 @@ useEffect(() => {
   const plannerWeekStart = plannerWeekDays[0] ?? plannerAnchor;
   const plannerWeekEnd = plannerWeekDays[6] ?? plannerAnchor;
   const desktopPlannerNow = useSessionClock(mode === "planner" && isPlannerDesktop, false);
-  const dashboardNow = useSessionClock(mode === "board", false) ?? clientNowMs;
+  const dashboardNow = useSessionClock(mode === "board", mobileCapture && timeLogs.some(isOpenTimeLog)) ?? clientNowMs;
   const dashboardToday = dashboardNow ? localDateISO(new Date(dashboardNow)) : clientToday;
   const [chosenDashboardDay, setChosenDashboardDay] = useState("");
   const dashboardDate = chosenDashboardDay || dashboardToday;
@@ -7766,6 +7813,8 @@ useEffect(() => {
   }, [timeLogs]);
 
   const loggerNow = useSessionClock(mode === "logger", openTimeLogs.length > 0);
+  const mobileLoggerNow = useSessionClock(mobileCapture && (Boolean(sculptCapture) || openTimeLogs.length > 0), true);
+  const activeMobileLog = openTimeLogs[0];
   const dashboardClosedIndex = useMemo(() => indexLoggerDays(mode === "board" ? closedTimeLogs : []), [closedTimeLogs, mode]);
   const dashboardLogs = useMemo(() => indexLiveLoggerDays(dashboardClosedIndex, mode === "board" ? openTimeLogs : [], dashboardNow || null), [dashboardClosedIndex, openTimeLogs, dashboardNow, mode]);
   const dashboardHours = timeLogsLoaded && labLoggerState !== "unavailable" && labLoggerState !== "loading"
@@ -7927,6 +7976,15 @@ useEffect(() => {
     const category = task && categoryById[task.courseId];
     return { task: task?.title ?? "Archived task", category: category ? categoryHeaderName(category) : "Unassigned",
       categoryId: category?.id, colour: assignedLoggerColour(category?.colour) ?? "#94a3b8" };
+  };
+  const mobileLoggerIdentity = (id: string) => {
+    const task = loggerTaskById[id];
+    const category = task && categoryById[task.courseId];
+    const Icon = category ? categoryIcon(category) : Timer;
+    return {
+      label: task?.title ?? "Archived task", category: category ? categoryHeaderName(category) : "Unassigned",
+      colour: assignedLoggerColour(category?.colour) ?? "#8491a5", icon: <Icon aria-hidden />,
+    };
   };
   const editLoggerSession = (log: TimeLog) => openLogTime(log.taskId, log.date, log);
   const loggerSessionBusy = Boolean(pausingOpenLogId || endingOpenLogId || deletingTimeLogId || logSaving);
@@ -8939,6 +8997,10 @@ useEffect(() => {
     pendingLogNow.current = null;
     pendingLoggerTask.current = null;
     setLoggerActionError(null);
+    if (mobileCapture && !log) {
+      setSculptCapture({ mode: activeMobileLog ? "completed" : "now", taskId: taskId ?? "", date });
+      return;
+    }
     const selectedTaskId = taskId ?? "";
     const existing = log ?? null;
     setEditingLogSnapshot(existing);
@@ -9225,7 +9287,102 @@ useEffect(() => {
     }
   }
 
-  async function endOpenTimeLogNow(log: TimeLog) {
+  function closeMobileCapture() {
+    if (logSubmitLock.current || loggerTaskSaveLock.current) return;
+    pendingLogId.current = null;
+    pendingLogNow.current = null;
+    pendingLoggerTask.current = null;
+    setLoggerActionError(null);
+    setSculptCapture(null);
+  }
+
+  function finishAt(log: TimeLog, instant: Date) {
+    const timed = establishLogTiming(log);
+    const date = wallDate(instant), time = wallTime(instant);
+    const working = calculateTimeLogWorkingDuration(timed, date, time, instant);
+    if (!working) return null;
+    return { ...timed, endDate: date, endTime: time, hours: working.hours, pausedAt: null,
+      pausedSeconds: working.pausedSeconds, ...("timing" in working ? { timing: working.timing } : {}) };
+  }
+
+  async function saveMobileCapture(value: CaptureSubmission) {
+    if (!sculptCapture || !timeLogsLoaded || logSubmitLock.current || openSessionActionLock.current || loggerTaskSaveLock.current) return;
+    const now = Date.now();
+    const prior = sculptCapture.active;
+    if ((!loggerTaskById[value.taskId] && value.mode !== "adjust") ||
+        (value.mode === "completed" && (value.end > now || value.end <= value.start)) ||
+        ((value.mode === "backdate" || value.mode === "adjust") && value.start >= now)) {
+      setLoggerActionError("Check the task and session times before saving.");
+      return;
+    }
+    logSubmitLock.current = true;
+    setLogSaving(true);
+    setLoggerActionError(null);
+    try {
+      if (value.mode === "adjust" && prior) {
+        const timed = establishLogTiming(prior);
+        const firstPause = timed.timing?.pauses[0]?.start ?? timed.pausedAt;
+        const workEnd = timed.pausedAt ? Date.parse(timed.pausedAt) : now;
+        if (!timed.timing || (firstPause && value.start > Date.parse(firstPause)) ||
+            value.start > workEnd - (timed.pausedSeconds ?? 0) * 1000) {
+          setLoggerActionError("The start must leave the recorded work and pauses intact.");
+          return;
+        }
+        const time = new Date(value.start);
+        const updated: TimeLog = { ...timed, date: wallDate(time), startTime: wallTime(time),
+          timing: { ...timed.timing, start: time.toISOString() } };
+        const result = await updateTimeLogIfUnchanged(SYNC_CODE, prior, updated);
+        if (!result.ok) { setLoggerActionError("The session could not be updated. Reload if it changed on another device."); return; }
+        setTimeLogs(logs => logs.map(log => log.id === prior.id ? result.log : log));
+      } else if (value.mode === "completed") {
+        const id = pendingLogId.current ?? (pendingLogId.current = createTimeLogId());
+        if (!await persistTimeLogDraft(capturedLog(id, value.taskId, value.start, value.end), null, null)) return;
+      } else {
+        const switching = value.mode === "switch";
+        if (switching ? !prior || activeMobileLog?.id !== prior.id || prior.taskId === value.taskId
+          : Boolean(activeMobileLog)) { setLoggerActionError("An active session already exists. Finish or switch it first."); return; }
+        const id = pendingLogId.current ?? (pendingLogId.current = createTimeLogId());
+        const startAt = value.mode === "backdate" ? value.start : now;
+        const next = capturedLog(id, value.taskId, startAt);
+        const finished = switching && prior ? finishAt(prior, new Date(now)) : null;
+        if (switching && !finished) { setLoggerActionError("The current session has no working time to save yet."); return; }
+        const result = await transitionLoggerSession(SYNC_CODE, switching ? "switch" : "start", next, prior, finished ?? undefined);
+        if (result !== "ok") {
+          setLoggerActionError(result === "unavailable" ? "The secure session transition is unavailable. Ask the workspace owner to enable it."
+            : result === "conflict" ? "An active session changed on another device. Reload before trying again."
+            : "Could not confirm the session. Reload before trying again.");
+          return;
+        }
+        setTimeLogs(logs => [next, ...logs.filter(log => log.id !== next.id).map(log => finished && log.id === finished.id ? finished : log)]);
+      }
+      if (value.mode === "now" || value.mode === "backdate" || value.mode === "switch") await contractLoggerCapture();
+      pendingLogId.current = null;
+      pendingLoggerTask.current = null;
+      setSculptCapture(null);
+      setFinishedMobile(null);
+    } catch {
+      setLoggerActionError("Could not confirm the session. Reload before trying again.");
+    } finally { logSubmitLock.current = false; setLogSaving(false); }
+  }
+
+  async function undoMobileFinish() {
+    if (!finishedMobile || activeMobileLog || logSubmitLock.current || openSessionActionLock.current) return;
+    const { before, after } = finishedMobile;
+    const restored = restoredAfterFinish(before, after, Date.now());
+    if (!restored) { setLoggerActionError("Could not restore this session safely."); return; }
+    logSubmitLock.current = true;
+    setLogSaving(true);
+    try {
+      const result = await transitionLoggerSession(SYNC_CODE, "undo", restored, after);
+      if (result !== "ok") { setLoggerActionError("Could not confirm Undo. Reload before retrying."); return; }
+      setTimeLogs(logs => logs.map(log => log.id === after.id ? restored : log));
+      setFinishedMobile(null);
+      setLoggerActionError(null);
+    } catch { setLoggerActionError("Could not confirm Undo. Reload before retrying."); }
+    finally { logSubmitLock.current = false; setLogSaving(false); }
+  }
+
+  async function endOpenTimeLogNow(log: TimeLog, showUndo = false) {
     if (openSessionActionLock.current || logSubmitLock.current) return;
 
     const now = new Date();
@@ -9258,6 +9415,7 @@ useEffect(() => {
         return;
       }
       setTimeLogs((prev) => prev.map((entry) => (entry.id === log.id ? result.log : entry)));
+      if (showUndo) setFinishedMobile({ before: log, after: result.log });
     } finally {
       openSessionActionLock.current = false;
       setEndingOpenLogId(null);
@@ -11587,7 +11745,7 @@ useEffect(() => {
               </div> : null}
             </header>
             {loggerActionError ? <p role="alert" className="rounded-2xl bg-rose-50 p-3 text-xs text-rose-700">{loggerActionError}</p> : null}
-            {openTimeLogs.map((log) => <LiveSessionCard key={log.id} log={log} now={loggerNow} identity={loggerIdentity}
+            {openTimeLogs.filter(log => !mobileCapture || log.id !== activeMobileLog?.id).map((log) => <LiveSessionCard key={log.id} log={log} now={loggerNow} identity={loggerIdentity}
               formatHours={formatLoggedTime} busy={loggerSessionBusy} canPause={timeLogPauseSupported}
               onPause={pauseOrResumeTimeLog} onStop={endOpenTimeLogNow} />)}
             {loggerRangeMode === "day" ? (
@@ -13738,6 +13896,32 @@ useEffect(() => {
         {alcoholReadDetail ? <div className="grid gap-3"><h2 className="text-2xl font-bold">{alcoholReadDetail.drinkType}</h2><p>{alcoholReadDetail.quantity} drinks{alcoholReadDetail.alcoholUnits != null ? ` · ${alcoholReadDetail.alcoholUnits} UK units` : ""}</p><p className="text-sm text-slate-600">{new Date(alcoholReadDetail.startedAt).toLocaleString()}{alcoholReadDetail.endedAt ? ` → ${new Date(alcoholReadDetail.endedAt).toLocaleString()}` : ""}</p></div> : null}
       </Modal>
       {mode === "meds" && feelingsToast ? <div role="status" className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-2 text-sm text-white">{feelingsToast}{undoFeelingId ? <button type="button" className="min-h-11 px-2 font-semibold" onClick={async () => { const id = undoFeelingId; if (await deleteMedicationEntry(id, SYNC_CODE, "observation")) { setMedicationEntries(current => current.filter(entry => entry.id !== id)); setUndoFeelingId(null); setFeelingsToast("Logging undone"); } else setFeelingsToast("Could not undo. Try again."); }}>Undo</button> : <button type="button" className="min-h-11 px-2" onClick={() => setFeelingsToast("")}>Close</button>}</div> : null}
+
+      {mobileCapture && <LoggerLiveDock session={activeMobileLog} finished={finishedMobile?.after}
+        now={mobileLoggerNow ?? clientNowMs} identity={mobileLoggerIdentity} busy={loggerSessionBusy} pauseSupported={timeLogPauseSupported}
+        open={() => openLogTime()} error={sculptCapture || logOpen ? null : loggerActionError}
+        pause={() => { if (activeMobileLog) void pauseOrResumeTimeLog(activeMobileLog); }}
+        change={() => {
+          if (!activeMobileLog) return;
+          pendingLogId.current = null; setLoggerActionError(null);
+          setSculptCapture({ mode: "switch", taskId: activeMobileLog.taskId, date: activeMobileLog.date, active: activeMobileLog });
+        }}
+        adjust={() => {
+          if (!activeMobileLog) return;
+          setLoggerActionError(null);
+          setSculptCapture({ mode: "adjust", taskId: activeMobileLog.taskId, date: activeMobileLog.date, active: activeMobileLog });
+        }}
+        finish={() => { if (activeMobileLog) void endOpenTimeLogNow(activeMobileLog, true); }}
+        undo={() => void undoMobileFinish()} dismiss={() => setFinishedMobile(null)} />}
+      {mobileCapture && sculptCapture && <LoggerCaptureV2 initialMode={sculptCapture.mode} initialTask={sculptCapture.taskId}
+        initialDate={sculptCapture.date} active={sculptCapture.active}
+        tasks={logTaskOptions.some(task => task.id === sculptCapture.taskId) ? logTaskOptions
+          : [...logTaskOptions, ...loggerAllTasks.filter(task => task.id === sculptCapture.taskId && !task.deletedAt)]} logs={timeLogs}
+        identity={mobileLoggerIdentity} now={mobileLoggerNow ?? (clientNowMs || Date.now())}
+        busy={logSaving || loggerTaskSaving || !timeLogsLoaded} error={loggerActionError} close={closeMobileCapture}
+        submit={value => void saveMobileCapture(value)}
+        createCategories={categories.filter(category => !category.archived).map(category => ({ id: category.id, label: categoryHeaderName(category) }))}
+        createTask={loggerOnlyReady ? async (title, category) => (await addLoggerTask(title, category))?.id ?? null : undefined} />}
 
       {/* Log Time modal */}
       <Modal open={logOpen} title={logModalTitle} ariaLabel="Logger entry" keyboardSafe viewportCentered loggerCapture={loggerCapture}
