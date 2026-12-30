@@ -58,7 +58,15 @@ export function DashboardToday({ date, now, today, shift, resetDate, items, plan
             <ChevronDown size={14} aria-hidden className={expanded ? "rotate-180" : ""} />
           </button>
         </div>
-        <div className="mt-1 text-xl font-semibold">{date ? dayTitle.format(new Date(`${date}T12:00:00`)) : "Today"}</div>
+        <div className="mt-1 hidden text-xl font-semibold md:block">{date ? dayTitle.format(new Date(`${date}T12:00:00`)) : "Today"}</div>
+        <div role="group" aria-label="Dashboard date" className="flex min-w-0 flex-wrap items-center gap-x-1 md:hidden">
+          <button type="button" aria-label="Previous Dashboard day" disabled={!date} onClick={() => shift(-1)}
+            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10"><ChevronLeft size={17} aria-hidden /></button>
+          <span aria-live="polite" className="min-w-0 text-base font-semibold">{date ? dayTitle.format(new Date(`${date}T12:00:00`)) : "Today"}</span>
+          <button type="button" aria-label="Next Dashboard day" disabled={!date} onClick={() => shift(1)}
+            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10"><ChevronRight size={17} aria-hidden /></button>
+          {!viewingToday ? <button type="button" onClick={resetDate} className="min-h-9 rounded-full bg-white/15 px-2.5 text-xs font-medium">Today</button> : null}
+        </div>
         <div className="relative mt-3 h-4 rounded-full bg-white/15" role="img" aria-label={`Today's timeline, ${agenda?.timed.length ?? 0} scheduled events`}>
           {agenda?.timed.map(({ item, start, end }, index) => <span key={index} className="absolute inset-y-0 rounded-sm" style={{ left: `${Math.min(start, 1438) / 14.4}%`, width: `${Math.max(2, end - start) / 14.4}%`, backgroundColor: appearance(item).colour }} />)}
           {now && viewingToday ? <span data-dashboard-time-marker className="absolute -inset-y-1 w-0.5 rounded bg-white" style={{ left: `${minute / 14.4}%` }} /> : null}
