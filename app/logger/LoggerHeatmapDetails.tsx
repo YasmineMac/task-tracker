@@ -3,8 +3,8 @@ import type { DaySession } from "../timeLogStore/loggerTimeline";
 import type { TimeLog } from "../taskStore/taskTypes";
 import type { LoggerIdentity } from "./LoggerVisuals";
 
-export function heatmapBackground(hours: number, colour?: string) {
-  return `color-mix(in srgb, ${colour ?? "#65768a"} ${monthHeatIntensity(hours) * 100}%, #edf0f3)`;
+export function heatmapBackground(hours: number, colour?: string, base = "#edf0f3") {
+  return `color-mix(in srgb, ${colour ?? "#65768a"} ${monthHeatIntensity(hours) * 100}%, ${base})`;
 }
 
 const dateLabel = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "short", year: "numeric" });

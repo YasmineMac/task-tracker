@@ -15,7 +15,7 @@ const drinkTypes = {
   cola: ["Cola", "#FD925E", CupSoda], other: ["Other", "#8293B9", Coffee],
 } as const;
 const medColours = [["#5FA9FF", "#2563B8"], ["#FCB100", "#C98A00"], ["#A88DE8", "#664BB1"], ["#69CFC3", "#257E75"]] as const;
-const views = [["Calendar", CalendarDays], ["Day dial", Clock], ["Trend", TrendingUp], ["Breakdown", ChartPie]] as const;
+const views = [["Heatmap", CalendarDays], ["Day dial", Clock], ["Trend", TrendingUp], ["Breakdown", ChartPie]] as const;
 const scales: IntakeScale[] = ["Days", "Weeks", "Months"];
 const mg = (amount: number) => `${Math.round(amount * 10) / 10} mg`;
 const polar = (radius: number, minutes: number) => {
@@ -222,7 +222,7 @@ function IntakeTrend({ dates, selectedMonth, days, caffeine, palette, baseline, 
 export function IntakeTracker({ caffeine, entries, today, log, edit }: {
   caffeine: boolean; entries: IntakePoint[]; today: string; log: (medicine?: string) => void; edit: (id: string) => void;
 }) {
-  const [view, setView] = useState<typeof views[number][0]>("Calendar");
+  const [view, setView] = useState<typeof views[number][0]>("Heatmap");
   const [month, setMonth] = useState(() => firstOfMonth(today));
   const [selected, setSelected] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -294,7 +294,7 @@ export function IntakeTracker({ caffeine, entries, today, log, edit }: {
       aria-pressed={view === name} onClick={() => setView(name)}><Icon aria-hidden />{name === "Breakdown" ? caffeine ? "Types" : "Doses" : name}</button>)}</div>
     <div className="stage" ref={stage}><div ref={pane}>
       <section className="card enter" key={`${view}:${month}:${medicine}`} aria-label={view}>
-        {view === "Calendar" ? <>
+        {view === "Heatmap" ? <>
           <h2>{caffeine ? "Caffeine per day" : medicine ?? "Meds"} <small>tap a day</small></h2>
           <div className="cal">
             {["M","T","W","T","F","S","S"].map((label, index) => <span className="wd" key={index}>{label}</span>)}
@@ -307,9 +307,8 @@ export function IntakeTracker({ caffeine, entries, today, log, edit }: {
               const shade = dose > 0 ? caffeine ? brown[level] : palette[dose > baseline ? 1 : 0] : undefined;
               return <button key={date} type="button" disabled={future} className={`cell ${future ? "fut" : day?.missed ? "miss" : shade ? "" : "none"}`}
                 aria-label={`${dateText(date)}${day?.missed ? ", missed" : dose > 0 ? `, ${mg(dose)}` : ""}`}
-                onClick={() => openDay(date)} style={{ animationDelay: `${index * 12}ms`, backgroundColor: future ? undefined : shade,
-                  color: !future && shade ? caffeine && level < 3 ? "#394151" : "#fff" : undefined }}>
-                {Number(date.slice(-2))}
+                onClick={() => openDay(date)} style={{ animationDelay: `${index * 12}ms`, color: shade }}>
+                {!future ? <span className="intake-heat-dot" aria-hidden /> : null}
                 {!future && caffeine && dose > intakeGuide ? <span className="dot" aria-label="Over 400 mg" /> : null}
               </button>;
             })}
