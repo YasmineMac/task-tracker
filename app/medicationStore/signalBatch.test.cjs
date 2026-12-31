@@ -27,6 +27,7 @@ function loadModule(name, dependencies = {}) {
 const types = loadModule("medicationTypes.ts");
 const signalsPages = loadModule("../signalEntryStore/readSignalsPages.ts");
 const batchApi = loadModule("signalBatch.ts", { "./medicationTypes": types });
+const shortcutApi = loadModule("../signals/intakeShortcuts.ts");
 const timestamp = "2026-11-19T13:20:00.123Z";
 const create = (selected, grams = 5, coffee = null) => batchApi.createSignalBatch(timestamp, selected, grams, coffee);
 const coffee = { drinkId: "iced_latte", label: "Iced latte", mg: 180, shots: 3 };
@@ -166,7 +167,7 @@ test("journal validation rejects malformed or mixed-timestamp batches", () => {
 // Shallow hook harness invokes the actual UI callbacks without a browser or production credentials.
 const uiSource = fs.readFileSync(path.join(__dirname, "../MinimalTaskTracker.tsx"), "utf8");
 const ast = ts.createSourceFile("signals.tsx", uiSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const functionNames = ["isValidISODate", "isoParts", "localDateISO", "timeInputFromTimestamp", "timeToMinutes", "medicationTimestampFromInputs", "signalTimestampFromInputs", "SignalTimestampInput", "SignalTimeKeypad", "signalColourMix", "CoffeeDrinkIcon", "MobileSignalSelection"];
+const functionNames = ["isValidISODate", "isoParts", "localDateISO", "timeInputFromTimestamp", "timeToMinutes", "medicationTimestampFromInputs", "signalTimestampFromInputs", "SignalTimestampInput", "IntakeShortcutPills", "SignalTimeKeypad", "signalColourMix", "CoffeeDrinkIcon", "MobileSignalSelection"];
 const definitions = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && functionNames.includes(node.name?.text));
 const presets = ast.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(ast) === "CAFFEINE_DRINK_DEFAULTS"));
 const selectableDrinks = ast.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(ast) === "SELECTABLE_CAFFEINE_DRINKS"));
@@ -179,7 +180,7 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   let cursor = 0;
   let effects = [];
   const context = {
-    React: require("react"), exports: {}, Date, Intl, Error, setTimeout: () => 0, clearTimeout() {}, ...batchApi,
+    React: require("react"), exports: {}, Date, Intl, Error, setTimeout: () => 0, clearTimeout() {}, ...batchApi, ...shortcutApi,
     SYNC_CODE: "TEST-SCOPE", PillIcon: "pill", Plus: "plus", ChevronLeft: "back", Check: "check", Dumbbell: "dumbbell", Coffee: "coffee", Zap: "zap", Clock3: "clock", Delete: "backspace-icon", Field: "field", Modal: "modal",
     saveMedicationEntry: save,
     formatMedicationTime: timestamp => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -209,14 +210,14 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   let date = "2026-11-19", time = "14:20";
   function render() {
     cursor = 0; effects = [];
-    const tree = context[component](component === "MobileSignalSelection" ? { recentCoffeeIds, onSaved, loggedToday } : { date, time, onChange(d, t) { date = d; time = t; } });
+    const tree = context[component](component === "MobileSignalSelection" ? { recentCoffeeIds, onSaved, loggedToday } : { date, time, kind: "medication", onResolved() {}, onChange(d, t) { date = d; time = t; } });
     effects.forEach((effect) => effect());
     return tree;
   }
   function nodes(tree, output = []) {
     if (tree && typeof tree === "object") {
       if (tree.type === "modal" && !tree.props.open) return output;
-      if (tree.type === context.QuickLogTile) return nodes(context.QuickLogTile(tree.props), output);
+      if (tree.type === context.QuickLogTile || tree.type === context.IntakeShortcutPills) return nodes(tree.type(tree.props), output);
       output.push(tree);
       [].concat(tree.props?.children || []).flat(Infinity).forEach((child) => nodes(child, output));
       if (tree.props?.footer) nodes(tree.props.footer, output);
@@ -240,7 +241,11 @@ test("Log now double-click is locked; confirmed success clears only after comple
   const saved = [];
   const ui = harness({ save: (entry) => { writes.push(entry); return new Promise((resolve) => { release = resolve; }); }, onSaved: (entry) => saved.push(entry) });
   ui.click("Vyvanse");
-  const action = ui.button("Log now").props.onClick;
+  ui.click("Log now");
+  assert.equal(writes.length, 0);
+  ui.click("10m ago");
+  assert.equal(writes.length, 0);
+  const action = ui.button("Confirm").props.onClick;
   action(); action();
   assert.equal(writes.length, 1);
   assert.equal(saved.length, 0);
@@ -270,7 +275,7 @@ test("Log time saves nothing before Confirm and uses its exact timestamp for all
 test("UI partial failure retains selection; refresh retries only failed UUID", async () => {
   const storage = new Map(), writes = [], confirmed = [];
   const ui = harness({ storage, save: async (entry) => { writes.push(entry.id); return entry.medication !== "Prozac"; }, onSaved: (entry) => confirmed.push(entry) });
-  ui.click("Vyvanse"); ui.click("Fluoxetine"); ui.click("Log now"); await tick();
+  ui.click("Vyvanse"); ui.click("Fluoxetine"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(confirmed.length, 1);
   assert(ui.button("Fluoxetine").props["aria-pressed"]);
   assert(ui.nodes(ui.render()).some((node) => node.props?.role === "alert"));
@@ -318,7 +323,7 @@ test("storage failure blocks writes rather than losing retry identity", async ()
   const storage = new Map();
   storage.set = () => { throw new Error("Quota exceeded"); };
   const ui = harness({ storage, save: async () => { writes++; return true; } });
-  ui.click("Vyvanse"); ui.click("Log now"); await tick();
+  ui.click("Vyvanse"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes, 0);
   assert(ui.button("Vyvanse").props["aria-pressed"]);
   assert(ui.nodes(ui.render()).some((node) => node.props?.role === "alert"));
@@ -328,7 +333,7 @@ test("a failed save never updates local confirmed data or clears selections", as
   let succeeds = false;
   const writes = [], local = [];
   const ui = harness({ save: async (entry) => { writes.push(entry); return succeeds; }, onSaved: (entry) => local.push(entry) });
-  ui.click("Fluoxetine"); ui.click("Log now"); await tick();
+  ui.click("Fluoxetine"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(local.length, 0);
   assert(ui.button("Fluoxetine").props["aria-pressed"]);
   assert(!ui.text(ui.render()).includes("Logged 1 entry"));
@@ -354,7 +359,7 @@ test("mobile Creatine logs 3.4 g immediately without a quantity input", async ()
   ui.click("Creatine");
   assert.equal(ui.nodes(ui.render()).filter((node) => node.type === "input").length, 0);
   assert(!ui.text(ui.render()).includes("Creatine (g)"));
-  ui.click("Log now"); await tick();
+  ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].medication, "Creatine");
   assert.equal(writes[0].amount, 3.4);
@@ -368,7 +373,7 @@ test("non-espresso coffee saves its serving preset without invented shots", asyn
   const inputs = ui.nodes(ui.render()).filter((node) => node.type === "input");
   assert.equal(inputs.length, 0);
   assert(!ui.text(ui.render()).includes("One serving"));
-  ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+  ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes[0].amount, 70);
   assert.equal(writes[0].metadata.shots, null);
   assert.equal(writes[0].metadata.servings, 1);
@@ -382,7 +387,7 @@ test("another tab's pending journal is not overwritten by a new save", async () 
   const other = create(["Prozac"]);
   const original = JSON.stringify(other);
   ui.storage.set("pineapple_signals_pending_v1_TEST-SCOPE", original);
-  ui.click("Log now"); await tick();
+  ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes, 0);
   assert.equal(ui.storage.get("pineapple_signals_pending_v1_TEST-SCOPE"), original);
 });
@@ -542,7 +547,7 @@ test("full coffee library returns to quick tiles without losing drink or custom 
   assert.equal(ui.nodes(ui.render()).find((node) => node.type === "input" && node.props?.["aria-label"] === "Number of shots").props.value, "4");
   ui.click("Back to quick coffees"); ui.click("Confirm coffee");
   assert.equal(writes.length, 0);
-  ui.click("Log now"); await tick();
+  ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].metadata.drinkType, "flat_white");
   assert.equal(writes[0].amount, 260);
@@ -597,7 +602,7 @@ test("coffee popup keeps the Dashboard selectable beneath it and closing cannot 
   ui.click("Coffee"); ui.click("Iced latte"); ui.click("Confirm coffee");
   assert.equal(writes.length, 0);
   assert(ui.button("Coffee").props["aria-pressed"]);
-  ui.click("Log now"); await tick();
+  ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes.length, 2);
   assert.equal(writes[0].timestamp, writes[1].timestamp);
 });
@@ -632,7 +637,7 @@ test("one, two and three shots derive caffeine using the selected preset and per
     const db = transport();
     const ui = harness({ save: db.save });
     ui.click("Coffee"); ui.click("Custom"); ui.click("Iced latte"); ui.click(`${shots} ${shots === 1 ? "shot" : "shots"}`);
-    ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+    ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
     const loaded = await db.load();
     assert.equal(loaded.entries.length, 1);
     assert.equal(loaded.entries[0].amount, 65 * shots);
@@ -657,7 +662,7 @@ test("Custom shot selector supports editable counts and rejects invalid counts",
   ui.click("Confirm coffee"); ui.click("Coffee"); ui.click("Coffee");
   ui.click("Custom"); ui.click("Espresso"); customCount();
   input().props.onChange({ target: { value: "4" } });
-  ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+  ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes[0].amount, 260);
   assert.equal(writes[0].metadata.shots, 4);
 });
@@ -668,7 +673,7 @@ test("switching from espresso to a serving-based drink removes shot controls and
   ui.click("Coffee"); ui.click("Custom"); ui.click("Espresso"); ui.click("3 shots"); ui.click("Homemade coffee");
   assert(!ui.nodes(ui.render()).some((node) => node.props?.["aria-label"] === "Espresso shots"));
   assert.equal(ui.nodes(ui.render()).filter((node) => node.type === "input").length, 0);
-  ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+  ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes[0].amount, 125);
   assert.equal(writes[0].metadata.shots, null);
   assert.equal(writes[0].metadata.servings, 1);
@@ -681,7 +686,7 @@ for (const [label, preset] of [["Homemade coffee", 125], ["Matcha latte", 70]]) 
       const ui = harness({ save: async (entry) => { writes.push(entry); return true; } });
       ui.click("Coffee"); ui.click("Custom"); ui.click(label);
       ui.click(`${count} ${count === 1 ? "serving" : "servings"}`);
-      ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+      ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
       assert.equal(writes[0].amount, preset * count);
       assert.equal(writes[0].metadata.shots, null);
       assert.equal(writes[0].metadata.servings, count);
@@ -1204,7 +1209,7 @@ test("selecting espresso-based drinks starts at the approved shot count", async 
     const ui = harness({ save: async (entry) => { writes.push(entry); return true; } });
     ui.click("Coffee"); ui.click("Custom"); ui.click(label);
     assert(ui.button(shots === 1 ? "1 shot" : "2 shots").props["aria-pressed"], label);
-    ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+    ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
     assert.equal(writes[0].metadata.shots, shots, label);
     assert.equal(writes[0].amount, 65 * shots, label);
   }
@@ -1218,7 +1223,7 @@ test("Custom coffee requires a manual amount and records no shot or serving coun
   assert(!ui.nodes(ui.render()).some((node) => node.props?.["aria-label"] === "Number of shots"));
   const amount = ui.nodes(ui.render()).find((node) => node.type === "input");
   amount.props.onChange({ target: { value: "82.5" } });
-  ui.click("Confirm coffee"); ui.click("Log now"); await tick();
+  ui.click("Confirm coffee"); ui.click("Log now"); ui.click("Confirm"); await tick();
   assert.equal(writes[0].amount, 82.5);
   assert.equal(writes[0].metadata.shots, null);
   assert.equal(writes[0].metadata.servings, undefined);
