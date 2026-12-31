@@ -120,7 +120,7 @@ function InsightsMatrix({ days, measures }: { days: InsightDay[]; measures: Insi
   const top = cells.filter(cell => cell.result && !cell.obvious && cell.strength !== 0)
     .sort((a,b) => Math.abs(b.strength) - Math.abs(a.strength)).slice(0,2);
   const [selected,setSelected] = useState<string | null>(null);
-  const active = cells.find(cell => cell.key === selected) ?? top[0];
+  const active = cells.find(cell => cell.key === selected);
   const sentence = !active?.result ? selected || !cells.some(cell => cell.result) ? enoughDays : "No difference in the eligible comparisons." : active.obvious ? "Link: coffee after 2pm is included in the daily coffee count."
     : active.strength === 0 ? `No difference in logged ${active.column.label.toLowerCase()} between these groups.`
     : `Link: ${active.row.condition ?? `On days with more ${active.row.label.toLowerCase()}`}, you tend to ${active.column.layer === "work"
@@ -140,12 +140,16 @@ function InsightsMatrix({ days, measures }: { days: InsightDay[]; measures: Insi
             if (!cell) return <span key={key} />;
             return <button key={key} type="button" className={`mc${cell.obvious ? " ob" : ""}${top.includes(cell) ? " hot" : ""}${active?.key === key ? " on" : ""}`}
               aria-label={`${measure.label} and ${column.label}${cell.result ? "" : ": " + enoughDays}`}
-              onFocus={() => setSelected(key)} onPointerEnter={event => { if (event.pointerType === "mouse") setSelected(key); }} onClick={() => setSelected(key)}>
+              aria-pressed={active?.key === key} onClick={() => setSelected(current => current === key ? null : key)}>
               {cell.result ? <i style={{"--z":`${Math.min(100,34+Math.abs(cell.strength)*100)}%`,background:cell.strength > 0 ? palette.alc[1] : palette.work[1]} as CSSProperties} /> : null}
             </button>;
           })];
       })}
-    </div><p className="tip" aria-live="polite">{sentence}{active?.result ? <small className="block">{active.result.n} and {active.result.m} recorded days</small> : null}</p></div>
+    </div></div>
+    {active ? <div className="tip" onKeyDown={event => { if (event.key === "Escape") setSelected(null); }}>
+      <div aria-live="polite">{sentence}{active.result ? <small className="block">{active.result.n} and {active.result.m} recorded days</small> : null}</div>
+      <button type="button" onClick={() => setSelected(null)}>Dismiss</button>
+    </div> : null}
     <div className="mleg"><span><i style={{background:palette.alc[1]}} />rise together</span><span><i style={{background:palette.work[1]}} />opposite</span><span>bigger = stronger</span></div>
   </>;
 }

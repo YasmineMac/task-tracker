@@ -114,9 +114,9 @@ function HeatmapEntry({ date, monthStart, yearMonth, day, hours, future, today, 
       style={{ gridColumn: `${column} / span 3`, gridRow: 1 }} className="whitespace-nowrap text-left text-[9px] font-medium text-slate-600">
       {monthFormatter.format(day)} {yearMonth.slice(0, 4)}
     </button> : null}
-    <button type="button" data-heat-date={date} aria-label={label} title={label} aria-current={today ? "date" : undefined}
-      aria-pressed={picked} onClick={onPick}
+    <button type="button" data-heat-date={date} aria-label={future ? `${fullDate.format(day)}, future date` : label} title={label} aria-current={today ? "date" : undefined}
+      aria-pressed={picked} disabled={future} onClick={onPick}
       className={`size-3.5 rounded-[3px] ring-inset focus-visible:outline focus-visible:outline-2 aria-pressed:ring-2 aria-pressed:ring-slate-800 ${today ? "ring-1 ring-slate-800" : ""} ${future ? "opacity-45" : ""}`}
-      style={{ gridColumn: column, gridRow: row, backgroundColor: heatmapBackground(future ? 0 : hours, colour) }} />
+      style={{ gridColumn: column, gridRow: row, backgroundColor: future ? "transparent" : heatmapBackground(hours, colour, "var(--logger-year-heat-base, #edf0f3)") }} />
   </>;
 }

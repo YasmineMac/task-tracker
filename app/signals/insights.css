@@ -95,7 +95,8 @@
 .mx2 .mc{aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:var(--soft)}
 .mc.hot i{animation:insight-pop .5s backwards,insight-pulse 2.4s ease-in-out 1s infinite}
 .mc.ob{opacity:.6}
-.tip{position:absolute;z-index:5;width:220px;transform:translateY(-100%);background:var(--ink);color:var(--card);font-size:13px;line-height:1.35;padding:10px 12px;border-radius:14px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4);animation:insight-enter .25s;pointer-events:none}
+.tip{display:flex;align-items:start;justify-content:space-between;gap:8px;margin-top:10px;background:var(--empty);color:var(--ink);font-size:13px;line-height:1.35;padding:8px 10px;border-radius:14px}
+.tip button{min-height:36px;flex:none;padding-inline:4px;font-size:12px;font-weight:600}
 .tip b{font-weight:700}
 }
 :root[data-theme="dark"] [data-insights] {

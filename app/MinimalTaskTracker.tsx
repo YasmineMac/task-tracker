@@ -21,6 +21,7 @@ import { feelingReport, reportedIndicators, matrixColour, moodPhrase } from "./s
 import { liveEffectTimeline } from "./signals/liveEffects";
 import { PhaseBars } from "./signals/PhaseBars";
 import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
+import { caffeineIntakeShortcuts, medicationIntakeShortcuts, intakeShortcutTimestamp } from "./signals/intakeShortcuts";
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
 
 import { LoggerYearView } from "./logger/LoggerYearView";
@@ -2866,9 +2867,30 @@ function signalTimestampFromInputs(date: string, time: string) {
     && localDateISO(parsed) === date ? timestamp : null;
 }
 
-function SignalTimestampInput({ date, time, onChange }: {
-  date: string; time: string; onChange: (date: string, time: string) => void;
+function IntakeShortcutPills({ kind, selected, onPick }: {
+  kind: "medication" | "caffeine" | "mixed";
+  selected: number | "custom";
+  onPick: (choice: number | "custom") => void;
 }) {
+  const choices = kind === "caffeine" ? caffeineIntakeShortcuts
+    : kind === "mixed" ? medicationIntakeShortcuts.filter(([, value]) => value === 0 || value === 30)
+    : medicationIntakeShortcuts;
+  const style = "inline-flex min-h-10 items-center justify-center gap-1 rounded-full bg-slate-100 px-2 text-[11px] font-medium text-slate-700 aria-pressed:bg-slate-900 aria-pressed:text-white";
+  return <div className="flex flex-wrap gap-1" role="group" aria-label="Intake time shortcuts">
+    {choices.map(([label, value]) => <button key={value} type="button" aria-pressed={selected === value}
+      className={style} onClick={() => onPick(value)}>{label}</button>)}
+    <button type="button" aria-pressed={selected === "custom"} className={style} onClick={() => onPick("custom")}>
+      <Clock3 size={13} aria-hidden />Custom time
+    </button>
+  </div>;
+}
+
+function SignalTimestampInput({ date, time, kind, onChange, onResolved }: {
+  date: string; time: string; kind: "caffeine" | "medication" | "mixed";
+  onChange: (date: string, time: string) => void; onResolved: (value: string | null) => void;
+}) {
+  const [choice, setChoice] = useState<number | "custom">("custom");
+  const [resolved, setResolved] = useState<string | null>(null);
   const hour = Number(time.split(":")[0] || 0);
   const [period, setPeriod] = useState(hour >= 12 ? "PM" : "AM");
   const [clock, setClock] = useState("");
@@ -2887,23 +2909,28 @@ function SignalTimestampInput({ date, time, onChange }: {
     }
     onChange(date, `${String(Number(match[1]) % 12 + (nextPeriod === "PM" ? 12 : 0)).padStart(2, "0")}:${match[2]}`);
   }
-  const timestamp = signalTimestampFromInputs(date, time);
+  const timestamp = resolved ?? signalTimestampFromInputs(date, time);
   return <Field label="When">
-    <div className="flex flex-wrap gap-2">
-      {[{ label: "Now", minutes: 0 }, { label: "30m ago", minutes: 30 }, { label: "1h ago", minutes: 60 }].map(({ label, minutes }) =>
-        <button key={label} type="button" onClick={() => {
-          const chosen = new Date(Date.now() - minutes * 60000);
-          onChange(localDateISO(chosen), timeInputFromTimestamp(chosen.toISOString()));
-        }} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">{label}</button>)}
-    </div>
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_90px_64px] gap-2">
+    <IntakeShortcutPills kind={kind} selected={choice} onPick={value => {
+      setChoice(value);
+      if (value === "custom") {
+        setResolved(null);
+        onResolved(null);
+        return;
+      }
+      const instant = intakeShortcutTimestamp(value);
+      onChange(localDateISO(new Date(instant)), timeInputFromTimestamp(instant));
+      setResolved(instant);
+      onResolved(instant);
+    }} />
+    {choice === "custom" ? <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_90px_64px] gap-2">
       <input aria-label="Entry date" type="date" value={date} onChange={(e) => onChange(e.target.value, time)} className="h-11 min-w-0 rounded-xl border border-slate-200 px-2 text-sm" />
       <input aria-label="Time HH:MM" inputMode="numeric" placeholder="HH:MM" value={clock} maxLength={5} onChange={(e) => {
         const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
         updateClock(digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits);
       }} className="h-11 min-w-0 rounded-xl border border-slate-200 px-2 text-sm tabular-nums" />
       <select aria-label="AM or PM" value={period} onChange={(e) => { setPeriod(e.target.value); updateClock(clock, e.target.value); }} className="h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-1 text-sm"><option>AM</option><option>PM</option></select>
-    </div>
+    </div> : null}
     <div className="text-xs text-slate-500" aria-live="polite">{timestamp ? new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp)) : "Enter a valid local date and time."}</div>
   </Field>;
 }
@@ -2970,6 +2997,8 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
   const batchRef = useRef<SignalBatch | null>(null);
   const saveLock = useRef(false);
   const [timeOpen, setTimeOpen] = useState(false);
+  const [shortcut, setShortcut] = useState<number | "custom">(0);
+  const [shortcutTime, setShortcutTime] = useState<string | null>(null);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [undoEntries, setUndoEntries] = useState<MedicationEntry[]>([]);
@@ -3141,9 +3170,9 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
         })}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <button type="button" disabled={saving || Boolean(batch) || !storageReady || (!selected.length && !coffee)} onClick={() => void persistSelection(new Date().toISOString())} className="flex h-12 min-w-0 items-center justify-center gap-2 rounded-[22px] bg-[#0c2037] px-3 text-sm font-semibold text-white disabled:text-white/60"><Zap className="h-[18px] w-[18px]" aria-hidden />{saving ? "Saving..." : "Log now"}</button>
+        <button type="button" disabled={saving || Boolean(batch) || !storageReady || (!selected.length && !coffee)} onClick={() => { setShortcut(0); setShortcutTime(intakeShortcutTimestamp(0)); setTimeOpen(true); }} className="flex h-12 min-w-0 items-center justify-center gap-2 rounded-[22px] bg-[#0c2037] px-3 text-sm font-semibold text-white disabled:text-white/60"><Zap className="h-[18px] w-[18px]" aria-hidden />{saving ? "Saving..." : "Log now"}</button>
         <button type="button" disabled={saving || Boolean(batch) || !storageReady || (!selected.length && !coffee)} onClick={() => {
-          const now = new Date(); setDate(localDateISO(now)); setTime(timeInputFromTimestamp(now.toISOString())); setError(null); setMessage(""); setTimeOpen(true);
+          const now = new Date(); setDate(localDateISO(now)); setTime(timeInputFromTimestamp(now.toISOString())); setError(null); setMessage(""); setShortcut("custom"); setShortcutTime(null); setTimeOpen(true);
         }} className="flex h-12 min-w-0 items-center justify-center gap-2 rounded-[22px] border border-[#b7c3d4] bg-white px-3 text-sm font-semibold text-[#0c2037] disabled:text-slate-400"><Clock3 className="h-[18px] w-[18px]" aria-hidden />Log time</button>
       </div>
       {coffee && chosenCoffee ? <div className="mt-2 text-xs text-slate-500">{chosenCoffee.label}{coffee.shots ? ` · ${coffee.shots} shot${coffee.shots === 1 ? "" : "s"}` : ""}</div> : null}
@@ -3156,14 +3185,24 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
     <Modal open={timeOpen} title="Log time" ariaLabel="Log signals at time" signalsSheet compact keyboardSafe onClose={() => { if (!saveLock.current) setTimeOpen(false); }} footer={
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => setTimeOpen(false)} disabled={saving} className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm">Cancel</button>
-        <button type="button" disabled={saving || !signalTimestampFromInputs(date, time) || Date.parse(signalTimestampFromInputs(date, time)!) > Date.now()} onClick={() => {
-          const timestamp = signalTimestampFromInputs(date, time);
+        <button type="button" disabled={saving || !(shortcutTime ?? signalTimestampFromInputs(date, time)) || Date.parse((shortcutTime ?? signalTimestampFromInputs(date, time))!) > Date.now()} onClick={() => {
+          const timestamp = shortcutTime ?? signalTimestampFromInputs(date, time);
           if (timestamp && Date.parse(timestamp) <= Date.now()) void persistSelection(timestamp);
         }} className="min-h-11 rounded-lg bg-slate-900 px-4 text-sm text-white disabled:opacity-40">{saving ? "Saving..." : "Confirm"}</button>
       </div>
     }>
-      <button type="button" onClick={() => void persistSelection(new Date().toISOString())} disabled={saving} className="min-h-11 rounded-full px-3 text-sm">Now</button>
-      {timeOpen ? <SignalTimeKeypad date={date} time={time} onChange={(nextDate, nextTime) => { setDate(nextDate); setTime(nextTime); }} /> : null}
+      <IntakeShortcutPills kind={coffee ? selected.length ? "mixed" : "caffeine" : "medication"} selected={shortcut} onPick={choice => {
+        const now = new Date();
+        setShortcut(choice);
+        setShortcutTime(choice === "custom" ? null : intakeShortcutTimestamp(choice, now.getTime()));
+        setDate(localDateISO(now));
+        setTime(timeInputFromTimestamp(now.toISOString()));
+      }} />
+      {timeOpen && shortcut === "custom" ? <SignalTimeKeypad date={date} time={time} onChange={(nextDate, nextTime) => { setDate(nextDate); setTime(nextTime); }} /> : null}
+      <p className="mt-2 text-xs text-slate-600" aria-live="polite">{(() => {
+        const instant = shortcutTime ?? signalTimestampFromInputs(date, time);
+        return instant ? new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(instant)) : "Enter a valid local date and time.";
+      })()}</p>
       {error ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
     </Modal>
     {error && !timeOpen ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
@@ -5359,6 +5398,7 @@ export default function MinimalTaskTracker() {
   const [editingMedicationEntry, setEditingMedicationEntry] = useState<MedicationEntry | null>(null);
   const [medsDeleteConfirm, setMedsDeleteConfirm] = useState(false);
   const [doseMedicationKind, setDoseMedicationKind] = useState<MedicationKind>("Vyvanse");
+  const [resolvedIntake, setResolvedIntake] = useState<string | null>(null);
   const [doseCustomMedication, setDoseCustomMedication] = useState("");
   const [doseAmount, setDoseAmount] = useState("");
   const [doseUnit, setDoseUnit] = useState("mg");
@@ -6726,6 +6766,7 @@ useEffect(() => {
   function openDoseModal() {
     const now = new Date();
     setMedsError(null);
+    setResolvedIntake(null);
     setEditingMedicationEntry(null);
     setMedsDeleteConfirm(false);
     setDoseMedicationKind("Vyvanse");
@@ -6915,12 +6956,12 @@ useEffect(() => {
     const drink = CAFFEINE_DRINK_DEFAULTS.find((option) => option.id === caffeineDrinkId) ?? CAFFEINE_DRINK_DEFAULTS[0];
     const dose = coffeeEditDose(editingInput, caffeineMg, caffeinePresetChanged);
     const originalTime = editingInput ? new Date(editingInput.timestamp) : null;
-    const sameMinute = Boolean(originalTime && caffeineWhenMode === "manual" &&
+    const sameMinute = Boolean(!resolvedIntake && originalTime && caffeineWhenMode === "manual" &&
       caffeineDate === localDateISO(originalTime) && caffeineTime === timeInputFromTimestamp(editingInput!.timestamp));
-    const proposed = caffeineWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(caffeineDate, caffeineTime);
+    const proposed = resolvedIntake ?? (caffeineWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(caffeineDate, caffeineTime));
     const timestamp = coffeeEditTimestamp(editingInput?.timestamp, sameMinute, proposed);
 
-    if (!timestamp || !dose) {
+    if (!timestamp || Date.parse(timestamp) > Date.now() || !dose) {
       setMedsError("Add a valid caffeine amount and time.");
       return;
     }
@@ -6992,6 +7033,7 @@ useEffect(() => {
     }
     const timestamp = new Date(entry.timestamp);
     setMedsError(null);
+    setResolvedIntake(null);
     setEditingMedicationEntry(entry);
     setMedsDeleteConfirm(false);
 
@@ -7165,9 +7207,9 @@ useEffect(() => {
     const unit = doseUnit.trim() || selected?.unit || null;
     const amount = doseAmount.trim() ? Number(doseAmount) : null;
     const timestamp =
-      doseWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(doseDate, doseTime);
+      resolvedIntake ?? (doseWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(doseDate, doseTime));
 
-    if (!medication || !timestamp || (amount !== null && (!Number.isFinite(amount) || amount <= 0))) {
+    if (!medication || !timestamp || Date.parse(timestamp) > Date.now() || (amount !== null && (!Number.isFinite(amount) || amount <= 0))) {
       setMedsError("Add what you took, and use a valid amount/time.");
       return;
     }
@@ -10379,7 +10421,7 @@ useEffect(() => {
                   </div>
                 <section aria-label="Estimated levels">
                   <div className="mb-3 flex gap-6" role="tablist" aria-label="Estimated level graph">
-                    {([{ id: "vyvanse", label: "Vyvanse" }, { id: "caffeine", label: "Caffeine" }] as const).map((graph) => <button key={graph.id} id={`signals-${graph.id}-tab`} type="button" role="tab" aria-selected={mobileSignalGraph === graph.id} aria-controls={`signals-${graph.id}-graph`} onClick={() => setMobileSignalGraph(graph.id)} className={`border-b-2 pb-1.5 text-xs font-semibold ${mobileSignalGraph === graph.id ? "border-[#10464b] text-[#10464b]" : "border-transparent text-slate-400"}`}>{graph.label}</button>)}
+                    {([{ id: "caffeine", label: "Caffeine" }, { id: "vyvanse", label: "Vyvanse" }] as const).map((graph) => <button key={graph.id} id={`signals-${graph.id}-tab`} type="button" role="tab" aria-selected={mobileSignalGraph === graph.id} aria-controls={`signals-${graph.id}-graph`} onClick={() => setMobileSignalGraph(graph.id)} className={`border-b-2 pb-1.5 text-xs font-semibold ${mobileSignalGraph === graph.id ? "border-[#10464b] text-[#10464b]" : "border-transparent text-slate-400"}`}>{graph.label}</button>)}
                   </div>
                   <div className="sm:space-y-3">
 <div id="signals-vyvanse-graph" role="tabpanel" aria-labelledby="signals-vyvanse-tab" className={mobileSignalGraph === "vyvanse" ? "" : "hidden"}>
@@ -11108,7 +11150,7 @@ useEffect(() => {
               </div>
               <div role="group" aria-label="Planner range" className="relative grid grid-cols-5 rounded-full bg-[#e8e8ed] p-1">
                 <span aria-hidden className="absolute inset-y-1 left-1 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none"
-                  style={{ width: "calc((100% - 0.5rem) / 5)", transform: `translateX(${plannerViews.findIndex(({ id }) => id === plannerView) * 100}%)` }} />
+                  style={{ width: "calc((100% - 0.5rem) / 4)", transform: `translateX(${plannerViews.findIndex(({ id }) => id === plannerView) * 100}%)` }} />
                 {plannerViews.map(({ id, label }) => <button key={id} type="button" aria-pressed={plannerView === id} onClick={() => setPlannerView(id)}
                   className={`relative min-h-10 rounded-full px-0.5 text-xs ${plannerView === id ? "font-semibold text-slate-950" : "text-slate-600"}`}>{label}</button>)}
               </div>
@@ -11542,10 +11584,10 @@ useEffect(() => {
                   className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-slate-600"><Settings size={17} aria-hidden /></button>
                 {logTimeAction()}
               </div>
-              <div role="group" aria-label="Logger range" className="relative grid grid-cols-5 rounded-full bg-[#e8e8ed] p-1">
+              <div role="group" aria-label="Logger range" className="relative grid grid-cols-4 rounded-full bg-[#e8e8ed] p-1">
                 <span aria-hidden className="absolute inset-y-1 left-1 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none"
-                  style={{ width: "calc((100% - 0.5rem) / 5)", transform: `translateX(${(["day","week","month","year","custom"] as const).indexOf(loggerRangeMode) * 100}%)` }} />
-                {(["day", "week", "month", "year", "custom"] as const).map((range) => (
+                  style={{ width: "calc((100% - 0.5rem) / 4)", transform: `translateX(${(["day","week","month","year"] as const).indexOf(loggerRangeMode === "custom" ? "month" : loggerRangeMode) * 100}%)` }} />
+                {(["day", "week", "month", "year"] as const).map((range) => (
                   <button type="button" key={range} aria-pressed={loggerRangeMode === range} onClick={() => setLoggerRangeMode(range)}
                     className={`relative min-h-10 rounded-full px-0.5 text-xs capitalize ${loggerRangeMode === range ? "font-semibold text-slate-950" : "text-slate-600"}`}>{range}</button>
                 ))}
@@ -12023,7 +12065,7 @@ useEffect(() => {
                     key={option.id}
                     type="button"
                     onClick={() => {
-                      setDoseMedicationKind(option.id);
+                      setResolvedIntake(null); setDoseMedicationKind(option.id);
                       setDoseUnit(option.unit);
                     }}
                     className={`flex h-14 items-center gap-3 rounded-[17px] border px-3 text-left transition-colors ${tones[option.id]}`}
@@ -12096,7 +12138,7 @@ useEffect(() => {
                 </Field>
               ) : null}
               <Field label="Caffeine (mg)"><input readOnly={caffeineDrinkId !== "custom" && (!editingMedicationEntry || caffeinePresetChanged)} type="number" min="0.001" step="any" inputMode="decimal" value={caffeineMg} onChange={(e) => setCaffeineMg(e.target.value)} className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" /></Field>
-              <SignalTimestampInput date={caffeineDate} time={caffeineTime} onChange={(date, time) => { setCaffeineWhenMode("manual"); setCaffeineDate(date); setCaffeineTime(time); }} />
+              <SignalTimestampInput kind="caffeine" onResolved={setResolvedIntake} date={caffeineDate} time={caffeineTime} onChange={(date, time) => { setCaffeineWhenMode("manual"); setCaffeineDate(date); setCaffeineTime(time); }} />
 
             </>
           ) : (
@@ -12123,7 +12165,7 @@ useEffect(() => {
                 </Field>
               </div>
 
-              <SignalTimestampInput date={doseDate} time={doseTime} onChange={(date, time) => { setDoseWhenMode("manual"); setDoseDate(date); setDoseTime(time); }} />
+              <SignalTimestampInput kind="medication" onResolved={setResolvedIntake} date={doseDate} time={doseTime} onChange={(date, time) => { setDoseWhenMode("manual"); setDoseDate(date); setDoseTime(time); }} />
             </>
           )}
 
