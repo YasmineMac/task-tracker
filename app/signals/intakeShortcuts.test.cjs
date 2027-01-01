@@ -1,8 +1,10 @@
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep the Node assertion import in this CommonJS test.
 const assert = require("node:assert/strict");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep the Node test runner import in CommonJS.
 const test = require("node:test");
 const {
   caffeineIntakeShortcuts, medicationIntakeShortcuts, intakeShortcutTimestamp,
-} = require("./intakeShortcuts.ts");
+} = require("./intakeShortcuts.ts"); // eslint-disable-line @typescript-eslint/no-require-imports -- Node loads the TypeScript module directly for this CommonJS test.
 
 test("retrospective presets retain their approved order", () => {
   assert.deepEqual(medicationIntakeShortcuts.map(([, minutes]) => minutes), [0, 10, 30, 60]);

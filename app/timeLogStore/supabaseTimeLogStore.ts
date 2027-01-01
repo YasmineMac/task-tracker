@@ -220,17 +220,3 @@ export async function deleteTimeLog(syncCode: string, id: string) {
 
   return true;
 }
-
-export async function transitionLoggerSession(
-  syncCode: string, operation: "start" | "switch" | "undo", opened: TimeLog, prior?: TimeLog, finished?: TimeLog,
-) {
-  if (!supabase || !timingColumnSupported || !pauseColumnsSupported) return "unavailable";
-  const { data, error } = await supabase.rpc("transition_logger_session", {
-    workspace: syncCode, operation, expected: prior ? timeLogPayload(prior, syncCode) : null,
-    closed_log: finished ? timeLogPayload(finished, syncCode) : null,
-    opened_log: timeLogPayload(opened, syncCode),
-  });
-  if (error?.code === "PGRST202" || error?.code === "42883") return "unavailable";
-  if (error) return "error";
-  return data === true ? "ok" : "conflict";
-}
