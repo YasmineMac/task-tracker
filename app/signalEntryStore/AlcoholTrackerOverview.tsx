@@ -12,7 +12,7 @@ import { ReceiptDialog } from "../appearance/ReceiptDialog";
 import { useAlcoholMorph } from "./useAlcoholMorph";
 import { AlcoholNightOrbit } from "./AlcoholNightOrbit";
 import { alcoholDrinkPalette as palette } from "./alcoholDrinkIcons";
-import { AlcoholPasteDialog } from "./AlcoholPasteDialog";
+import { AlcoholPasteDialog, type PasteHistoryStatus } from "./AlcoholPasteDialog";
 import { estimateDrink } from "../../lib/alcoholPaste";
 import "./alcoholOverview.css";
 
@@ -64,12 +64,13 @@ function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; clo
   </ReceiptDialog>;
 }
 
-export function AlcoholPasteFlow({ close, covered, records, timed, onSaved }: {
-  close: () => void; covered: boolean; records: TrackerRecord[]; timed: TrackerRecord[]; onSaved: () => void;
+export function AlcoholPasteFlow({ close, historyStatus, retryHistory, records, timed, onSaved }: {
+  close: () => void; historyStatus: PasteHistoryStatus; retryHistory: () => void;
+  records: TrackerRecord[]; timed: TrackerRecord[]; onSaved: () => void;
 }) {
   const [receipt, setReceipt] = useState<OverviewReceipt | null>(null);
   return receipt ? <ReceiptSheet receipt={receipt} close={close} /> :
-    <AlcoholPasteDialog close={close} covered={covered}
+    <AlcoholPasteDialog close={close} historyStatus={historyStatus} retryHistory={retryHistory}
       logged={[...records, ...timed].map(record => ({ date: record.date, name: record.label ?? "", time: record.timestamp }))}
       saved={savedDrinks => {
         setReceipt(timedReceipt("Drinks saved", savedDrinks.flatMap(drink => drink.session_start_date ? [{

@@ -6514,6 +6514,7 @@ useEffect(() => {
   const showAlcoholTotals = !alcoholLoading || importedAlcoholHistory.length > 0;
   const historyIncludesAlcohol = visibleHistoryFilter === "all" || visibleHistoryFilter === "inputs" || visibleHistoryFilter === "alcohol";
   const [alcoholPasteOpen, setAlcoholPasteOpen] = useState(false);
+  const [pasteArchiveStatus, setPasteArchiveStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [alcoholHistoryRefresh, setAlcoholHistoryRefresh] = useState(0);
   useEffect(() => {
     if (hasMounted && mode === "meds") localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`, medsView);
@@ -6530,9 +6531,11 @@ useEffect(() => {
         const response = await fetch("/api/signals/alcohol-history", {
           signal: controller.signal, cache: "no-store", credentials: "same-origin",
         });
-        const history = response.ok ? await response.json() as AlcoholHistoryResponse : null;
+        const payload = response.ok ? await response.json() as AlcoholHistoryResponse : null;
+        const history = payload && Array.isArray(payload.totals) && Array.isArray(payload.drinks) ? payload : null;
         if (controller.signal.aborted) return;
         setAlcoholHistoryUnpaired(response.status === 401);
+        if (alcoholPasteOpen) setPasteArchiveStatus(history?.coverage?.detailsAvailable === true ? "ready" : "failed");
         if (history) {
           setImportedAlcoholCovered(true);
           setImportedAlcoholHistory(history.totals);
@@ -6543,13 +6546,14 @@ useEffect(() => {
           setArchiveDrinks([]);
         }
       } catch {
+        if (alcoholPasteOpen && !controller.signal.aborted) setPasteArchiveStatus("failed");
         // Keep the last authenticated data during a transient refresh failure.
       } finally {
         loading = false;
         if (!controller.signal.aborted) setAlcoholHistoryLoading(false);
       }
     };
-    const revalidate = () => { if (document.visibilityState === "visible") void load(); };
+    const revalidate = () => { if (!alcoholPasteOpen && document.visibilityState === "visible") void load(); };
     void load();
     document.addEventListener("visibilitychange", revalidate);
     window.addEventListener("pageshow", revalidate);
@@ -6561,6 +6565,25 @@ useEffect(() => {
       window.removeEventListener("online", revalidate);
     };
   }, [alcoholHistoryRefresh, alcoholPasteOpen, medsView, mode]);
+
+  const pasteHistoryStatus = pasteArchiveStatus === "loading" || alcoholEntriesLoading
+    ? "loading" : pasteArchiveStatus === "ready" && alcoholEntriesCovered ? "ready" : "failed";
+
+  async function retryPasteHistory() {
+    setPasteArchiveStatus("loading");
+    setAlcoholHistoryRefresh(value => value + 1);
+    if (alcoholEntriesCovered) return;
+    setAlcoholEntriesLoading(true);
+    try {
+      const remote = await loadAlcoholEntries(SYNC_CODE);
+      setAlcoholEntriesCovered(remote.ok);
+      if (remote.ok) setAlcoholEntries(remote.entries);
+    } catch {
+      setAlcoholEntriesCovered(false);
+    } finally {
+      setAlcoholEntriesLoading(false);
+    }
+  }
 
   const archiveDates = useMemo(() => new Set(importedAlcoholHistory.filter(day => !day.quicklogOnly).map(({ date }) => date)), [importedAlcoholHistory]);
   const archiveDrinksByDate = useMemo(() => {
@@ -10390,10 +10413,11 @@ useEffect(() => {
               <div className="mt-3">
                 <MobileSignalSelection openAlcoholPaste={() => {
                   if (alcoholHistoryUnpaired) { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); return; }
+                  setPasteArchiveStatus("loading");
                   setAlcoholPasteOpen(true);
                 }} recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onRemoved={id => setMedicationEntries(current => current.filter(entry => entry.id !== id))} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
                 {alcoholPasteOpen && <AlcoholPasteFlow close={() => setAlcoholPasteOpen(false)}
-                  covered={importedAlcoholCovered && alcoholEntriesCovered && !alcoholLoading}
+                  historyStatus={pasteHistoryStatus} retryHistory={retryPasteHistory}
                   records={alcoholTrackerRecords} timed={overviewTimedAlcohol}
                   onSaved={() => setAlcoholHistoryRefresh(value => value + 1)} />}
               </div>
