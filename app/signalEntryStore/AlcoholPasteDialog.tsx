@@ -21,8 +21,11 @@ async function submit(body: object) {
   return data as { drinks: PasteDrink[]; feelings: Feeling[] };
 }
 
-export function AlcoholPasteDialog({ close, saved, logged, covered }: {
-  close: () => void; saved: (drinks: PasteDrink[]) => void; logged: LoggedDrink[]; covered: boolean;
+export type PasteHistoryStatus = "loading" | "ready" | "failed";
+
+export function AlcoholPasteDialog({ close, saved, logged, historyStatus, retryHistory }: {
+  close: () => void; saved: (drinks: PasteDrink[]) => void; logged: LoggedDrink[];
+  historyStatus: PasteHistoryStatus; retryHistory: () => void;
 }) {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Review[] | null>(null);
@@ -59,7 +62,7 @@ export function AlcoholPasteDialog({ close, saved, logged, covered }: {
   }
 
   async function run() {
-    if (requestActive.current) return;
+    if (requestActive.current || historyStatus !== "ready") return;
     requestActive.current = true;
     setBusy(true);
     setError("");
@@ -68,7 +71,7 @@ export function AlcoholPasteDialog({ close, saved, logged, covered }: {
         const result = await submit({ action: "extract", text });
         if (!mounted.current) return;
         setRows(result.drinks.map((row, id) => ({
-          ...row, id, selected: Boolean(row.session_start_date) && covered && !possiblePasteDuplicate(row, logged),
+          ...row, id, selected: Boolean(row.session_start_date) && !possiblePasteDuplicate(row, logged),
         })));
         setFeelings(result.feelings);
       } else {
@@ -97,7 +100,6 @@ export function AlcoholPasteDialog({ close, saved, logged, covered }: {
           rows={7} placeholder="Paste the part about drinks, times and feelings…" disabled={busy} />
         <p className="alc-muted">The excerpt is sent to Vercel AI Gateway for review. Dubai time applies.</p>
       </> : <>
-        {!covered && <p role="status" className="alc-muted">Some logged drinks are unavailable for duplicate checking.</p>}
         {!rows.length && <p>No drinks found.</p>}
         {groups.map(date => {
           const drinks = rows.filter(row => row.session_start_date === date);
@@ -163,13 +165,18 @@ export function AlcoholPasteDialog({ close, saved, logged, covered }: {
           </section>;
         })}
       </>}
+      {historyStatus === "loading" && <p role="status" className="alc-muted">Loading drink history…</p>}
+      {historyStatus === "failed" && <div className="alc-paste-actions">
+        <p role="status" className="alc-muted">Could not load drink history.</p>
+        <button type="button" className="alc-paste-primary" onClick={retryHistory}>Retry history</button>
+      </div>}
       <div className={rows ? "alc-paste-footer" : undefined}>
         {error && <p role="alert" className="alc-paste-error">{error}</p>}
         <div className="alc-paste-actions">
           {rows && <button type="button" disabled={busy} onClick={() => {
             setRows(null); setFeelings([]); setEditing(null); setError("");
           }}>Back to text</button>}
-          <button type="button" className="alc-paste-primary" disabled={busy || (rows
+          <button type="button" className="alc-paste-primary" disabled={busy || historyStatus !== "ready" || (rows
             ? !selected.length || selected.some(row => !row.session_start_date || !row.name.trim() ||
               ([[row.quantity, 100], [row.serving_ml, 2000], [row.abv, 100]] as const)
                 .some(([value, max]) => value !== null && (!Number.isFinite(value) || value <= 0 || value > max)))

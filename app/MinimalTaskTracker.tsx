@@ -235,7 +235,7 @@ import AlcoholHistoryPairing from "./signalEntryStore/AlcoholHistoryPairing";
 import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics";
 import { IntakeTracker } from "./signalEntryStore/IntakeTracker";
 import { caffeineType, type IntakePoint } from "./signalEntryStore/intakeTrackerModel";
-import { AlcoholTrackerOverview } from "./signalEntryStore/AlcoholTrackerOverview";
+import { AlcoholPasteFlow, AlcoholTrackerOverview } from "./signalEntryStore/AlcoholTrackerOverview";
 import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
 import { ALCOHOL_HISTORY_COLOUR, formatAlcoholUnitRange, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
@@ -2978,7 +2978,8 @@ function SignalTimeKeypad({ date, time, onChange }: {
   </div>;
 }
 
-function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToday = [] }: {
+function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, openAlcoholPaste, loggedToday = [] }: {
+  openAlcoholPaste: () => void;
   recentCoffeeIds: string[]; onSaved: (entry: MedicationEntry) => void; onRemoved?: (id: string) => void; loggedToday?: string[];
 }) {
   const [selected, setSelected] = useState<QuickSignal[]>([]);
@@ -3153,7 +3154,10 @@ function MobileSignalSelection({ recentCoffeeIds, onSaved, onRemoved, loggedToda
     </Modal>
     <>
       <div className="grid grid-cols-4 gap-2" aria-label="Quick log choices">
-        {([{ id: "Vyvanse", label: "Vyvanse" }, { id: "Prozac", label: "Fluoxetine" }, { id: "Creatine", label: "Creatine" }, { id: "Coffee", label: "Coffee" }] as const).map(({ id, label }) => {
+        {([{ id: "Vyvanse", label: "Vyvanse" }, { id: "Prozac", label: "Fluoxetine" }, { id: "Alcohol", label: "Alcohol" }, { id: "Coffee", label: "Coffee" }] as const).map(({ id, label }) => {
+          if (id === "Alcohol") return <QuickLogTile key={id} label={label} caption="Paste to log" colour={ALCOHOL_HISTORY_COLOUR}
+            pressed={false} icon={<Wine className="h-[22px] w-[22px]" strokeWidth={2.5} aria-hidden />}
+            aria-label="Alcohol: Paste to log" onClick={openAlcoholPaste} />;
           const Icon = SIGNAL_ICONS[id];
           const colour = SIGNAL_COLOURS[id];
           const active = id === "Coffee" ? Boolean(coffee) : selected.includes(id);
@@ -3274,10 +3278,10 @@ function medicationTrackerColor(key: TrackerSignal) {
 }
 
 function TrackerSignalSelector({ selected, onSelect }: { selected: TrackerSignal; onSelect: (value: TrackerSignal) => void }) {
-  const tabs = [["caffeine", "Caffeine"], ["vyvanse", "Meds"], ["creatine", "Creatine"], ["alcohol", "Alcohol"]] as const;
+  const tabs = [["caffeine", "Caffeine"], ["vyvanse", "Meds"], ["alcohol", "Alcohol"]] as const;
   const active = selected === "prozac" ? "vyvanse" : selected;
   return (
-    <div className="grid grid-cols-4 rounded-[12px] bg-[#e8e8ed] p-[3px] text-xs font-semibold" role="group" aria-label="Tracker signal">
+    <div className="grid grid-cols-3 rounded-[12px] bg-[#e8e8ed] p-[3px] text-xs font-semibold" role="group" aria-label="Tracker signal">
       {tabs.map(([signal, label]) => <button key={signal} type="button" aria-pressed={active === signal} onClick={() => onSelect(signal)}
         className={`min-h-10 rounded-[9px] motion-safe:transition-colors ${active === signal ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}>
         {label}
@@ -5791,7 +5795,8 @@ useEffect(() => {
     const storedSignalsView = localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`);
     const signalsView = requestedTab === "meds" && params.get("signalsView") === "history" ? "history" : storedSignalsView;
     if (signalsView === "history" || signalsView === "tracker" || signalsView === "lab") setMedsView(signalsView);
-    setTrackerSignal(readTrackerSignal(localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`)));
+    const storedTrackerSignal = readTrackerSignal(localStorage.getItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`));
+    setTrackerSignal(storedTrackerSignal === "creatine" ? "caffeine" : storedTrackerSignal);
     const googleCalendarStatus = params.get("googleCalendar");
     setMode(params.has("tab") ? requestedTab : storedTabToMode(localStorage.getItem(ACTIVE_TAB_STORAGE_KEY)));
     if (googleCalendarStatus === "connected") {
@@ -6508,12 +6513,14 @@ useEffect(() => {
   const alcoholLoading = alcoholHistoryLoading || alcoholEntriesLoading;
   const showAlcoholTotals = !alcoholLoading || importedAlcoholHistory.length > 0;
   const historyIncludesAlcohol = visibleHistoryFilter === "all" || visibleHistoryFilter === "inputs" || visibleHistoryFilter === "alcohol";
+  const [alcoholPasteOpen, setAlcoholPasteOpen] = useState(false);
+  const [pasteArchiveStatus, setPasteArchiveStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [alcoholHistoryRefresh, setAlcoholHistoryRefresh] = useState(0);
   useEffect(() => {
     if (hasMounted && mode === "meds") localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:signals-view`, medsView);
   }, [hasMounted, medsView, mode]);
   useEffect(() => {
-    if ((medsView !== "history" && medsView !== "tracker" && medsView !== "lab") || mode !== "meds" || isDemoMode) return;
+    if (mode !== "meds" || isDemoMode || (medsView === "today" && !alcoholPasteOpen)) return;
     const controller = new AbortController();
     let loading = false;
     const load = async () => {
@@ -6524,9 +6531,11 @@ useEffect(() => {
         const response = await fetch("/api/signals/alcohol-history", {
           signal: controller.signal, cache: "no-store", credentials: "same-origin",
         });
-        const history = response.ok ? await response.json() as AlcoholHistoryResponse : null;
+        const payload = response.ok ? await response.json() as AlcoholHistoryResponse : null;
+        const history = payload && Array.isArray(payload.totals) && Array.isArray(payload.drinks) ? payload : null;
         if (controller.signal.aborted) return;
         setAlcoholHistoryUnpaired(response.status === 401);
+        if (alcoholPasteOpen) setPasteArchiveStatus(history?.coverage?.detailsAvailable === true ? "ready" : "failed");
         if (history) {
           setImportedAlcoholCovered(true);
           setImportedAlcoholHistory(history.totals);
@@ -6537,13 +6546,14 @@ useEffect(() => {
           setArchiveDrinks([]);
         }
       } catch {
+        if (alcoholPasteOpen && !controller.signal.aborted) setPasteArchiveStatus("failed");
         // Keep the last authenticated data during a transient refresh failure.
       } finally {
         loading = false;
         if (!controller.signal.aborted) setAlcoholHistoryLoading(false);
       }
     };
-    const revalidate = () => { if (document.visibilityState === "visible") void load(); };
+    const revalidate = () => { if (!alcoholPasteOpen && document.visibilityState === "visible") void load(); };
     void load();
     document.addEventListener("visibilitychange", revalidate);
     window.addEventListener("pageshow", revalidate);
@@ -6554,7 +6564,26 @@ useEffect(() => {
       window.removeEventListener("pageshow", revalidate);
       window.removeEventListener("online", revalidate);
     };
-  }, [alcoholHistoryRefresh, medsView, mode]);
+  }, [alcoholHistoryRefresh, alcoholPasteOpen, medsView, mode]);
+
+  const pasteHistoryStatus = pasteArchiveStatus === "loading" || alcoholEntriesLoading
+    ? "loading" : pasteArchiveStatus === "ready" && alcoholEntriesCovered ? "ready" : "failed";
+
+  async function retryPasteHistory() {
+    setPasteArchiveStatus("loading");
+    setAlcoholHistoryRefresh(value => value + 1);
+    if (alcoholEntriesCovered) return;
+    setAlcoholEntriesLoading(true);
+    try {
+      const remote = await loadAlcoholEntries(SYNC_CODE);
+      setAlcoholEntriesCovered(remote.ok);
+      if (remote.ok) setAlcoholEntries(remote.entries);
+    } catch {
+      setAlcoholEntriesCovered(false);
+    } finally {
+      setAlcoholEntriesLoading(false);
+    }
+  }
 
   const archiveDates = useMemo(() => new Set(importedAlcoholHistory.filter(day => !day.quicklogOnly).map(({ date }) => date)), [importedAlcoholHistory]);
   const archiveDrinksByDate = useMemo(() => {
@@ -6633,8 +6662,7 @@ useEffect(() => {
     }
     return dates;
   }, [trackerAlcoholSessions, archiveDates]);
-  const trackerRecords = useMemo<TrackerRecord[]>(() => {
-    if (trackerSignal === "alcohol") {
+  const alcoholTrackerRecords = useMemo<TrackerRecord[]>(() => {
       const dates = new Set([...archiveDrinksByDate.keys(), ...trackerTimedDrinksByDate.keys()]);
       return [...dates].flatMap((date) => archiveAlcoholDetail<TrackerRecord>(date, archiveDates,
         (archiveDrinksByDate.get(date) ?? []).map((drink) => ({
@@ -6646,7 +6674,9 @@ useEffect(() => {
           amount: typeof entry.alcoholUnits === "number" && Number.isFinite(entry.alcoholUnits) && entry.alcoholUnits >= 0 ? entry.alcoholUnits : null,
         })),
       ).records);
-    }
+  }, [archiveDates, archiveDrinksByDate, trackerTimedDrinksByDate]);
+  const trackerRecords = useMemo<TrackerRecord[]>(() => {
+    if (trackerSignal === "alcohol") return alcoholTrackerRecords;
     const unit = trackerSignal === "creatine" ? "g" : "mg";
     return sortedMedicationEntries.filter((entry) => medicationTrackerIdentity(entry) === trackerSignal).flatMap((entry) => {
       const date = medicationLocalDate(entry);
@@ -6659,7 +6689,7 @@ useEffect(() => {
           : undefined,
       }];
     });
-  }, [trackerTimedDrinksByDate, archiveDates, archiveDrinksByDate, sortedMedicationEntries, trackerSignal]);
+  }, [alcoholTrackerRecords, sortedMedicationEntries, trackerSignal]);
 
   const trackerDays = useMemo((): Map<string, TrackerDay> => {
     if (trackerSignal !== "alcohol") return trackerDailyRecords(trackerRecords.filter(({ date }) => date <= trackerToday));
@@ -6703,7 +6733,7 @@ useEffect(() => {
     const dayCount = Math.round((Date.parse(trackerToday) - Date.parse(start)) / 86400000) + 1;
     return Array.from({ length: dayCount }, (_, index) => addDaysISO(start, index));
   }, [trackerToday]);
-  const overviewTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol"
+  const overviewTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol" || alcoholPasteOpen
     ? [
       ...archiveDrinks.flatMap(drink => drink.startedAt ? [{
         date: drink.date, timestamp: drink.startedAt, amount: drink.knownUnits, label: drink.name,
@@ -6712,7 +6742,7 @@ useEffect(() => {
       ...[...alcoholEntriesBySessionDate].flatMap(([date, entries]) => entries.map(entry => ({
         date, timestamp: entry.startedAt, amount: entry.alcoholUnits ?? null, label: entry.drinkType, quantity: entry.quantity ?? undefined,
       }))),
-    ] : [], [alcoholEntriesBySessionDate, archiveDrinks, trackerSignal]);
+    ] : [], [alcoholEntriesBySessionDate, alcoholPasteOpen, archiveDrinks, trackerSignal]);
   const orbitTimedAlcohol = useMemo<TrackerRecord[]>(() => trackerSignal === "alcohol" ? [
     ...archiveDrinks.flatMap(drink => drink.orbitTime && drink.timestampQuality ? [{
       date: drink.date, timestamp: drink.orbitTime, timestampQuality: drink.timestampQuality,
@@ -6794,13 +6824,6 @@ useEffect(() => {
     setDoseMedicationKind(medication);
     setDoseAmount(String(amount));
     setDoseUnit("mg");
-  }
-
-  function openCreatineModal() {
-    openDoseModal();
-    setDoseMedicationKind("Custom");
-    setDoseCustomMedication("Creatine");
-    setDoseUnit("g");
   }
 
   function openAlcoholModal() {
@@ -7208,6 +7231,11 @@ useEffect(() => {
     const amount = doseAmount.trim() ? Number(doseAmount) : null;
     const timestamp =
       resolvedIntake ?? (doseWhenMode === "now" ? new Date().toISOString() : signalTimestampFromInputs(doseDate, doseTime));
+
+    if (medication.toLowerCase() === "creatine" && editingInput?.medication?.trim().toLowerCase() !== "creatine") {
+      setMedsError("Creatine is available in History only.");
+      return;
+    }
 
     if (!medication || !timestamp || Date.parse(timestamp) > Date.now() || (amount !== null && (!Number.isFinite(amount) || amount <= 0))) {
       setMedsError("Add what you took, and use a valid amount/time.");
@@ -10383,7 +10411,15 @@ useEffect(() => {
             <div key={medsView} className="signals-enter">
             {medsView === "today" ? (
               <div className="mt-3">
-                <MobileSignalSelection recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onRemoved={id => setMedicationEntries(current => current.filter(entry => entry.id !== id))} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
+                <MobileSignalSelection openAlcoholPaste={() => {
+                  if (alcoholHistoryUnpaired) { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); return; }
+                  setPasteArchiveStatus("loading");
+                  setAlcoholPasteOpen(true);
+                }} recentCoffeeIds={recentCoffeeIds} loggedToday={mobileSignalMetrics.loggedToday} onRemoved={id => setMedicationEntries(current => current.filter(entry => entry.id !== id))} onSaved={(entry) => setMedicationEntries((current) => [entry, ...current.filter((existing) => existing.id !== entry.id)])} />
+                {alcoholPasteOpen && <AlcoholPasteFlow close={() => setAlcoholPasteOpen(false)}
+                  historyStatus={pasteHistoryStatus} retryHistory={retryPasteHistory}
+                  records={alcoholTrackerRecords} timed={overviewTimedAlcohol}
+                  onSaved={() => setAlcoholHistoryRefresh(value => value + 1)} />}
               </div>
             ) : null}
 
@@ -10723,7 +10759,6 @@ useEffect(() => {
                 {trackerSignal === "alcohol" ? <AlcoholTrackerOverview
                   days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} orbitTimed={orbitTimedAlcohol} today={trackerToday}
                   paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
-                  onAlcoholSaved={() => setAlcoholHistoryRefresh(value => value + 1)}
                   onOpenPairing={() => { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); }} />
                 : trackerSignal !== "creatine" ? <>
                   {trackerPending ? <p role="status" className="text-xs text-slate-500">Loading signal activity…</p> : !trackerCovered ?

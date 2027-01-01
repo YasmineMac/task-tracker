@@ -175,13 +175,13 @@ const coffeeIconPaths = ast.statements.find((node) => ts.isVariableStatement(nod
 const palette = ast.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(ast) === "SIGNAL_COLOURS"));
 const icons = ast.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(ast) === "SIGNAL_ICONS"));
 
-function harness({ save = async () => true, storage = new Map(), onSaved = () => {}, loggedToday = [], recentCoffeeIds = ["iced_latte", "espresso", "matcha_latte"] } = {}) {
+function harness({ save = async () => true, storage = new Map(), onSaved = () => {}, loggedToday = [], recentCoffeeIds = ["iced_latte", "espresso", "matcha_latte"], openAlcoholPaste = () => {} } = {}) {
   const slots = [];
   let cursor = 0;
   let effects = [];
   const context = {
     React: require("react"), exports: {}, Date, Intl, Error, setTimeout: () => 0, clearTimeout() {}, ...batchApi, ...shortcutApi,
-    SYNC_CODE: "TEST-SCOPE", PillIcon: "pill", Plus: "plus", ChevronLeft: "back", Check: "check", Dumbbell: "dumbbell", Coffee: "coffee", Zap: "zap", Clock3: "clock", Delete: "backspace-icon", Field: "field", Modal: "modal",
+    SYNC_CODE: "TEST-SCOPE", PillIcon: "pill", Plus: "plus", ChevronLeft: "back", Check: "check", Dumbbell: "dumbbell", Coffee: "coffee", Zap: "zap", Clock3: "clock", Delete: "backspace-icon", Field: "field", Modal: "modal", Wine: "wine", ALCOHOL_HISTORY_COLOUR: "#db425e",
     saveMedicationEntry: save,
     formatMedicationTime: timestamp => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) },
@@ -210,7 +210,7 @@ function harness({ save = async () => true, storage = new Map(), onSaved = () =>
   let date = "2026-11-19", time = "14:20";
   function render() {
     cursor = 0; effects = [];
-    const tree = context[component](component === "MobileSignalSelection" ? { recentCoffeeIds, onSaved, loggedToday } : { date, time, kind: "medication", onResolved() {}, onChange(d, t) { date = d; time = t; } });
+    const tree = context[component](component === "MobileSignalSelection" ? { recentCoffeeIds, onSaved, loggedToday, openAlcoholPaste } : { date, time, kind: "medication", onResolved() {}, onChange(d, t) { date = d; time = t; } });
     effects.forEach((effect) => effect());
     return tree;
   }
@@ -353,17 +353,16 @@ test("cancelling retrospective entry creates no draft or records", () => {
   assert(ui.button("Vyvanse").props["aria-pressed"]);
 });
 
-test("mobile Creatine logs 3.4 g immediately without a quantity input", async () => {
-  const writes = [];
-  const ui = harness({ save: async (entry) => { writes.push(entry); return true; } });
-  ui.click("Creatine");
-  assert.equal(ui.nodes(ui.render()).filter((node) => node.type === "input").length, 0);
-  assert(!ui.text(ui.render()).includes("Creatine (g)"));
-  ui.click("Log now"); ui.click("Confirm"); await tick();
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].medication, "Creatine");
-  assert.equal(writes[0].amount, 3.4);
-  assert.equal(writes[0].unit, "g");
+test("Alcohol opens Paste to log directly without selecting a medication or writing", () => {
+  let opened = 0;
+  let writes = 0;
+  const ui = harness({ openAlcoholPaste: () => opened++, save: async () => { writes++; return true; } });
+  ui.click("Alcohol");
+  assert.equal(opened, 1);
+  assert.equal(writes, 0);
+  assert.equal(ui.storage.size, 0);
+  assert(ui.button("Log now").props.disabled);
+  assert(!ui.nodes(ui.render()).some(node => node.type === "button" && ui.text(node) === "Creatine"));
 });
 
 test("non-espresso coffee saves its serving preset without invented shots", async () => {
@@ -484,9 +483,9 @@ test("invalid keypad input disables Confirm and cancels without a write", () => 
 
 test("four rounded choices toggle independently and logging actions immediately follow", () => {
   const ui = harness();
-  ui.click("Vyvanse"); ui.click("Fluoxetine"); ui.click("Creatine");
+  ui.click("Vyvanse"); ui.click("Fluoxetine");
   ui.click("Coffee"); ui.click("Iced latte"); ui.click("Confirm coffee");
-  const labels = ["Vyvanse", "Fluoxetine", "Creatine", "Coffee"];
+  const labels = ["Vyvanse", "Fluoxetine", "Coffee"];
   for (const label of labels) {
     const choice = ui.button(label);
     assert(choice.props["aria-pressed"]);
@@ -495,7 +494,8 @@ test("four rounded choices toggle independently and logging actions immediately 
   }
   assert(!ui.text(ui.button("Vyvanse")).includes("30 mg"));
   assert(!ui.text(ui.button("Fluoxetine")).includes("20 mg"));
-  assert(ui.nodes(ui.button("Creatine")).some((node) => node.type === "dumbbell"));
+  assert(ui.nodes(ui.button("Alcohol")).some((node) => node.type === "wine"));
+  assert(ui.button("Alcohol").props.className.includes("h-[100px]"));
   const main = ui.render().props.children[1];
   const sections = main.props.children;
   assert(sections[0].props.className.includes("grid-cols-4"));
@@ -767,7 +767,7 @@ test("logged-today rings are independent from selection and allow logging the sa
   assert.equal(ring().props.style.borderColor, before);
   ui.click("Vyvanse"); assert(!ui.button("Vyvanse").props["aria-pressed"]);
   assert.equal(ring().props["data-logged-today"], true);
-  assert.equal(ui.nodes(ui.button("Creatine")).find((node) => node.props?.["data-logged-today"] !== undefined).props["data-logged-today"], false);
+  assert.equal(ui.nodes(ui.button("Coffee")).find((node) => node.props?.["data-logged-today"] !== undefined).props["data-logged-today"], false);
 });
 
 test("live metrics use recorded data and raw caffeine fractions, not normalized chart percentages", () => {
@@ -829,10 +829,13 @@ test("a confirmed entry newer than the last display-clock tick updates its ring 
   assert.deepEqual(Array.from(vm.runInContext("mobileSignalMetrics.loggedToday", model)), ["Creatine"]);
 });
 
-test("retrospective Creatine and other signals share the selected time and retain 3.4 g on reload", async () => {
+test("retrospective medication logging preserves historical Creatine and uses the selected time", async () => {
   const db = transport();
   const ui = harness({ save: db.save });
-  ui.click("Creatine"); ui.click("Vyvanse"); ui.click("Fluoxetine"); ui.click("Log time");
+  const archivedCreatine = create(["Creatine"], 3.4).entries[0].entry;
+  await db.save(archivedCreatine);
+  db.calls.length = 0;
+  ui.click("Vyvanse"); ui.click("Fluoxetine"); ui.click("Log time");
   const picker = ui.nodes(ui.render()).find((node) => node.type === ui.context.SignalTimeKeypad);
   picker.props.onChange("2026-08-25", "14:20");
   assert.equal(db.calls.length, 0);
@@ -842,7 +845,8 @@ test("retrospective Creatine and other signals share the selected time and retai
   const creatine = loaded.entries.find((entry) => entry.medication === "Creatine");
   assert.equal(creatine.amount, 3.4);
   assert.equal(creatine.unit, "g");
-  assert(loaded.entries.every((entry) => entry.timestamp === ui.context.signalTimestampFromInputs("2026-08-25", "14:20")));
+  assert.equal(creatine.timestamp, archivedCreatine.timestamp);
+  assert(loaded.entries.filter(entry => entry.id !== creatine.id).every((entry) => entry.timestamp === ui.context.signalTimestampFromInputs("2026-08-25", "14:20")));
   assert.equal(loaded.entries.find((entry) => entry.medication === "Vyvanse").amount, 30);
   assert.equal(loaded.entries.find((entry) => entry.medication === "Prozac").amount, 20);
   const labelFunctions = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ["medicationLabel", "formatMedicationAmount", "isProzacEntry"].includes(node.name?.text));
@@ -939,7 +943,7 @@ test("dot coordinates, radii and colours stay unchanged; Signals dots have no wh
   }
 });
 
-test("production quick-log tiles retain independent selection and canonical fills", () => { const ui = harness(); ui.click("Vyvanse"); ui.click("Creatine"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], true); assert.equal(ui.button("Creatine").props["aria-pressed"], true); assert.equal(ui.button("Vyvanse").props.style.backgroundColor, '#5FA9FF'); assert.equal(ui.button("Vyvanse").props.style.color, 'white'); ui.click("Vyvanse"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], false); assert.equal(ui.button("Vyvanse").props.style.backgroundColor, 'white'); });
+test("production quick-log tiles retain independent selection and canonical fills", () => { const ui = harness(); ui.click("Vyvanse"); ui.click("Fluoxetine"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], true); assert.equal(ui.button("Fluoxetine").props["aria-pressed"], true); assert.equal(ui.button("Vyvanse").props.style.backgroundColor, '#5FA9FF'); assert.equal(ui.button("Vyvanse").props.style.color, 'white'); ui.click("Vyvanse"); assert.equal(ui.button("Vyvanse").props["aria-pressed"], false); assert.equal(ui.button("Vyvanse").props.style.backgroundColor, 'white'); });
 
 test("Tracker weekday labels align with actual dates across month, year and DST boundaries", () => {
   const component = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "MedsTrackerGrid");

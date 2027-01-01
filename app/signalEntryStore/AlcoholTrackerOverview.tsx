@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Apple, Award, Beer, CalendarDays, ChartPie, ClipboardPaste, Clock, Flower, History, TrendingUp, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
+import { Apple, Award, Beer, CalendarDays, ChartPie, Clock, Flower, History, TrendingUp, ChevronLeft, ChevronRight, Circle, GlassWater, Martini, Wine, X } from "lucide-react";
 import { alcoholRamp as ramp, alcoholColour as colourFor, AlcoholWeekPetals, AlcoholWeeklyTrend } from "./AlcoholOverviewCharts";
 import {
   dateLabel, dateValue, drinkCategories, monday, nightReceipt, receiptDrinks, overviewNights, overviewScales, overviewSeries, overviewSummary, overviewTopDrinks,
@@ -12,7 +12,7 @@ import { ReceiptDialog } from "../appearance/ReceiptDialog";
 import { useAlcoholMorph } from "./useAlcoholMorph";
 import { AlcoholNightOrbit } from "./AlcoholNightOrbit";
 import { alcoholDrinkPalette as palette } from "./alcoholDrinkIcons";
-import { AlcoholPasteDialog } from "./AlcoholPasteDialog";
+import { AlcoholPasteDialog, type PasteHistoryStatus } from "./AlcoholPasteDialog";
 import { estimateDrink } from "../../lib/alcoholPaste";
 import "./alcoholOverview.css";
 
@@ -62,6 +62,23 @@ function ReceiptSheet({ receipt, close }: { receipt: OverviewReceipt | null; clo
       </>}
     </article> : null}
   </ReceiptDialog>;
+}
+
+export function AlcoholPasteFlow({ close, historyStatus, retryHistory, records, timed, onSaved }: {
+  close: () => void; historyStatus: PasteHistoryStatus; retryHistory: () => void;
+  records: TrackerRecord[]; timed: TrackerRecord[]; onSaved: () => void;
+}) {
+  const [receipt, setReceipt] = useState<OverviewReceipt | null>(null);
+  return receipt ? <ReceiptSheet receipt={receipt} close={close} /> :
+    <AlcoholPasteDialog close={close} historyStatus={historyStatus} retryHistory={retryHistory}
+      logged={[...records, ...timed].map(record => ({ date: record.date, name: record.label ?? "", time: record.timestamp }))}
+      saved={savedDrinks => {
+        setReceipt(timedReceipt("Drinks saved", savedDrinks.flatMap(drink => drink.session_start_date ? [{
+          date: drink.session_start_date, timestamp: drink.started_at, label: drink.name, category: drink.category,
+          amount: estimateDrink(drink).units, quantity: drink.quantity ?? undefined,
+        }] : []), new Set(savedDrinks.map(drink => drink.session_start_date)).size > 1));
+        onSaved();
+      }} />;
 }
 
 function HistoryStrip({ nights, timed, today, open }: { nights: OverviewNight[]; timed: TrackerRecord[]; today: string; open: (receipt: OverviewReceipt) => void }) {
@@ -125,14 +142,13 @@ const views = [
   ["Week", Flower], ["Months", Wine], ["Mix", ChartPie], ["Top nights", Award],
 ] as const;
 
-export function AlcoholTrackerOverview({ days, records, timed, orbitTimed, today, paired, covered, loading, onOpenPairing, onAlcoholSaved }: {
+export function AlcoholTrackerOverview({ days, records, timed, orbitTimed, today, paired, covered, loading, onOpenPairing }: {
   days: ReadonlyMap<string, TrackerDay>; records: TrackerRecord[]; timed: TrackerRecord[]; orbitTimed: TrackerRecord[]; today: string;
-  paired: boolean; covered: boolean; loading: boolean; onOpenPairing: () => void; onAlcoholSaved: () => void;
+  paired: boolean; covered: boolean; loading: boolean; onOpenPairing: () => void;
 }) {
   const [view, setView] = useState<typeof views[number][0]>("Calendar");
   const [category, setCategory] = useState<TrackerDrinkCategory | null>(null);
   const [yearSelection, setYearSelection] = useState<string | null>(null);
-  const [pasteOpen, setPasteOpen] = useState(false);
   const [receipt, setReceipt] = useState<OverviewReceipt | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const yearStrip = useRef<HTMLDivElement>(null);
@@ -159,19 +175,6 @@ export function AlcoholTrackerOverview({ days, records, timed, orbitTimed, today
   const openNight = (night: OverviewNight) => setReceipt(nightReceipt(shortDate(night.date), [night], false));
 
   return <div className="alcohol-overview" aria-label="Alcohol overview">
-    <button type="button" className="alc-paste-trigger" onClick={() => paired ? setPasteOpen(true) : onOpenPairing()}>
-      <ClipboardPaste size={16} aria-hidden /> Paste to log
-    </button>
-    {pasteOpen && <AlcoholPasteDialog close={() => setPasteOpen(false)} covered={covered && !loading}
-      logged={[...records, ...timed].map(record => ({ date: record.date, name: record.label ?? "", time: record.timestamp }))}
-      saved={savedDrinks => {
-        setPasteOpen(false);
-        onAlcoholSaved();
-        setReceipt(timedReceipt("Drinks saved", savedDrinks.flatMap(drink => drink.session_start_date ? [{
-          date: drink.session_start_date, timestamp: drink.started_at, label: drink.name, category: drink.category,
-          amount: estimateDrink(drink).units, quantity: drink.quantity ?? undefined,
-        }] : []), new Set(savedDrinks.map(drink => drink.session_start_date)).size > 1));
-      }} />}
     <div className="alc-heading"><h2>Alcohol</h2>
       {years.length > 1 ? <select aria-label="Alcohol overview year" value={year} onChange={event => setYearSelection(event.target.value)}>
         {years.map(value => <option key={value}>{value}</option>)}</select> : null}
