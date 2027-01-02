@@ -6666,7 +6666,7 @@ useEffect(() => {
       const dates = new Set([...archiveDrinksByDate.keys(), ...trackerTimedDrinksByDate.keys()]);
       return [...dates].flatMap((date) => archiveAlcoholDetail<TrackerRecord>(date, archiveDates,
         (archiveDrinksByDate.get(date) ?? []).map((drink) => ({
-          date, timestamp: drink.startedAt ?? null, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
+          date, timestamp: drink.startedAt ?? null, orbitTime: drink.orbitTime, timestampQuality: drink.timestampQuality, label: drink.name, category: drink.category, quantity: drink.quantity ?? undefined,
           amount: drink.knownUnits,
         })),
         (trackerTimedDrinksByDate.get(date) ?? []).map((entry) => ({
@@ -10757,7 +10757,7 @@ useEffect(() => {
                   localStorage.setItem(`${ACTIVE_TAB_STORAGE_KEY}:tracker-signal`, signal);
                 }} />
                 {trackerSignal === "alcohol" ? <AlcoholTrackerOverview
-                  days={trackerDays} records={trackerRecords} timed={overviewTimedAlcohol} orbitTimed={orbitTimedAlcohol} today={trackerToday}
+                  days={trackerDays} records={trackerRecords} orbitTimed={orbitTimedAlcohol} today={trackerToday}
                   paired={!alcoholHistoryUnpaired} covered={trackerCovered} loading={trackerPending}
                   onOpenPairing={() => { signalsSettingsRequested.current = true; setDashboardSettingsOpen(true); }} />
                 : trackerSignal !== "creatine" ? <>

@@ -284,3 +284,32 @@ button.alc-orbit-centre { min-height: 80px; align-content: center; border-radius
   .alc-calendar-week .alc-bubble { aspect-ratio: 1; }
 }
 .alc-ring circle.alc-chart-target { transition: opacity .25s ease; }
+
+.alc-report-toggle { grid-template-columns: repeat(2, 1fr); padding-inline: 3px; }
+.alc-report-toggle button { padding-inline: 10px; }
+.alc-report-panel, .alc-report-hours { display: grid; gap: 8px; min-width: 0; }
+.alc-report-panel > .alc-scrub-nav { margin-top: 0; font-size: 14px; }
+.alc-report-scroll { overflow-x: auto; }
+.alc-report-grid { display: grid; gap: 2px; min-height: 58px; }
+.alc-report-hour {
+  position: relative;
+  min-width: 0;
+  min-height: 58px;
+  display: flex;
+  align-items: end;
+  padding: 2px 1px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.alc-report-hour[data-midnight] { box-shadow: -1px 0 var(--alc-muted); }
+.alc-report-midnight { position: absolute; top: 0; left: 1px; font-size: 9px; color: var(--alc-muted); }
+.alc-report-hour span { width: 100%; border-radius: 4px; background: var(--alc-empty); }
+.alc-report-hour[aria-pressed="true"] { background: var(--alc-soft); }
+.alc-report-hour:focus-visible { outline: 2px solid var(--alc-ink); outline-offset: -2px; }
+.alc-report-axis, .alc-report-readout, .alc-session-totals { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 10px; }
+.alc-report-axis, .alc-report-readout small, .alc-session-totals small { color: var(--alc-muted); font-size: 10px; }
+.alc-report-readout, .alc-session-totals { font-size: 13px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.alc-session-totals > strong { font-size: 22px; }
+.alc-session-breakdown { display: grid; gap: 6px 14px; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); border-top: 1px solid var(--alc-line); padding-top: 8px; }
+.alc-session-breakdown li { display: flex; gap: 5px; align-items: center; font-size: 12px; }
+.alc-session-breakdown li strong { margin-inline-start: auto; }
