@@ -719,32 +719,24 @@ test("375px and 393px mobile layout constraints keep four compact cards within t
   assert(!ui.render().props.className.includes("sm:hidden"));
 });
 
-test("mobile and desktop History both show and filter alcohol", () => {
-  const wanted = ["signalsDayView", "visibleHistoryFilter", "medicationHistoryEntries", "timedAlcoholSessions", "alcoholEntriesBySessionDate", "medsHistoryItems"];
-  const found = {};
+test("Signals History receives the original timed alcohol record and its session date", () => {
+  const names = ["timedAlcoholSessions", "alcoholEntriesBySessionDate"];
+  const found = new Map();
   function visit(node) {
-    if (ts.isVariableDeclaration(node) && wanted.includes(node.name.getText(ast))) found[node.name.getText(ast)] = node.getText(ast);
+    if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(ast))) found.set(node.name.getText(ast), node.getText(ast));
     ts.forEachChild(node, visit);
   }
   visit(ast);
-  const code = ts.transpileModule(wanted.map((name) => `const ${found[name]};`).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  function context(mode, filter) {
-    return vm.runInNewContext(`${code}\n({ signalsDayView, visibleHistoryFilter, medsHistoryItems });`, {
-      medsTodayMode: mode, medsHistoryFilter: filter,
-      sortedMedicationEntries: [{ id: "med", entryType: "input", medication: "Prozac", timestamp }],
-      alcoholEntries: [{ id: "alcohol", startedAt: timestamp }], useMemo: (callback) => callback(),
-      groupAlcoholSessions: (entries) => [entries], localDateISO: (date) => date.toISOString().slice(0, 10),
-    });
-  }
-  const day = context("day", "all");
-  assert.equal(day.signalsDayView, true);
-  assert.equal(day.medsHistoryItems.length, 2);
-  assert.equal(day.medsHistoryItems[0].kind, "medication");
-  assert.equal(context("night", "all").medsHistoryItems.length, 2);
-  assert.equal(context("night", "alcohol").medsHistoryItems[0].kind, "alcohol");
-  assert.equal(context("night", "all").signalsDayView, false);
-  assert.equal(context("day", "alcohol").visibleHistoryFilter, "alcohol");
-  assert.equal(context("day", "alcohol").medsHistoryItems[0].sessionDate, "2026-11-19");
+  const code = ts.transpileModule(names.map(name => `const ${found.get(name)};`).join("\n"),
+    { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const afterMidnight = { id: "later", startedAt: "2026-11-20T00:15:00Z" };
+  const records = vm.runInNewContext(`${code}\nalcoholEntriesBySessionDate.get("2026-11-19");`, {
+    alcoholEntries: [{ id: "first", startedAt: "2026-11-19T23:45:00Z" }, afterMidnight],
+    useMemo: callback => callback(),
+    groupAlcoholSessions: entries => [entries],
+    localDateISO: date => date.toISOString().slice(0, 10),
+  });
+  assert.equal(records[1], afterMidnight);
 });
 
 function metricModel() {
@@ -981,12 +973,12 @@ test("Tracker weekday labels align with actual dates across month, year and DST 
   }
 });
 
-test("History keeps date sections and Tracker omits archive headings", () => {
+test("History preserves record details and Tracker omits archive headings", () => {
   assert(!uiSource.includes("Signal archive"));
   assert(!uiSource.includes("365 day activity"));
   assert(!uiSource.includes('items.length === 1 ? "signal" : "signals"'));
-  assert(uiSource.includes('relativeDay(clientToday, -13)'));
-  assert(uiSource.includes("onClick={() => openSignalDetail(entry)}"));
+  assert(uiSource.includes("days={buildSignalsHistoryDays()}"));
+  assert(uiSource.includes("open: () => openSignalDetail(entry)"));
 });
 
 test("Vyvanse transitions peak → personal wear-off → ended, with whole-window progress", () => {
