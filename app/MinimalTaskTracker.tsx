@@ -22,7 +22,7 @@ import { historyQuantity, type HistoryDay, type HistoryFilters, type HistoryReco
 import { feelingReport, reportedIndicators, moodPhrase } from "./signals/feelingsModel";
 import { liveEffectTimeline } from "./signals/liveEffects";
 import { PhaseBars } from "./signals/PhaseBars";
-import { localSignalDate, relativeDay, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
+import { localSignalDate, readStateSnapshot, stateVocabulary, type StateSnapshot } from "./signals/stateMap";
 import { caffeineIntakeShortcuts, medicationIntakeShortcuts, intakeShortcutTimestamp } from "./signals/intakeShortcuts";
 import { coffeeEditDose, coffeeEditMetadata, coffeeEditTimestamp } from "./signals/coffeeHistory";
 
@@ -238,8 +238,7 @@ import SignalsTrackerAnalytics from "./signalEntryStore/SignalsTrackerAnalytics"
 import { IntakeTracker } from "./signalEntryStore/IntakeTracker";
 import { caffeineType, type IntakePoint } from "./signalEntryStore/intakeTrackerModel";
 import { AlcoholPasteFlow, AlcoholTrackerOverview } from "./signalEntryStore/AlcoholTrackerOverview";
-import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerDrinkCategory, trackerIntensity, trackerScale, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
-import { alcoholDrinkIcons } from "./signalEntryStore/alcoholDrinkIcons";
+import { identifyAlcoholSessions, readTrackerSignal, trackerAmount, trackerCoffeeLabel, trackerDailyRecords, trackerIntensity, trackerScale, type TrackerDay, type TrackerRecord, type TrackerSignal } from "./signalEntryStore/trackerAnalytics";
 import { ALCOHOL_HISTORY_COLOUR, formatAlcoholUnitRange, archiveAlcoholDetail, buildAlcoholTrackerDays, resolveAlcoholHistoryTotal, type AlcoholHistoryResponse, type AlcoholHistoryTotal } from "./signalEntryStore/alcoholHistory";
 import {
   loadReminderPreference,
