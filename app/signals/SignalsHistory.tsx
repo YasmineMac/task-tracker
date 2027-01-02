@@ -73,7 +73,7 @@ export function SignalsHistory({ days, today, filters, setFilters, colours, load
             aria-expanded={searchOpen} data-active={Boolean(filters.query)} onClick={() => setSearchOpen(open => !open)}><Search aria-hidden /></button>
           <label className="signal-history-calendar" data-active={filters.period === "Day"}>
             <CalendarDays aria-hidden />
-            <input type="date" aria-label="Jump to date" value={anchor} onChange={event => {
+            <input type="date" aria-label="Jump to date" value={filters.period === "Day" ? anchor : ""} onChange={event => {
               if (event.target.value) setFilters({ ...filters, date: event.target.value, period: "Day" });
             }} />
           </label>
